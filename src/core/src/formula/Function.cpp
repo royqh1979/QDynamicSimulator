@@ -16,6 +16,7 @@ const FunctionSignature *findFunctionSignature(const QString &nameKey)
         {"max", {1, 2, Category::Mathematical}}, {"min", {1, 2, Category::Mathematical}},
         {"pi", {0, 0, Category::Mathematical}}, {"sin", {1, 1, Category::Mathematical}},
         {"sqrt", {1, 1, Category::Mathematical}}, {"tan", {1, 1, Category::Mathematical}},
+        {"xidz", {3, 3, Category::Mathematical}}, {"zidz", {2, 2, Category::Mathematical}},
         {"exprnd", {1, 2, Category::Statistical}}, {"lognormal", {2, 3, Category::Statistical}},
         {"normal", {2, 3, Category::Statistical}}, {"poisson", {1, 2, Category::Statistical}},
         {"random", {2, 3, Category::Statistical}}, {"delay", {2, 3, Category::Delay}},

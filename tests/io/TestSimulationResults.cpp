@@ -137,6 +137,7 @@ private slots:
     void delaysModel();
     void smoothModel();
     void delayXmileModel();
+    void safeDivisionModel();
 };
 
 void TestSimulationResults::absModel()
@@ -211,6 +212,11 @@ void TestSimulationResults::smoothModel()
 void TestSimulationResults::delayXmileModel()
 {
     verifyReferenceModel(QStringLiteral(QDS_DELAY_XMILE_PATH), QStringLiteral(QDS_DELAY_XMILE_OUTPUT_PATH));
+}
+
+void TestSimulationResults::safeDivisionModel()
+{
+    verifyMdlReferenceModel(QStringLiteral(QDS_SAFE_DIVISION_MDL_PATH), QStringLiteral(QDS_SAFE_DIVISION_OUTPUT_PATH));
 }
 
 } // namespace

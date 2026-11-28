@@ -1423,6 +1423,23 @@ private:
         }
         if (arrayReduction)
             return reduce(node, arguments[0]);
+        if (node.nameKey() == "xidz" || node.nameKey() == "zidz") {
+            EvaluationResult quotient = elementwise(arguments[0], arguments[1], node,
+                [](double numerator, double denominator) { return numerator / denominator; });
+            if (!quotient.value)
+                return quotient;
+            if (const auto *denominator = std::get_if<double>(&arguments[1])) {
+                if (*denominator == 0.0)
+                    return node.nameKey() == "zidz" ? success(0.0) : success(arguments[2]);
+                return quotient;
+            }
+            Value zero = 0.0;
+            EvaluationResult missing = elementwise(arguments[1], zero, node,
+                [](double denominator, double zeroValue) { return denominator == zeroValue ? 1.0 : 0.0; });
+            if (!missing.value)
+                return missing;
+            return elementwise(*missing.value, node.nameKey() == "zidz" ? zero : arguments[2], *quotient.value, node);
+        }
         if (node.nameKey() == "rank")
             return rank(node, arguments);
         if ((node.nameKey() == "max" || node.nameKey() == "min") && arguments.size() == 1 && arrayOf(arguments[0]))

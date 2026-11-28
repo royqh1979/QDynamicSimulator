@@ -30,6 +30,7 @@
 | STEP/PULSE/PULSE TRAIN/RAMP | 纯时间函数已实现 | 使用冻结测试输入时间/DT，支持数组广播和 Euler/RK4；见 [纯时间输入函数设计](time-functions.md) |
 | RANDOM/NORMAL/LOGNORMAL/POISSON/EXPRND | 已实现 | Run 内随机流、固定种子、非零 Stream ID、标量/数组和 Euler/RK4；见 [随机函数设计](random-functions.md) |
 | LOOKUP | 独立/内联 LookupDefinition 已实现 | 支持 continuous/extrapolate/discrete、标量/数组和 QDS/XMILE；其它 Lookup 函数另行实现 |
+| XIDZ/ZIDZ | 安全除法已实现 | 标量/数组零分母回退、IEEE Inf/NaN 与维度广播；PySD 同模型逐时刻输出验证 |
 
 ## 3. 模型语义
 

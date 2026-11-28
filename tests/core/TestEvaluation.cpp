@@ -157,6 +157,9 @@ void TestEvaluation::constantsAndMath()
     expectValue("LN(EXP(1)) + LOG(EXP(1)) + LOG10(100) + SQRT(9)", 7.0);
     expectValue("ARCCOS(1) + ARCSIN(0) + ARCTAN(0) + COS(0) + SIN(0) + TAN(0)", 1.0);
     expectValue("SUM(1) + SIZE(5) + STDDEV(2)", 2.0);
+    expectValue("XIDZ(6, 0, 7)", 7.0);
+    expectValue("ZIDZ(6, 0)", 0.0);
+    expectValue("XIDZ(6, 3, 7) + ZIDZ(6, 3)", 4.0);
 
     const EvaluationResult infinity = evaluate(analyzeFormula("INF + 1 / 0"));
     QVERIFY(infinity.value && std::isinf(*std::get_if<double>(&*infinity.value)));
@@ -186,6 +189,8 @@ void TestEvaluation::errorsAndUnsupported()
 
     expectError("ABS()");
     expectError("ABS(1, 2)");
+    expectError("XIDZ(1, 2)");
+    expectError("ZIDZ(1)");
     expectError("DELAY(1, 2)");
     expectError("INIT(1)");
     expectError("SELF");

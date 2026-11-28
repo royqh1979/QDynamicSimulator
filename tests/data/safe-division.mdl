@@ -1,0 +1,52 @@
+{UTF-8}
+Safe Division Output=
+	XIDZ(Numerator, Denominator, Fallback)
+	~
+	~	|
+
+Zero Division Output=
+	ZIDZ(Numerator, Denominator)
+	~
+	~	|
+
+Numerator=
+	6 + STEP(2, 1)
+	~
+	~	|
+
+Denominator=
+	STEP(2, 1)
+	~
+	~	|
+
+Fallback=
+	7
+	~
+	~	|
+
+********************************************************
+	.Control
+********************************************************~
+		Simulation Control Parameters
+	|
+
+FINAL TIME = 2
+	~	Month
+	~	The final time for the simulation.
+	|
+
+INITIAL TIME = 0
+	~	Month
+	~	The time at which the simulation begins.
+	|
+
+SAVEPER =
+	TIME STEP
+	~	Month [0,?]
+	~	The frequency with which output is stored.
+	|
+
+TIME STEP = 0.5
+	~	Month [0,?]
+	~	The integration solution interval.
+	|

@@ -79,6 +79,8 @@ target_compile_definitions(test-simulation-results PRIVATE
     QDS_SMOOTH_OUTPUT_PATH="${CMAKE_SOURCE_DIR}/3rdparty/test-models/tests/smooth/output.tab"
     QDS_DELAY_XMILE_PATH="${CMAKE_SOURCE_DIR}/3rdparty/test-models/tests/delay_xmile/test_delay_xmile.xmile"
     QDS_DELAY_XMILE_OUTPUT_PATH="${CMAKE_SOURCE_DIR}/3rdparty/test-models/tests/delay_xmile/output.tab"
+    QDS_SAFE_DIVISION_MDL_PATH="${CMAKE_SOURCE_DIR}/tests/data/safe-division.mdl"
+    QDS_SAFE_DIVISION_OUTPUT_PATH="${CMAKE_SOURCE_DIR}/tests/data/safe-division-output.csv"
 )
 add_test(NAME io-simulation-results COMMAND test-simulation-results)
 add_dependencies(all-test-targets test-simulation-results)
