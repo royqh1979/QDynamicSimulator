@@ -89,6 +89,12 @@ target_compile_definitions(test-simulation-results PRIVATE
     QDS_SAMPLE_IF_TRUE_SCALAR_OUTPUT_PATH="${CMAKE_SOURCE_DIR}/tests/data/sample-if-true-scalar-output.csv"
     QDS_PREVIOUS_REINITIAL_MDL_PATH="${CMAKE_SOURCE_DIR}/tests/data/previous-reinitial.mdl"
     QDS_PREVIOUS_REINITIAL_OUTPUT_PATH="${CMAKE_SOURCE_DIR}/tests/data/previous-reinitial-output.csv"
+    QDS_INTEGRATED_STATE_MDL_PATH="${CMAKE_SOURCE_DIR}/tests/data/integrated-state.mdl"
+    QDS_INTEGRATED_STATE_OUTPUT_PATH="${CMAKE_SOURCE_DIR}/tests/data/integrated-state-output.csv"
+    QDS_TREND_MDL_PATH="${CMAKE_SOURCE_DIR}/3rdparty/test-models/tests/trend/test_trend.mdl"
+    QDS_TREND_OUTPUT_PATH="${CMAKE_SOURCE_DIR}/3rdparty/test-models/tests/trend/output.csv"
+    QDS_SUBSCRIPTED_TREND_MDL_PATH="${CMAKE_SOURCE_DIR}/3rdparty/test-models/tests/subscripted_trend/test_subscripted_trend.mdl"
+    QDS_SUBSCRIPTED_TREND_OUTPUT_PATH="${CMAKE_SOURCE_DIR}/3rdparty/test-models/tests/subscripted_trend/output.tab"
 )
 add_test(NAME io-simulation-results COMMAND test-simulation-results)
 add_dependencies(all-test-targets test-simulation-results)

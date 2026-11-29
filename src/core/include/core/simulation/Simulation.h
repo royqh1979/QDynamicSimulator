@@ -117,6 +117,8 @@ private:
     std::size_t m_delaySlots = 0;
     QVector<CachedValuePlan> m_cachedValues;
     std::size_t m_cachedValueSlots = 0;
+    QVector<IntegratedStatePlan> m_integratedStates;
+    std::size_t m_integratedStateSlots = 0;
     std::unordered_map<EntityId, CompiledElementFormula> m_formulas;
     std::map<MacroSignature, std::unique_ptr<CompiledMacroDefinition>> m_macros;
 };

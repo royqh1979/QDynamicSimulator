@@ -49,7 +49,11 @@ TIME SHIFT 不属于此类，见 DataSeries。
 - FORCST/FORECAST：预测状态；
 - TREND：通过内部平均状态估计趋势；[TREND](https://www.vensim.com/documentation/fn_trend.html)。
 
-这些函数有独立的状态初值和推进规则，不是“返回缓存”或“读取历史”。实现时使用 IntegratedStateNode/Plan，按函数定义各自积分器，不塞进 DelayPlan，也不复用 CachedValue。IntegratedState 与 Delay 的区别在于它不按延迟语义读取历史输入，而是定义并推进自身积分状态；名称不再笼统使用 IntegratedState。
+这些函数有独立的状态初值和推进规则，不是“返回缓存”或“读取历史”。INTEG/INTEGR、FORCST/FORECAST 和 TREND 已实现，使用 IntegratedStateNode/Plan，不塞进 DelayPlan，也不复用 CachedValue。IntegratedState 与 Delay 的区别在于它不按延迟语义读取历史输入，而是定义并推进自身积分状态。
+
+INTEG 必须作为整个右端公式，initial 只进入初始化依赖，rate 只进入运行期依赖；其输出在运行期拓扑中与 Stock 一样作为状态断开。FORCST/TREND 各自推进内部 AV，输出仍保留当前 input 的代数依赖。Stock 与 INTEG 共用 integratedValue/weightedRate 数值内核，StockFlows 继续负责端点净速率，不维护两套 Euler/RK4 公式。
+
+详细协议、依赖规则和参考验证见 [IntegratedState 实施记录](../history/2026-11-29-integrated-state-done.md) 与 [性能验证](../profile/integrated-state.md)。
 
 ## 5. ArrayShift：带副作用的数组状态变换
 
@@ -105,4 +109,4 @@ Macro 和 Lookup 已有独立 Binding，不属于以上状态分类。带状态�
 
 INITIAL 已完成迁移，SAMPLE IF TRUE、PREVIOUS 和 REINITIAL 已实现。PREVIOUS 首参数必须绑定为模型变量，表达式、TIME 和 Dimension 不作为变量接受；XMILE 的 `PREVIOUS(SELF, initial)` 及由此形成的自反馈仍沿用当前仿真 SELF 拒绝边界，留待独立设计依赖断环语义。带状态宏同样继续拒绝。
 
-ArrayShift、IntegratedState、ActiveInitial、DataSeries 和 QueueState 只确定分类，不提前实现或创建空壳类型。SAMPLE IF TRUE 使用 SDXorg/PySD 同模型参考；PySD 3.14.2 未实现 PREVIOUS/REINITIAL，因此后两者以 XMILE/Vensim 协议黄金结果、Euler/RK4 和数组回归验证，不伪造外部参考。
+ArrayShift、ActiveInitial、DataSeries 和 QueueState 只确定分类，不提前实现或创建空壳类型。SAMPLE IF TRUE 使用 SDXorg/PySD 同模型参考；PySD 3.14.2 未实现 PREVIOUS/REINITIAL，因此后两者以 XMILE/Vensim 协议黄金结果、Euler/RK4 和数组回归验证，不伪造外部参考。

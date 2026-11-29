@@ -19,6 +19,7 @@ namespace {
 struct ReferenceData {
     QVector<double> times;
     QHash<QString, QVector<double>> columns;
+    QSet<QString> omittedColumns;
 };
 
 ReferenceData readReference(const QString &path)
@@ -40,11 +41,16 @@ ReferenceData readReference(const QString &path)
         if (fields.size() != headers.size())
             return {};
         for (int column = 0; column < headers.size(); ++column) {
+            const QString key = normalizeIdentifier(headers[column]);
+            if (fields[column].trimmed().isEmpty()) {
+                result.omittedColumns.insert(key);
+                result.columns[key].push_back(0.0);
+                continue;
+            }
             bool valid = false;
             const double value = fields[column].trimmed().toDouble(&valid);
             if (!valid)
                 return {};
-            const QString key = normalizeIdentifier(headers[column]);
             if (column == 0 || key == "time" || key == "months")
                 result.times.push_back(value);
             result.columns[key].push_back(value);
@@ -53,7 +59,8 @@ ReferenceData readReference(const QString &path)
     return result;
 }
 
-void compareReference(const Document &document, const SimulationRun &run, const ReferenceData &reference)
+void compareReference(const Document &document, const SimulationRun &run, const ReferenceData &reference,
+    double toleranceFloor = 0.0)
 {
     QCOMPARE(run.status(), SimulationRunStatus::Completed);
     QCOMPARE(run.times().size(), reference.times.size());
@@ -67,7 +74,7 @@ void compareReference(const Document &document, const SimulationRun &run, const 
     }
     const QSet<QString> ignored {"initial_time", "final_time", "time_step", "saveper", "time", "months"};
     for (auto column = reference.columns.constBegin(); column != reference.columns.constEnd(); ++column) {
-        if (ignored.contains(column.key()))
+        if (ignored.contains(column.key()) || reference.omittedColumns.contains(column.key()))
             continue;
         QStringList selectors;
         const ModelElement *element = document.model().findByName(column.key());
@@ -97,7 +104,7 @@ void compareReference(const Document &document, const SimulationRun &run, const 
                         + static_cast<std::size_t>(item - dimension->elements.data());
                 }
                 const double expected = column.value()[row];
-                const double tolerance = std::max(2e-6, 1e-4 * std::abs(expected));
+                const double tolerance = std::max({2e-6, 1e-4 * std::abs(expected), toleranceFloor});
                 QVERIFY2(std::abs(array.values().at(flat) - expected) <= tolerance,
                     qPrintable(QStringLiteral("%1 at row %2: actual=%3 expected=%4 tolerance=%5")
                         .arg(column.key()).arg(row).arg(array.values().at(flat)).arg(expected).arg(tolerance)));
@@ -109,7 +116,7 @@ void compareReference(const Document &document, const SimulationRun &run, const 
         QCOMPARE(actual.size(), reference.times.size());
         for (int row = 0; row < actual.size(); ++row) {
             const double expected = column.value()[row];
-            const double tolerance = std::max(2e-6, 1e-4 * std::abs(expected));
+            const double tolerance = std::max({2e-6, 1e-4 * std::abs(expected), toleranceFloor});
             QVERIFY2(std::abs(actual.at(row) - expected) <= tolerance,
                 qPrintable(QStringLiteral("%1 at row %2: actual=%3 expected=%4 tolerance=%5")
                     .arg(column.key()).arg(row).arg(actual.at(row)).arg(expected).arg(tolerance)));
@@ -135,7 +142,7 @@ void verifyReferenceModel(const QString &modelPath, const QString &referencePath
     compareReference(document, run, reference);
 }
 
-void verifyMdlReferenceModel(const QString &modelPath, const QString &referencePath)
+void verifyMdlReferenceModel(const QString &modelPath, const QString &referencePath, double toleranceFloor = 0.0)
 {
     Document document;
     QString error;
@@ -150,7 +157,7 @@ void verifyMdlReferenceModel(const QString &modelPath, const QString &referenceP
         return;
     }
     const SimulationRun run = SimulationRunner(document, *compiled.plan).run();
-    compareReference(document, run, reference);
+    compareReference(document, run, reference, toleranceFloor);
 }
 
 class TestSimulationResults : public QObject
@@ -175,6 +182,9 @@ private slots:
     void sampleIfTrueModel();
     void sampleIfTrueScalarModel();
     void previousReinitialModel();
+    void integratedStateModel();
+    void trendModel();
+    void subscriptedTrendModel();
 };
 
 void TestSimulationResults::absModel()
@@ -276,6 +286,23 @@ void TestSimulationResults::previousReinitialModel()
 {
     verifyMdlReferenceModel(QStringLiteral(QDS_PREVIOUS_REINITIAL_MDL_PATH),
         QStringLiteral(QDS_PREVIOUS_REINITIAL_OUTPUT_PATH));
+}
+
+void TestSimulationResults::integratedStateModel()
+{
+    verifyMdlReferenceModel(QStringLiteral(QDS_INTEGRATED_STATE_MDL_PATH),
+        QStringLiteral(QDS_INTEGRATED_STATE_OUTPUT_PATH));
+}
+
+void TestSimulationResults::trendModel()
+{
+    verifyMdlReferenceModel(QStringLiteral(QDS_TREND_MDL_PATH), QStringLiteral(QDS_TREND_OUTPUT_PATH), 5e-6);
+}
+
+void TestSimulationResults::subscriptedTrendModel()
+{
+    verifyMdlReferenceModel(QStringLiteral(QDS_SUBSCRIPTED_TREND_MDL_PATH),
+        QStringLiteral(QDS_SUBSCRIPTED_TREND_OUTPUT_PATH));
 }
 
 } // namespace

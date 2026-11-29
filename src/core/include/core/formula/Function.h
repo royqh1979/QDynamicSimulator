@@ -35,7 +35,7 @@ enum class FunctionId {
     Delay1,
     Delay3,
     DelayN,
-    Forcst,
+    Forecast,
     Trend,
     Smooth,
     Smooth3,

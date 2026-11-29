@@ -1,0 +1,46 @@
+{UTF-8}
+Integral Input=
+		TIME
+		~	Month
+		~		|
+
+Integral Output=
+		INTEG(Integral Input, 1)
+		~	Month
+		~		|
+
+Forecast Input=
+		10 + RAMP(1, 2, 10)
+		~	Widget
+		~		|
+
+Forecast Output=
+		FORECAST(Forecast Input, 2, 3)
+		~	Widget
+		~		|
+
+********************************************************
+	.Control
+********************************************************~
+		Simulation Control Parameters
+	|
+
+FINAL TIME = 6
+	~	Month
+	~	The final time for the simulation.
+	|
+
+INITIAL TIME = 0
+	~	Month
+	~	The initial time for the simulation.
+	|
+
+SAVEPER = TIME STEP
+	~	Month
+	~	The frequency with which output is stored.
+	|
+
+TIME STEP = 0.5
+	~	Month
+	~	The integration solution interval.
+	|

@@ -156,6 +156,8 @@ private slots:
     void initialFunctionState();
     void sampleIfTrueFunction();
     void previousAndReinitialFunction();
+    void integralFunction();
+    void forecastAndTrendFunctions();
     void delayFunctionBoundaries();
     void delayIntegrationBenchmarks();
     void compilationDiagnostics();
@@ -1219,6 +1221,140 @@ void TestSimulation::previousAndReinitialFunction()
     QVERIFY(hasIssue(compileSimulation(invalid), "invalid-previous-variable"));
 }
 
+void TestSimulation::integralFunction()
+{
+    Document document;
+    const EntityId output = document.createVariable(ElementKind::Variable);
+    document.rename(output, "output");
+    document.setEquation(output, "INTEG(2, 10)");
+    for (const IntegrationMethod method : {IntegrationMethod::Euler, IntegrationMethod::RungeKutta4}) {
+        document.setSimulationSettings({0.0, 2.0, 1.0, 1.0, method});
+        const SimulationRun run = runModel(document);
+        QCOMPARE(run.status(), SimulationRunStatus::Completed);
+        QCOMPARE(run.series("output"), (QVector<double> {10.0, 12.0, 14.0}));
+    }
+
+    document.setEquation(output, "INTEG(TIME, 1)");
+    document.setSimulationSettings({0.0, 2.0, 0.125, 0.125, IntegrationMethod::RungeKutta4});
+    const SimulationRun linear = runModel(document);
+    QCOMPARE(linear.status(), SimulationRunStatus::Completed);
+    expectNear(linear.series("output").back(), 3.0, 1e-11);
+    document.setEquation(output, "INTEGR(TIME, 1)");
+    expectNear(runModel(document).series("output").back(), 3.0, 1e-11);
+
+    Document dependencies;
+    const EntityId rate = dependencies.createVariable(ElementKind::Variable);
+    dependencies.rename(rate, "rate");
+    dependencies.setEquation(rate, "TIME");
+    const EntityId initial = dependencies.createVariable(ElementKind::Variable);
+    dependencies.rename(initial, "initial_value");
+    dependencies.setEquation(initial, "1");
+    const EntityId integrated = dependencies.createVariable(ElementKind::Variable);
+    dependencies.rename(integrated, "integrated");
+    dependencies.setEquation(integrated, "INTEG(rate, initial_value)");
+    const SimulationCompileResult dependencyPlan = compileSimulation(dependencies);
+    QVERIFY(dependencyPlan.plan);
+    QVERIFY(dependencyPlan.plan->references(integrated).contains(rate));
+    QVERIFY(!dependencyPlan.plan->references(integrated).contains(initial));
+
+    document.setEquation(output, "1 + INTEG(2, 10)");
+    QVERIFY(hasIssue(compileSimulation(document), "invalid-integ-placement"));
+
+    Document feedback;
+    const EntityId level = feedback.createVariable(ElementKind::Variable);
+    feedback.rename(level, "level");
+    feedback.setEquation(level, "INTEG(level * 0.1, 1)");
+    feedback.setSimulationSettings({0.0, 1.0, 0.125, 0.125, IntegrationMethod::RungeKutta4});
+    const SimulationRun feedbackRun = runModel(feedback);
+    QCOMPARE(feedbackRun.status(), SimulationRunStatus::Completed);
+    expectNear(feedbackRun.series("level").back(), std::exp(0.1), 1e-8);
+
+    Document arrays;
+    arrays.defineDimension("N", 3);
+    const EntityId arrayOutput = arrays.createVariable(ElementKind::Variable);
+    arrays.rename(arrayOutput, "output");
+    arrays.setDimensions(arrayOutput, {"N"});
+    arrays.setEquation(arrayOutput, "INTEG(N, 10)");
+    arrays.setSimulationSettings({0.0, 1.0, 1.0, 1.0, IntegrationMethod::RungeKutta4});
+    const SimulationRun arrayRun = runModel(arrays);
+    QCOMPARE(arrayRun.status(), SimulationRunStatus::Completed);
+    QCOMPARE(arrayRun.arraySeries("output").front().values(), (QVector<double> {10.0, 10.0, 10.0}));
+    QCOMPARE(arrayRun.arraySeries("output").back().values(), (QVector<double> {11.0, 12.0, 13.0}));
+}
+
+void TestSimulation::forecastAndTrendFunctions()
+{
+    Document document;
+    const auto add = [&document](const QString &name, const QString &equation) {
+        const EntityId id = document.createVariable(ElementKind::Variable);
+        document.rename(id, name);
+        document.setEquation(id, equation);
+    };
+    add("input", "10");
+    add("forecast_output", "FORECAST(input, 5, 10)");
+    add("forecast_alias", "FORCST(input, 5, 10)");
+    add("trend_output", "TREND(input, 5, 0.2)");
+    for (const IntegrationMethod method : {IntegrationMethod::Euler, IntegrationMethod::RungeKutta4}) {
+        document.setSimulationSettings({0.0, 2.0, 1.0, 1.0, method});
+        const SimulationRun run = runModel(document);
+        if (run.status() != SimulationRunStatus::Completed) {
+            for (const ModelIssue &issue : run.issues())
+                qInfo() << issue.code << issue.message << issue.entityId;
+        }
+        QCOMPARE(run.status(), SimulationRunStatus::Completed);
+        QCOMPARE(run.series("forecast_output"), (QVector<double> {10.0, 10.0, 10.0}));
+        QCOMPARE(run.series("forecast_alias"), (QVector<double> {10.0, 10.0, 10.0}));
+        QCOMPARE(run.series("trend_output").front(), 0.2);
+        for (const double value : run.series("trend_output"))
+            QVERIFY(std::isfinite(value));
+    }
+
+    Document zero;
+    const EntityId zeroInput = zero.createVariable(ElementKind::Variable);
+    zero.rename(zeroInput, "input");
+    zero.setEquation(zeroInput, "STEP(10, 1)");
+    const EntityId zeroOutput = zero.createVariable(ElementKind::Variable);
+    zero.rename(zeroOutput, "output");
+    zero.setEquation(zeroOutput, "FORECAST(input, 5, 10)");
+    zero.setSimulationSettings({0.0, 2.0, 1.0, 1.0});
+    const SimulationRun zeroRun = runModel(zero);
+    QCOMPARE(zeroRun.status(), SimulationRunStatus::Completed);
+    QCOMPARE(zeroRun.series("output"), (QVector<double> {0.0, 10.0, 90.0}));
+
+    Document arrays;
+    arrays.defineDimension("N", 2);
+    const EntityId arrayInput = arrays.createVariable(ElementKind::Variable);
+    arrays.rename(arrayInput, "input");
+    arrays.setDimensions(arrayInput, {"N"});
+    arrays.setEquation(arrayInput, "N * 10");
+    const EntityId arrayForecast = arrays.createVariable(ElementKind::Variable);
+    arrays.rename(arrayForecast, "forecast_output");
+    arrays.setDimensions(arrayForecast, {"N"});
+    arrays.setEquation(arrayForecast, "FORECAST(input, 5, 10)");
+    const EntityId arrayTrend = arrays.createVariable(ElementKind::Variable);
+    arrays.rename(arrayTrend, "trend_output");
+    arrays.setDimensions(arrayTrend, {"N"});
+    arrays.setEquation(arrayTrend, "TREND(input, 5, 0.1)");
+    arrays.setSimulationSettings({0.0, 1.0, 1.0, 1.0, IntegrationMethod::RungeKutta4});
+    const SimulationRun arrayRun = runModel(arrays);
+    QCOMPARE(arrayRun.status(), SimulationRunStatus::Completed);
+    QCOMPARE(arrayRun.arraySeries("forecast_output").front().values(), (QVector<double> {10.0, 20.0}));
+    QCOMPARE(arrayRun.arraySeries("forecast_output").back().values(), (QVector<double> {10.0, 20.0}));
+    for (const double value : arrayRun.arraySeries("trend_output").front().values())
+        expectNear(value, 0.1, 1e-12);
+
+    Document invalid;
+    const EntityId invalidOutput = invalid.createVariable(ElementKind::Variable);
+    invalid.setEquation(invalidOutput, "TREND(1, 5)");
+    QVERIFY(hasIssue(compileSimulation(invalid), "invalid-arity"));
+
+    Document failing;
+    const EntityId failingOutput = failing.createVariable(ElementKind::Variable);
+    failing.setEquation(failingOutput, "TREND(1, 0, 0)");
+    failing.setSimulationSettings({0.0, 1.0, 1.0, 1.0});
+    QCOMPARE(runModel(failing).status(), SimulationRunStatus::Failed);
+}
+
 void TestSimulation::delayFunctionBoundaries()
 {
     Document document;
@@ -1396,15 +1532,9 @@ void TestSimulation::compilationDiagnostics()
     QVERIFY(hasIssue(compileSimulation(missing), "missing-simulation-equation"));
 
     Document unsupported;
-    const EntityId integral = unsupported.createVariable(ElementKind::Stock);
-    unsupported.setInitialEquation(integral, "INTEG(1, 0)");
+    const EntityId unsupportedOutput = unsupported.createVariable(ElementKind::Variable);
+    unsupported.setEquation(unsupportedOutput, "LOOKUP(1)");
     QVERIFY(hasIssue(compileSimulation(unsupported), "unsupported-simulation-function"));
-    for (const QString &equation : {QStringLiteral("forcst(1, 1, 1)"), QStringLiteral("trend(1, 1)")}) {
-        Document stateful;
-        const EntityId output = stateful.createVariable(ElementKind::Variable);
-        stateful.setEquation(output, equation);
-        QVERIFY(hasIssue(compileSimulation(stateful), "unsupported-simulation-function"));
-    }
 
     Document data;
     const EntityId dataElement = data.createVariable(ElementKind::Variable);

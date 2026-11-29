@@ -131,6 +131,36 @@ bool supportedCall(const CallNode &call)
     return !signature || signature->simulationSupported;
 }
 
+bool checkStatefulPlacement(const Formula &formula, EntityId owner, SimulationCompileResult &result)
+{
+    const FormulaNode *root = formula.root();
+    if (!root)
+        return true;
+    const auto *call = root->kind() == FormulaNodeKind::Call ? static_cast<const CallNode *>(root) : nullptr;
+    if (hasGenericDelay(root)) {
+        if (!call || !genericDelayName(call->nameKey())) {
+            addIssue(result, owner, "DELAY N and SMOOTH N must be the whole equation",
+                "invalid-delayn-placement", root->span());
+            return false;
+        }
+    }
+    if (hasCallNamed(root, QStringLiteral("sample_if_true"))) {
+        if (!call || call->nameKey() != "sample_if_true") {
+            addIssue(result, owner, "SAMPLE IF TRUE must be the whole equation",
+                "invalid-sample-if-true-placement", root->span());
+            return false;
+        }
+    }
+    if (hasCallNamed(root, QStringLiteral("integ")) || hasCallNamed(root, QStringLiteral("integr"))) {
+        const FunctionSignature *signature = call ? findFunctionSignature(call->nameKey()) : nullptr;
+        if (!signature || signature->id != FunctionId::Integ) {
+            addIssue(result, owner, "INTEG must be the whole equation", "invalid-integ-placement", root->span());
+            return false;
+        }
+    }
+    return true;
+}
+
 void scanSupportedCalls(const Document &document, const FormulaNode *node, EntityId owner,
     SimulationCompileResult &result, QSet<QString> &visitedMacros)
 {
@@ -229,7 +259,8 @@ QVector<EntityId> dependencies(const SimulationDependencyMap &analysis, EntityId
 }
 
 QVector<EntityId> topologicalOrder(const QVector<EntityId> &roots, const Document &document,
-    const SimulationDependencyMap &analysis, bool initialization, SimulationCompileResult &result)
+    const QSet<EntityId> &integratedStates, const SimulationDependencyMap &analysis, bool initialization,
+    SimulationCompileResult &result)
 {
     QVector<EntityId> order;
     QHash<EntityId, int> state;
@@ -245,7 +276,8 @@ QVector<EntityId> topologicalOrder(const QVector<EntityId> &roots, const Documen
                 state[dependency] = 2;
                 continue;
             }
-            const bool currentState = element && element->kind() == ElementKind::Stock;
+            const bool currentState = element && (element->kind() == ElementKind::Stock
+                || integratedStates.contains(dependency));
             if (!initialization && currentState)
                 continue;
             if (state.value(dependency) == 1) {
@@ -382,6 +414,18 @@ struct DelayState {
 struct CachedValueState {
     QVector<double> values;
     QVector<bool> initialized;
+};
+
+struct IntegratedStateState {
+    QVector<double> values;
+    QVector<double> inputs;
+    QVector<double> averageTimes;
+    QVector<bool> initialized;
+};
+
+struct IntegratedRateResult {
+    QVector<double> values;
+    std::optional<ModelIssue> issue;
 };
 
 struct DelayRateResult {
@@ -562,6 +606,8 @@ public:
     }
 
     const SimulationDependencyMap &dependencies() const { return m_dependencies; }
+    const SimulationDependencyMap &initializationDependencies() const { return m_initializationDependencies; }
+    const QSet<EntityId> &integralOwners() const { return m_integralOwners; }
 
     bool compile(SimulationCompileResult &result)
     {
@@ -616,47 +662,15 @@ public:
             CompiledElementFormula compiled;
             const Formula &definition = element.kind() == ElementKind::Stock
                 ? static_cast<const Stock &>(element).initialFormula() : element.formula();
-            if (hasGenericDelay(definition.root())) {
-                const auto *call = definition.root()->kind() == FormulaNodeKind::Call
-                    ? static_cast<const CallNode *>(definition.root()) : nullptr;
-                if (!call || !genericDelayName(call->nameKey())) {
-                    addIssue(result, element.id(), "DELAY N and SMOOTH N must be the whole equation",
-                        "invalid-delayn-placement", definition.root()->span());
-                    return false;
-                }
-            }
-            if (hasCallNamed(definition.root(), QStringLiteral("sample_if_true"))) {
-                const auto *call = definition.root()->kind() == FormulaNodeKind::Call
-                    ? static_cast<const CallNode *>(definition.root()) : nullptr;
-                if (!call || call->nameKey() != "sample_if_true") {
-                    addIssue(result, element.id(), "SAMPLE IF TRUE must be the whole equation",
-                        "invalid-sample-if-true-placement", definition.root()->span());
-                    return false;
-                }
-            }
+            if (!checkStatefulPlacement(definition, element.id(), result))
+                return false;
             compiled.formula = compileFormula(definition);
             if (!checkFormula(definition, compiled.formula, element.id(), result))
                 return false;
             commitDependencies(element.id());
             for (const ArrayElementFormula &entry : element.elementEquations()) {
-                if (hasGenericDelay(entry.formula().root())) {
-                    const auto *call = entry.formula().root()->kind() == FormulaNodeKind::Call
-                        ? static_cast<const CallNode *>(entry.formula().root()) : nullptr;
-                    if (!call || !genericDelayName(call->nameKey())) {
-                        addIssue(result, element.id(), "DELAY N and SMOOTH N must be the whole equation",
-                            "invalid-delayn-placement", entry.formula().root()->span());
-                        return false;
-                    }
-                }
-                if (hasCallNamed(entry.formula().root(), QStringLiteral("sample_if_true"))) {
-                    const auto *call = entry.formula().root()->kind() == FormulaNodeKind::Call
-                        ? static_cast<const CallNode *>(entry.formula().root()) : nullptr;
-                    if (!call || call->nameKey() != "sample_if_true") {
-                        addIssue(result, element.id(), "SAMPLE IF TRUE must be the whole equation",
-                            "invalid-sample-if-true-placement", entry.formula().root()->span());
-                        return false;
-                    }
-                }
+                if (!checkStatefulPlacement(entry.formula(), element.id(), result))
+                    return false;
                 CompiledArrayElementFormula compiledEntry;
                 compiledEntry.indices = entry.indices();
                 compiledEntry.formula = compileFormula(entry.formula());
@@ -669,6 +683,7 @@ public:
         }
         m_plan.m_delaySlots = m_delaySlots;
         m_plan.m_cachedValueSlots = m_cachedValueSlots;
+        m_plan.m_integratedStateSlots = m_integratedStateSlots;
         return true;
     }
 
@@ -696,12 +711,18 @@ private:
     void commitDependencies(EntityId owner)
     {
         m_dependencies[owner].unite(m_lastReferences);
-        for (const SimulationMacroCall &call : m_lastMacroCalls) {
-            QSet<SimulationMacroCall> visited;
-            QSet<EntityId> references;
-            collectMacroDependencies(call, visited, references);
-            m_dependencies[owner].unite(references);
-        }
+        m_initializationDependencies[owner].unite(m_lastInitializationReferences);
+        const auto appendMacroDependencies = [this, owner](const QSet<SimulationMacroCall> &calls,
+                                                SimulationDependencyMap &target) {
+            for (const SimulationMacroCall &call : calls) {
+                QSet<SimulationMacroCall> visited;
+                QSet<EntityId> references;
+                collectMacroDependencies(call, visited, references);
+                target[owner].unite(references);
+            }
+        };
+        appendMacroDependencies(m_lastMacroCalls, m_dependencies);
+        appendMacroDependencies(m_lastInitializationMacroCalls, m_initializationDependencies);
     }
 
     std::unique_ptr<CachedValueNode> cachedValue(QString nameKey, CachedValueKind kind,
@@ -719,19 +740,42 @@ private:
         return std::make_unique<CachedValueNode>(std::move(nameKey), kind, index, std::move(arguments), span);
     }
 
+    std::unique_ptr<IntegratedStateNode> integratedState(QString nameKey, IntegratedStateKind kind,
+        std::vector<std::unique_ptr<FormulaNode>> arguments, SourceSpan span)
+    {
+        const std::size_t index = m_plan.m_integratedStates.size();
+        const std::size_t base = m_integratedStateSlots;
+        if (m_arrayCount > std::numeric_limits<std::size_t>::max() - base) {
+            addIssue(*m_result, m_owner, "Integrated state size overflows storage", "simulation-state-overflow", span);
+            return nullptr;
+        }
+        m_integratedStateSlots += m_arrayCount;
+        m_plan.m_integratedStates.push_back({m_owner, nullptr, m_arrayCount, base, m_dimensions, m_shape});
+        auto compiled = std::make_unique<IntegratedStateNode>(std::move(nameKey), kind, index,
+            std::move(arguments), span);
+        m_plan.m_integratedStates.back().call = compiled.get();
+        if (kind == IntegratedStateKind::Integral)
+            m_integralOwners.insert(m_owner);
+        return compiled;
+    }
+
     CompiledFormula compileFormula(const Formula &formula)
     {
         m_initialCalls.clear();
         m_previousCalls.clear();
         m_currentReferences.clear();
+        m_currentInitializationReferences.clear();
         m_currentMacroCalls.clear();
+        m_currentInitializationMacroCalls.clear();
         CompiledFormula compiled(compileNode(formula.root()));
         compiled.m_initialCalls = std::move(m_initialCalls);
         compiled.m_previousCalls = std::move(m_previousCalls);
         m_initialCalls.clear();
         m_previousCalls.clear();
         m_lastReferences = std::move(m_currentReferences);
+        m_lastInitializationReferences = std::move(m_currentInitializationReferences);
         m_lastMacroCalls = std::move(m_currentMacroCalls);
+        m_lastInitializationMacroCalls = std::move(m_currentInitializationMacroCalls);
         return compiled;
     }
 
@@ -780,7 +824,10 @@ private:
         if (m_document.findDimension(node.nameKey()))
             return bound(node, ReferenceTargetKind::Dimension);
         if (const ModelElement *model = m_document.findByName(node.nameKey())) {
-            m_currentReferences.insert(model->id());
+            if (m_dependencyPhase != DependencyPhase::RuntimeOnly)
+                m_currentInitializationReferences.insert(model->id());
+            if (m_dependencyPhase != DependencyPhase::InitializationOnly)
+                m_currentReferences.insert(model->id());
             return bound(node, ReferenceTargetKind::ModelVariable, model->id());
         }
         addIssue(*m_result, m_owner, "Undefined variable: " + node.nameKey(), "undefined-variable", node.span());
@@ -805,13 +852,20 @@ private:
         std::vector<std::unique_ptr<FormulaNode>> arguments;
         arguments.reserve(node.argumentCount());
         for (std::size_t position = 0; position < node.argumentCount(); ++position) {
+            m_dependencyPhase = DependencyPhase::Both;
+            if (signature && signature->id == FunctionId::Integ)
+                m_dependencyPhase = position == 0 ? DependencyPhase::RuntimeOnly : DependencyPhase::InitializationOnly;
+            if (signature && signature->id == FunctionId::Forecast && position == 2)
+                m_dependencyPhase = DependencyPhase::RuntimeOnly;
+            if (signature && signature->id == FunctionId::Trend && position == 2)
+                m_dependencyPhase = DependencyPhase::InitializationOnly;
             auto argument = compileNode(node.argument(position));
+            m_dependencyPhase = DependencyPhase::Both;
             if (!argument)
                 return nullptr;
             arguments.push_back(std::move(argument));
         }
-        if (signature && (signature->stateKind == FunctionStateKind::Delay
-                || signature->stateKind == FunctionStateKind::CachedValue)) {
+        if (signature && signature->stateKind != FunctionStateKind::None) {
             if (m_inMacro) {
                 addIssue(*m_result, 0, "Stateful functions inside macros are not supported", "unsupported-stateful-macro",
                     node.span());
@@ -840,6 +894,21 @@ private:
                 if (previous && compiled)
                     m_previousCalls.push_back(compiled.get());
                 return compiled;
+            }
+            if (signature->stateKind == FunctionStateKind::IntegratedState) {
+                switch (id) {
+                case FunctionId::Integ:
+                    return integratedState(node.nameKey(), IntegratedStateKind::Integral, std::move(arguments),
+                        node.span());
+                case FunctionId::Forecast:
+                    return integratedState(node.nameKey(), IntegratedStateKind::Forecast, std::move(arguments),
+                        node.span());
+                case FunctionId::Trend:
+                    return integratedState(node.nameKey(), IntegratedStateKind::Trend, std::move(arguments),
+                        node.span());
+                default:
+                    return nullptr;
+                }
             }
             const bool generic = genericDelayFunction(id);
             int order = 1;
@@ -889,13 +958,19 @@ private:
             const auto compiled = m_plan.m_macros.find(macro->signature());
             if (compiled == m_plan.m_macros.end())
                 return nullptr;
-            m_currentMacroCalls.insert({macro->signature(), int(node.argumentCount())});
+            if (m_dependencyPhase != DependencyPhase::RuntimeOnly)
+                m_currentInitializationMacroCalls.insert({macro->signature(), int(node.argumentCount())});
+            if (m_dependencyPhase != DependencyPhase::InitializationOnly)
+                m_currentMacroCalls.insert({macro->signature(), int(node.argumentCount())});
             return std::make_unique<MacroCallNode>(node.nameKey(), compiled->second.get(), std::move(arguments),
                 node.span());
         }
         if (const ModelElement *model = m_document.findByName(node.nameKey());
             model && model->kind() == ElementKind::Lookup && model->lookup() && node.argumentCount() == 1) {
-            m_currentReferences.insert(model->id());
+            if (m_dependencyPhase != DependencyPhase::RuntimeOnly)
+                m_currentInitializationReferences.insert(model->id());
+            if (m_dependencyPhase != DependencyPhase::InitializationOnly)
+                m_currentReferences.insert(model->id());
             return std::make_unique<LookupCallNode>(node.nameKey(), &*model->lookup(), std::move(arguments),
                 node.span());
         }
@@ -960,15 +1035,24 @@ private:
         return nullptr;
     }
 
+    enum class DependencyPhase { Both, InitializationOnly, RuntimeOnly };
+
     const Document &m_document;
     SimulationPlan &m_plan;
     SimulationCompileResult *m_result = nullptr;
     EntityId m_owner = 0;
+    DependencyPhase m_dependencyPhase = DependencyPhase::Both;
     SimulationDependencyMap m_dependencies;
+    SimulationDependencyMap m_initializationDependencies;
+    QSet<EntityId> m_integralOwners;
     QSet<EntityId> m_currentReferences;
+    QSet<EntityId> m_currentInitializationReferences;
     QSet<EntityId> m_lastReferences;
+    QSet<EntityId> m_lastInitializationReferences;
     QSet<SimulationMacroCall> m_currentMacroCalls;
+    QSet<SimulationMacroCall> m_currentInitializationMacroCalls;
     QSet<SimulationMacroCall> m_lastMacroCalls;
+    QSet<SimulationMacroCall> m_lastInitializationMacroCalls;
     QMap<MacroSignature, SimulationMacroDependencies> m_macroDependencies;
     QHash<QString, int> m_locals;
     QVector<QString> m_dimensions;
@@ -976,6 +1060,7 @@ private:
     std::size_t m_arrayCount = 1;
     std::size_t m_delaySlots = 0;
     std::size_t m_cachedValueSlots = 0;
+    std::size_t m_integratedStateSlots = 0;
     QVector<const CachedValueNode *> m_initialCalls;
     QVector<const CachedValueNode *> m_previousCalls;
     bool m_inMacro = false;
@@ -1093,13 +1178,16 @@ SimulationCompileResult compileSimulation(const Document &document)
     plan.m_noiseSeed = noiseSeed;
     plan.m_outputOrder = outputs;
     plan.m_references = compiler.dependencies();
-    plan.m_initializationOrder = topologicalOrder(initializationRoots, document, compiler.dependencies(), true, result);
-    const QVector<EntityId> stockInitialization = topologicalOrder(stocks, document, compiler.dependencies(), true, result);
+    plan.m_initializationOrder = topologicalOrder(initializationRoots, document, compiler.integralOwners(),
+        compiler.initializationDependencies(), true, result);
+    const QVector<EntityId> stockInitialization = topologicalOrder(stocks, document, compiler.integralOwners(),
+        compiler.initializationDependencies(), true, result);
     for (EntityId id : stockInitialization) {
         if (!plan.m_initializationOrder.contains(id))
             plan.m_initializationOrder.push_back(id);
     }
-    plan.m_evaluationOrder = topologicalOrder(runtimeRoots, document, compiler.dependencies(), false, result);
+    plan.m_evaluationOrder = topologicalOrder(runtimeRoots, document, compiler.integralOwners(),
+        compiler.dependencies(), false, result);
     for (const ModelElement &element : document.model().elements()) {
         if (element.dimensions().isEmpty())
             continue;
@@ -1268,6 +1356,11 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
     CachedValueState cachedValueState;
     cachedValueState.values.resize(m_plan.m_cachedValueSlots);
     cachedValueState.initialized.fill(false, m_plan.m_cachedValueSlots);
+    IntegratedStateState integratedState;
+    integratedState.values.resize(m_plan.m_integratedStateSlots);
+    integratedState.inputs.resize(m_plan.m_integratedStateSlots);
+    integratedState.averageTimes.resize(m_plan.m_integratedStateSlots);
+    integratedState.initialized.fill(false, m_plan.m_integratedStateSlots);
     delayState.levels.resize(m_plan.m_delaySlots);
     delayState.inputs.resize(m_plan.m_delaySlots);
     delayState.times.resize(m_plan.m_delaySlots);
@@ -1322,6 +1415,11 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
     context.cachedValuePlans = &m_plan.m_cachedValues;
     context.cachedValues = &cachedValueState.values;
     context.cachedValueInitialized = &cachedValueState.initialized;
+    context.integratedStatePlans = &m_plan.m_integratedStates;
+    context.integratedStateValues = &integratedState.values;
+    context.integratedStateInputs = &integratedState.inputs;
+    context.integratedStateAverageTimes = &integratedState.averageTimes;
+    context.integratedStateInitialized = &integratedState.initialized;
     context.readDimension = [&resolved](const QString &name) {
         return resolved.document.findDimension(name);
     };
@@ -1329,9 +1427,14 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
         const auto value = resolved.target->constFind(id);
         return value == resolved.target->constEnd() ? std::nullopt : std::optional<Value>(value.value());
     };
-    const auto selectState = [&](QHash<EntityId, Value> &target, DelayState &delays) {
+    const auto selectState = [&](QHash<EntityId, Value> &target, DelayState &delays,
+                               IntegratedStateState &integrated) {
         resolved.target = &target;
         resolved.delays = &delays;
+        context.integratedStateValues = &integrated.values;
+        context.integratedStateInputs = &integrated.inputs;
+        context.integratedStateAverageTimes = &integrated.averageTimes;
+        context.integratedStateInitialized = &integrated.initialized;
         context.delayLevels = &delays.levels;
         context.delayInputs = &delays.inputs;
         context.delayTimes = &delays.times;
@@ -1343,11 +1446,12 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
         context.delayOutputValid = &delays.outputValid;
     };
     const auto evaluate = [&](const QVector<EntityId> &order, double time, double dt,
-                            QHash<EntityId, Value> &target, DelayState &delays) -> std::optional<ModelIssue> {
+                            QHash<EntityId, Value> &target, DelayState &delays,
+                            IntegratedStateState &integrated) -> std::optional<ModelIssue> {
         evaluationTime = time;
         context.time = time;
         context.dt = dt;
-        selectState(target, delays);
+        selectState(target, delays, integrated);
         delays.touched.fill(false);
         for (EntityId id : order) {
             const auto *element = dynamic_cast<const ModelElement *>(m_document.find(id));
@@ -1497,6 +1601,66 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
                 return std::nullopt;
             });
     };
+    const auto integratedRates = [&]() -> IntegratedRateResult {
+        IntegratedRateResult result;
+        result.values.fill(0.0, m_plan.m_integratedStateSlots);
+        QVector<std::size_t> indices;
+        for (const IntegratedStatePlan &plan : m_plan.m_integratedStates) {
+            const auto *element = dynamic_cast<const ModelElement *>(m_document.find(plan.owner));
+            if (!element) {
+                result.issue = ModelIssue {plan.owner, IssueSeverity::Error,
+                    "Integrated state variable no longer exists", "missing-simulation-variable", {}};
+                return result;
+            }
+            const auto layout = m_plan.m_arrayLayouts.constFind(plan.owner);
+            if (indices.size() != plan.dimensions.size())
+                indices.fill(0, plan.dimensions.size());
+            for (std::size_t logicalFlat = 0; logicalFlat < plan.count; ++logicalFlat) {
+                const std::size_t flat = layout == m_plan.m_arrayLayouts.constEnd()
+                    ? logicalFlat : layout->physicalIndex(logicalFlat);
+                const std::size_t slot = plan.base + flat;
+                context.scope = {plan.dimensions, indices, element->nameKey(), flat};
+                double rate = 0.0;
+                if (plan.call->integratedStateKind() == IntegratedStateKind::Integral) {
+                    const EvaluationResult evaluated = evaluateFormula(plan.call->argument(0), context);
+                    ModelIssue issue;
+                    const auto value = evaluatedScalar(evaluated, plan.dimensions, indices, plan.owner, issue);
+                    if (!value) {
+                        result.issue = issue;
+                        return result;
+                    }
+                    rate = *value;
+                } else {
+                    rate = (context.integratedStateInputs->at(slot) - context.integratedStateValues->at(slot))
+                        / context.integratedStateAverageTimes->at(slot);
+                }
+                result.values[slot] = rate;
+                advanceIndices(indices, plan.shape);
+            }
+        }
+        return result;
+    };
+    const auto advanceIntegrated = [&](IntegratedStateState &state, QHash<EntityId, Value> &targets,
+                                    double factor, const auto &rateFor) {
+        for (const IntegratedStatePlan &plan : m_plan.m_integratedStates) {
+            ArrayValue arrayOutput;
+            if (plan.call->integratedStateKind() == IntegratedStateKind::Integral && plan.count > 1)
+                arrayOutput = std::get<ArrayValue>(targets[plan.owner]);
+            for (std::size_t element = 0; element < plan.count; ++element) {
+                const std::size_t slot = plan.base + element;
+                const Value rate = rateFor(slot, state.values[slot]);
+                state.values[slot] = std::get<double>(integratedValue(state.values[slot], rate, factor));
+                if (plan.call->integratedStateKind() == IntegratedStateKind::Integral) {
+                    if (plan.count == 1)
+                        targets[plan.owner] = state.values[slot];
+                    else
+                        arrayOutput.values()[element] = state.values[slot];
+                }
+            }
+            if (plan.call->integratedStateKind() == IntegratedStateKind::Integral && plan.count > 1)
+                targets[plan.owner] = std::move(arrayOutput);
+        }
+    };
     const auto failEvaluation = [&](const ModelIssue &issue) {
         run.m_status = SimulationRunStatus::Failed;
         run.m_endTime = evaluationTime;
@@ -1508,7 +1672,7 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
         return stopWithIssue(SimulationRunStatus::Cancelled, 0, "Simulation cancelled", "simulation-cancelled");
     context.initialization = true;
     std::optional<ModelIssue> initializationIssue = evaluate(
-        m_plan.m_initializationOrder, currentTime, m_plan.settings().dt(), values, delayState);
+        m_plan.m_initializationOrder, currentTime, m_plan.settings().dt(), values, delayState, integratedState);
     if (!initializationIssue)
         initializationIssue = initializeRemainingInitialCalls();
     context.initialization = false;
@@ -1529,11 +1693,14 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
         const double dt = remaining > 0.0 ? std::min(m_plan.settings().dt(), remaining) : m_plan.settings().dt();
         context.inputTime = currentTime;
         context.inputDt = dt;
-        if (const auto issue = evaluate(m_plan.m_evaluationOrder, currentTime, dt, values, delayState))
+        if (const auto issue = evaluate(m_plan.m_evaluationOrder, currentTime, dt, values, delayState, integratedState))
             return failEvaluation(*issue);
         DelayRateResult delayK1 = delayRates(m_plan.m_delays, delayState, DelayRateStage::ActualStep);
         if (delayK1.issue)
             return failEvaluation(*delayK1.issue);
+        const IntegratedRateResult integratedK1 = integratedRates();
+        if (integratedK1.issue)
+            return failEvaluation(*integratedK1.issue);
 
         if (firstPoint || currentTime + timeTolerance >= nextSave || remaining <= 0.0) {
             if (run.m_times.isEmpty() || run.m_times.back() != currentTime) {
@@ -1555,12 +1722,15 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
 
         QHash<EntityId, Value> nextValues = values;
         DelayState nextDelays = delayState;
+        IntegratedStateState nextIntegrated = integratedState;
         if (m_plan.settings().integrationMethod() == IntegrationMethod::Euler) {
             const NetRateResult rates = netRates(m_plan.m_stockFlows, values);
             if (rates.issue)
                 return failEvaluation(*rates.issue);
             for (const StockFlows &binding : m_plan.m_stockFlows)
                 nextValues[binding.stock] = integratedValue(values[binding.stock], rates.values[binding.stock], dt);
+            advanceIntegrated(nextIntegrated, nextValues, dt,
+                [&integratedK1](std::size_t slot, const Value &) { return integratedK1.values[slot]; });
             for (const DelayPlan &plan : m_plan.m_delays) {
                 if (!hasDifferentialState(plan.kind))
                     continue;
@@ -1578,42 +1748,63 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
                 return failEvaluation(*k1.issue);
             QHash<EntityId, Value> stage = values;
             DelayState stageDelays = delayState;
+            IntegratedStateState stageIntegrated = integratedState;
             for (const StockFlows &binding : m_plan.m_stockFlows)
                 stage[binding.stock] = integratedValue(values[binding.stock], k1.values[binding.stock], dt / 2.0);
+            advanceIntegrated(stageIntegrated, stage, dt / 2.0,
+                [&integratedK1](std::size_t slot, const Value &) { return integratedK1.values[slot]; });
             advanceContinuousDelayStages(m_plan.m_delays, stageDelays, delayK1.values, dt / 2.0);
-            if (const auto issue = evaluate(m_plan.m_evaluationOrder, currentTime + dt / 2.0, dt, stage, stageDelays))
+            if (const auto issue = evaluate(m_plan.m_evaluationOrder, currentTime + dt / 2.0, dt, stage, stageDelays,
+                    stageIntegrated))
                 return failEvaluation(*issue);
             DelayRateResult delayK2 = delayRates(m_plan.m_delays, stageDelays, DelayRateStage::Intermediate);
             if (delayK2.issue)
                 return failEvaluation(*delayK2.issue);
+            const IntegratedRateResult integratedK2 = integratedRates();
+            if (integratedK2.issue)
+                return failEvaluation(*integratedK2.issue);
             const NetRateResult k2 = netRates(m_plan.m_stockFlows, stage);
             if (k2.issue)
                 return failEvaluation(*k2.issue);
 
             stage = values;
             stageDelays = delayState;
+            stageIntegrated = integratedState;
             for (const StockFlows &binding : m_plan.m_stockFlows)
                 stage[binding.stock] = integratedValue(values[binding.stock], k2.values[binding.stock], dt / 2.0);
+            advanceIntegrated(stageIntegrated, stage, dt / 2.0,
+                [&integratedK2](std::size_t slot, const Value &) { return integratedK2.values[slot]; });
             advanceContinuousDelayStages(m_plan.m_delays, stageDelays, delayK2.values, dt / 2.0);
-            if (const auto issue = evaluate(m_plan.m_evaluationOrder, currentTime + dt / 2.0, dt, stage, stageDelays))
+            if (const auto issue = evaluate(m_plan.m_evaluationOrder, currentTime + dt / 2.0, dt, stage, stageDelays,
+                    stageIntegrated))
                 return failEvaluation(*issue);
             DelayRateResult delayK3 = delayRates(m_plan.m_delays, stageDelays, DelayRateStage::Intermediate);
             if (delayK3.issue)
                 return failEvaluation(*delayK3.issue);
+            const IntegratedRateResult integratedK3 = integratedRates();
+            if (integratedK3.issue)
+                return failEvaluation(*integratedK3.issue);
             const NetRateResult k3 = netRates(m_plan.m_stockFlows, stage);
             if (k3.issue)
                 return failEvaluation(*k3.issue);
 
             stage = values;
             stageDelays = delayState;
+            stageIntegrated = integratedState;
             for (const StockFlows &binding : m_plan.m_stockFlows)
                 stage[binding.stock] = integratedValue(values[binding.stock], k3.values[binding.stock], dt);
+            advanceIntegrated(stageIntegrated, stage, dt,
+                [&integratedK3](std::size_t slot, const Value &) { return integratedK3.values[slot]; });
             advanceContinuousDelayStages(m_plan.m_delays, stageDelays, delayK3.values, dt);
-            if (const auto issue = evaluate(m_plan.m_evaluationOrder, currentTime + dt, dt, stage, stageDelays))
+            if (const auto issue = evaluate(m_plan.m_evaluationOrder, currentTime + dt, dt, stage, stageDelays,
+                    stageIntegrated))
                 return failEvaluation(*issue);
             DelayRateResult delayK4 = delayRates(m_plan.m_delays, stageDelays, DelayRateStage::Intermediate);
             if (delayK4.issue)
                 return failEvaluation(*delayK4.issue);
+            const IntegratedRateResult integratedK4 = integratedRates();
+            if (integratedK4.issue)
+                return failEvaluation(*integratedK4.issue);
             const NetRateResult k4 = netRates(m_plan.m_stockFlows, stage);
             if (k4.issue)
                 return failEvaluation(*k4.issue);
@@ -1623,6 +1814,11 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
                     k2.values[binding.stock], k3.values[binding.stock], k4.values[binding.stock], dt);
                 nextValues[binding.stock] = integratedValue(values[binding.stock], rate, 1.0);
             }
+            advanceIntegrated(nextIntegrated, nextValues, 1.0,
+                [&](std::size_t slot, const Value &current) {
+                    return weightedRate(current, integratedK1.values[slot], integratedK2.values[slot],
+                        integratedK3.values[slot], integratedK4.values[slot], dt);
+                });
             for (const DelayPlan &plan : m_plan.m_delays) {
                 if (!hasDifferentialState(plan.kind))
                     continue;
@@ -1650,15 +1846,21 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
                 return stopWithIssue(SimulationRunStatus::Failed, 0,
                     "Delay integration produced a non-finite value", "non-finite-simulation-value");
         }
+        for (const double value : nextIntegrated.values) {
+            if (!std::isfinite(value))
+                return stopWithIssue(SimulationRunStatus::Failed, 0,
+                    "Integrated state produced a non-finite value", "non-finite-simulation-value");
+        }
         advanceDelayOutputs(m_plan.m_delays, nextDelays);
         evaluationTime = currentTime;
         context.time = currentTime;
         context.dt = dt;
-        selectState(values, delayState);
+        selectState(values, delayState, integratedState);
         if (const auto issue = advancePreviousValues())
             return failEvaluation(*issue);
         values = std::move(nextValues);
         delayState = std::move(nextDelays);
+        integratedState = std::move(nextIntegrated);
         const double previousTime = currentTime;
         ++stepIndex;
         currentTime = std::min(m_plan.settings().stopTime(),

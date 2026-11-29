@@ -14,7 +14,7 @@
 - 起止时间、DT、结果保存间隔；
 - 独立运行结果、诊断、取消及性能 profile。
 
-基本数组执行已实现，支持 Apply-to-All、显式元素、Stock/Flow/Variable、Euler/RK4 和独立 arraySeries；Lookup、随机函数、DELAY/SMOOTH 和 CachedValue 状态函数由后续阶段补齐。数组结果 UI、显式 INTEG 状态、Data 外部输入等仍作为独立阶段，不因公式可以解析就视为已经支持。
+基本数组执行已实现，支持 Apply-to-All、显式元素、Stock/Flow/Variable、Euler/RK4 和独立 arraySeries；Lookup、随机函数、DELAY/SMOOTH 和 CachedValue 状态函数由后续阶段补齐。数组结果 UI、Data 外部输入等仍作为独立阶段，不因公式可以解析就视为已经支持。
 
 ## 2. 当前公式能力边界
 
@@ -25,7 +25,7 @@
 | 数学函数、比较/逻辑、IF、TIME/DT/STARTTIME/STOPTIME | 已可求值 | 首批复用 |
 | 数组函数与数组运算 | 已可单独求值 | 首批标量引擎不自动声称支持数组 Stock |
 | 表达式宏 | 已可求值，含默认参数和受控递归 | 首批可用于无状态纯公式 |
-| INTEG/INTEGR | 只有签名，未实现 | 首批拒绝显式调用；Stock 使用自身初值与端点语义 |
+| INTEG/INTEGR、FORCST/FORECAST、TREND | 显式/内部积分状态已实现 | IntegratedStateNode/Plan、标量/数组、分阶段依赖和 Euler/RK4；INTEG 必须作为整个右端公式 |
 | DELAY N/SMOOTH N 及一阶/三阶别名 | N 阶物料延迟/信息平滑已实现 | Plan 级联 Level、可变 delayTime、离散/连续输出和 Euler/RK4；见 [N 阶延迟设计](delay-functions.md)。其它状态函数待办 |
 | STEP/PULSE/PULSE TRAIN/RAMP | 纯时间函数已实现 | 使用冻结测试输入时间/DT，支持数组广播和 Euler/RK4；见 [纯时间输入函数设计](time-functions.md) |
 | RANDOM/NORMAL/LOGNORMAL/POISSON/EXPRND | 已实现 | Run 内随机流、固定种子、非零 Stream ID、标量/数组和 Euler/RK4；见 [随机函数设计](random-functions.md) |
@@ -48,8 +48,7 @@ stock'(t) = sum(inflow values) - sum(outflow values)
 
 - 每个进入 Stock 的 Flow 对导数贡献正值，每个离开 Stock 的 Flow 贡献负值；Cloud 端不增加或减少其他 Stock。
 - Stock 初值只计算一次；运行时不得把初值公式当作代数输出反复覆盖状态。
-- 首批若 Stock 公式显式包含 INTEG/INTEGR，应报告不支持，而不是同时进行两次积分。
-- 非 Stock 中的显式 INTEG 需要独立隐式状态槽，首批不实现。
+- Stock 端点形成净速率，显式 INTEG 使用自己的状态槽；二者共用数值积分内核，不得对同一状态重复积分。
 - 不自动限制 Stock 非负；是否允许负值由模型公式决定。
 
 ### 3.2 其他变量
@@ -313,7 +312,7 @@ Runner 的 ExecutionStatus 区分 NotStarted、Running、Completed、Cancelled �
 
 ## 13. 当前待审查决策
 
-- 首批只把 Stock 作为积分对象，显式 INTEG 延后。
+- Stock 与显式 INTEG 共用积分内核；FORCST/TREND 的内部 AV 使用同一数值方法，状态语义分别由各自 Plan 管理。
 - SimulationSettings 归 Document，运行 Plan/State/Run 归独立仿真层。
 - 首批采用同步运行，不在未解决 Document 生命周期前引入后台线程。
 - saveInterval 首批限定为 DT 整数倍，最后允许短步。

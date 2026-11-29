@@ -129,6 +129,17 @@ struct CachedValuePlan {
     QVector<std::size_t> shape;
 };
 
+class IntegratedStateNode;
+
+struct IntegratedStatePlan {
+    EntityId owner = 0;
+    const IntegratedStateNode *call = nullptr;
+    std::size_t count = 1;
+    std::size_t base = 0;
+    QVector<QString> dimensions;
+    QVector<std::size_t> shape;
+};
+
 struct DelayPlan {
     static constexpr int maximumOrder = 64;
 
@@ -188,6 +199,11 @@ struct EvaluationContext {
     const QVector<CachedValuePlan> *cachedValuePlans = nullptr;
     QVector<double> *cachedValues = nullptr;
     QVector<bool> *cachedValueInitialized = nullptr;
+    const QVector<IntegratedStatePlan> *integratedStatePlans = nullptr;
+    QVector<double> *integratedStateValues = nullptr;
+    QVector<double> *integratedStateInputs = nullptr;
+    QVector<double> *integratedStateAverageTimes = nullptr;
+    QVector<bool> *integratedStateInitialized = nullptr;
     mutable EvaluationScope scope;
 };
 

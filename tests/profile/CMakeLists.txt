@@ -40,6 +40,12 @@ add_executable(profile-builtins
 target_link_libraries(profile-builtins PRIVATE QDS::Core Qt5::Core)
 add_dependencies(all-profile-targets profile-builtins)
 
+add_executable(profile-integrated-state
+    IntegratedStateProfile.cpp
+)
+target_link_libraries(profile-integrated-state PRIVATE QDS::Core Qt5::Core)
+add_dependencies(all-profile-targets profile-integrated-state)
+
 add_executable(random-samples
     RandomSamples.cpp
 )
