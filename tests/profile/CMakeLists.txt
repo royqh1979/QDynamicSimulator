@@ -16,6 +16,12 @@ add_executable(profile-simulation
 target_link_libraries(profile-simulation PRIVATE QDS::IO Qt5::Core)
 add_dependencies(all-profile-targets profile-simulation)
 
+add_executable(profile-output-parameters
+    OutputParameterProfile.cpp
+)
+target_link_libraries(profile-output-parameters PRIVATE QDS::Core Qt5::Core)
+add_dependencies(all-profile-targets profile-output-parameters)
+
 add_executable(profile-delay
     DelayProfile.cpp
 )

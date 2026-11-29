@@ -80,6 +80,8 @@ public:
     const QString &nameKey() const;
     std::size_t argumentCount() const;
     const FormulaNode *argument(std::size_t position) const;
+    std::size_t outputCount() const;
+    const FormulaNode *output(std::size_t position) const;
 };
 ```
 
@@ -125,6 +127,7 @@ Document 中的 ModelElement 和 MacroDefinition 唯一持有各自公式的 For
 ### 4.3 函数与条件表达式
 
 - 普通调用：`ABS(x)`、`MAX(x, y)`。
+- Vensim 输出参数使用 `name(inputs:outputs)`，CallNode 分别保存有序输入表达式和输出目标；输出目标不参与输入求值，编译时要求为可赋值引用。
 - 无参数内置函数可省略括号：`TIME`、`PI`、`INF`。
 - 条件语句：`IF condition THEN expression ELSE expression`，生成 ConditionalNode。
 - `if_then_else(condition, then, else)` 作为可选函数形式由注册表处理。
@@ -148,7 +151,10 @@ Resolve 是校验、依赖分析和求值需要名称语义时执行的遍历操
 struct FunctionSignature {
     std::size_t minArguments = 0;
     std::size_t maxArguments = 0;
-    FunctionCategory category;
+    FunctionId id = FunctionId::Unknown;
+    FunctionStateKind stateKind = FunctionStateKind::None;
+    bool simulationSupported = false;
+    std::size_t outputCount = 0;
 };
 
 const FunctionSignature *findFunctionSignature(const QString &nameKey);
@@ -340,7 +346,7 @@ Delay 与 mapped functions 共用 Evaluator 内部的短寿命 ArrayElementView�
 
 宏采用**自定义函数语义**，不是 C 预处理器式的文本替换。它支持参数、默认参数、局部作用域、嵌套调用、直接递归和间接递归，返回表达式求值得到的 Value。非递归与递归宏不得具有两套调用语义。
 
-Document 以值对象保存 MacroDefinition；宏和参数都有 displayName/nameKey，参数可保存默认表达式。宏不是 ModelElement，不分配 EntityId 或画布 Item。通用宏签名为 nameKey + 输入个数 + 输出个数，其中输出个数包含宏名自身的主输出；当前表达式宏固定为 1。选择定义时结合实参个数、默认参数规则和调用所需输出个数，支持 XMILE 的参数个数重载；同一签名不可重复，默认参数之后不得再出现必填参数。宏名与模型变量、维度相互排斥，参数在宏体内为局部名称并遮蔽同名全局变量。
+Document 以值对象保存 MacroDefinition；宏、参数和输出都有 displayName/nameKey，参数可保存默认表达式，每个输出保存自己的 Formula。宏不是 ModelElement，不分配 EntityId 或画布 Item。通用宏签名为 nameKey + 输入个数 + 输出个数，其中输出个数包含宏名自身的主输出；无输出参数的宏固定为 1，带输出的宏按声明增加。选择定义时结合实参个数、默认参数规则和调用所需输出个数，支持参数个数重载；同一签名不可重复，默认参数之后不得再出现必填参数。宏名与模型变量、维度相互排斥，参数和输出在宏体内为局部名称并遮蔽同名全局变量。
 
 每个 MacroDefinition 唯一持有宏体和默认参数的 Formula，不经过 MacroAnalysis 转存。模型公式及宏体中的每次宏调用只保存 CallNode 和实参 AST；**任何阶段都不得把宏体或默认参数复制到调用方，也不做文本替换、AST 替换或级联展开。** 这既是非递归调用的表示，也是递归调用的表示。
 
@@ -364,7 +370,8 @@ Document 以值对象保存 MacroDefinition；宏和参数都有 displayName/nam
 2. 缺失实参使用对应默认表达式。默认表达式在进入当前宏调用帧后求值，可以引用该宏已经绑定的前参；每次调用只对实际使用的默认表达式求值一次。
 3. 被调宏的默认表达式和宏体不能动态读取调用方的局部参数，只能访问自己的局部参数、全局变量和共享求值上下文。
 4. Plan 的 LocalReference 按形参位置绑定 slot；通用原始宏通过当前帧的形参元数据将 nameKey 映射到同一 slot。嵌套和递归调用共享时间、数组、维度及其它 EvaluationContext 状态，但各自拥有独立 base index；返回时恢复调用前栈顶，不建立逐调用 QHash 宏帧。
-5. 宏体求值结果就是 CallNode 的值。标量和数组使用相同协议，不引入宏专用数组表示。
+5. 宏体求值结果就是 CallNode 的主返回值，继续由 EvaluationResult 返回。标量和数组使用相同协议，不引入宏专用数组表示。
+6. 输出目标由 caller 绑定为最终 Value 的非拥有引用，并压入独立 OutputReferenceStack；callee 在主返回成功后按声明顺序求值输出 Formula 并直接写目标。输出引用退栈只恢复 SP，不析构目标；无输出实例在编译期剔除该路径。目标可以是模型变量、宏局部参数或外层输出，同一输出不得由嵌套调用和自身输出方程重复写入。
 
 所有宏调用共用深度计数器，直接递归、间接递归和普通嵌套调用均计入。最大宏调用深度为 64，超限返回带调用位置的求值错误，不能以进程栈溢出代替诊断。条件的短路与递归终止遵循普通表达式语义，不为递归宏增加特殊求值路径。
 
@@ -378,7 +385,7 @@ Document 以值对象保存 MacroDefinition；宏和参数都有 displayName/nam
 
 ### 11.5 持久化与边界
 
-QDS/XMILE 使用 macro、parm、eqn 保存同一定义，不持久化展开结果或调用帧。真实 SDXorg 文件若只有调用而外部宏定义缺失，仍明确报告未知函数而不伪造定义。含 Stock/局部变量的宏、外部 include、命名模型和厂商命名空间后续单独实现。
+QDS 使用 macro、parm、output、eqn 保存同一定义，不持久化展开结果或调用帧；MDL 按 `macro(inputs:outputs)` 导入和导出。XMILE 不能无损表达当前输出参数时明确拒绝导出，不静默丢失。真实 SDXorg 文件若只有调用而外部宏定义缺失，仍明确报告未知函数而不伪造定义。含 Stock/内部变量或状态函数的宏、外部 include、命名模型和厂商命名空间后续单独实现。
 
 ## 12. 测试与性能
 

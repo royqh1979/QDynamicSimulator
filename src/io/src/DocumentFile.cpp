@@ -462,6 +462,12 @@ void writeNativeMacros(QXmlStreamWriter &writer, const core::Document &document)
                 writer.writeAttribute(QStringLiteral("default"), parameter.defaultEquation());
             writer.writeEndElement();
         }
+        for (const core::MacroOutput &output : macro.outputs()) {
+            writer.writeStartElement(QStringLiteral("output"));
+            writer.writeAttribute(QStringLiteral("name"), output.displayName());
+            writer.writeTextElement(QStringLiteral("eqn"), output.formula().source());
+            writer.writeEndElement();
+        }
         writer.writeTextElement(QStringLiteral("eqn"), macro.equation());
         writer.writeEndElement();
     }
@@ -644,6 +650,16 @@ bool parseNativeMacros(QXmlStreamReader &reader, core::Document &document)
                 parameter.defaultEquation = reader.attributes().value(QStringLiteral("default")).toString();
                 macro.parameters.push_back(std::move(parameter));
                 reader.skipCurrentElement();
+            } else if (reader.name() == QStringLiteral("output")) {
+                core::MacroOutputData output;
+                output.displayName = reader.attributes().value(QStringLiteral("name")).toString();
+                while (reader.readNext() != QXmlStreamReader::Invalid) {
+                    if (reader.isEndElement() && reader.name() == QStringLiteral("output"))
+                        break;
+                    if (reader.isStartElement() && reader.name() == QStringLiteral("eqn"))
+                        output.equation = reader.readElementText();
+                }
+                macro.outputs.push_back(std::move(output));
             } else if (reader.name() == QStringLiteral("eqn")) {
                 macro.equation = reader.readElementText();
             } else {

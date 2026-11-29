@@ -12,6 +12,7 @@
 #include <cmath>
 #include <limits>
 #include <numeric>
+#include <type_traits>
 #include <utility>
 
 namespace qds::core {
@@ -59,6 +60,58 @@ void ExecutionStack::restore(const Mark &mark)
         m_values[m_valueCount].~Value();
     }
     m_frameCount = mark.frames;
+}
+
+OutputReferenceStack::~OutputReferenceStack()
+{
+    ::operator delete(m_values);
+}
+
+OutputReferenceStack::OutputReferenceStack(OutputReferenceStack &&other) noexcept
+    : m_values(other.m_values)
+    , m_count(other.m_count)
+    , m_frameBase(other.m_frameBase)
+    , m_previousFrameBase(other.m_previousFrameBase)
+{
+    other.m_values = nullptr;
+    other.m_count = 0;
+    other.m_frameBase = 0;
+    other.m_previousFrameBase = 0;
+}
+
+OutputReferenceStack &OutputReferenceStack::operator=(OutputReferenceStack &&other) noexcept
+{
+    if (this == &other)
+        return *this;
+    ::operator delete(m_values);
+    m_values = other.m_values;
+    m_count = other.m_count;
+    m_frameBase = other.m_frameBase;
+    m_previousFrameBase = other.m_previousFrameBase;
+    other.m_values = nullptr;
+    other.m_count = 0;
+    other.m_frameBase = 0;
+    other.m_previousFrameBase = 0;
+    return *this;
+}
+
+void OutputReferenceStack::restore(Mark mark)
+{
+    Q_ASSERT(mark.values <= m_count);
+    m_count = mark.values;
+    m_frameBase = mark.frameBase;
+    m_previousFrameBase = mark.previousFrameBase;
+}
+
+bool OutputReferenceStack::push(OutputReference value)
+{
+    if (m_count >= capacity)
+        return false;
+    if (!m_values)
+        m_values = static_cast<OutputReference *>(::operator new(storageBytes));
+    new (m_values + m_count) OutputReference(value);
+    ++m_count;
+    return true;
 }
 
 bool ExecutionStack::pushValue(Value value)
@@ -115,6 +168,7 @@ EvaluationContext EvaluationContext::derive() const
     result.initialization = initialization;
     result.readVariable = readVariable;
     result.readEntity = readEntity;
+    result.writeEntitySlot = writeEntitySlot;
     result.readLookup = readLookup;
     result.readDimension = readDimension;
     result.readMacro = readMacro;
@@ -246,6 +300,25 @@ public:
 private:
     ExecutionStack &m_stack;
     ExecutionStack::Mark m_mark;
+};
+
+class OutputFrameGuard
+{
+public:
+    explicit OutputFrameGuard(OutputReferenceStack &stack)
+        : m_stack(stack)
+        , m_mark(stack.mark())
+    {
+        m_stack.pushFrame();
+    }
+    ~OutputFrameGuard() { m_stack.restore(m_mark); }
+
+    OutputFrameGuard(const OutputFrameGuard &) = delete;
+    OutputFrameGuard &operator=(const OutputFrameGuard &) = delete;
+
+private:
+    OutputReferenceStack &m_stack;
+    OutputReferenceStack::Mark m_mark;
 };
 
 class Evaluator
@@ -385,6 +458,19 @@ public:
                 return this->reference(reference);
             case ReferenceTargetKind::MacroParameter:
                 return localReference(*static_cast<const LocalReferenceNode *>(node));
+            case ReferenceTargetKind::MacroOutput: {
+                const auto &reference = *static_cast<const BoundReferenceNode *>(node);
+                const OutputReference &target = m_context.outputReferences.output(reference.element());
+                if (!target.target)
+                    return failure(node, "Invalid macro output reference");
+                if (target.hasElement) {
+                    const auto *array = std::get_if<ArrayValue>(target.target);
+                    if (!array || target.element >= array->values().size())
+                        return failure(node, "Invalid macro output array element");
+                    return success(array->values()[target.element]);
+                }
+                return success(*target.target);
+            }
             case ReferenceTargetKind::Self:
                 return readVariable(m_context.scope.self, reference);
             default:
@@ -1077,12 +1163,66 @@ private:
         return success(static_cast<double>(order[rankIndex] + 1));
     }
 
-    template <typename Call, typename Definition>
-    EvaluationResult invokeMacro(const Call &node, const Definition &definition)
+    const FormulaNode *outputRoot(const MacroOutput &output) const { return output.formula().root(); }
+    const FormulaNode *outputRoot(const CompiledFormula &output) const { return output.root(); }
+
+    std::optional<OutputReference> resolveOutput(const BoundOutputTarget &target)
+    {
+        if (target.kind == OutputTargetKind::ModelVariable) {
+            Value *value = m_context.writeEntitySlot ? m_context.writeEntitySlot(target.variable) : nullptr;
+            if (!value)
+                return std::nullopt;
+            return OutputReference {value, m_context.scope.elementIndex, !m_context.scope.indices.isEmpty()};
+        }
+        if (target.kind == OutputTargetKind::MacroOutput)
+            return m_context.outputReferences.outerOutput(target.output);
+        if (m_context.executionStack.frameCount() == 0)
+            return std::nullopt;
+        const ExecutionStack::Frame &frame = m_context.executionStack.currentFrame();
+        Value &value = m_context.executionStack.value(frame.base + target.slot);
+        return OutputReference {&value, m_context.scope.elementIndex, !m_context.scope.indices.isEmpty()};
+    }
+
+    std::optional<EvaluationResult> writeOutput(const FormulaNode &node, OutputReference target,
+        EvaluationResult result)
+    {
+        if (!result.value)
+            return result;
+        if (!target.target)
+            return failure(&node, "Invalid output target");
+        if (target.hasElement) {
+            auto *array = std::get_if<ArrayValue>(target.target);
+            const auto *value = std::get_if<double>(&*result.value);
+            if (!array || !value || target.element >= array->values().size())
+                return failure(&node, "Invalid array output target");
+            array->values()[target.element] = *value;
+        } else {
+            *target.target = std::move(*result.value);
+        }
+        return std::nullopt;
+    }
+
+    template <bool WithOutputs, typename Call, typename Definition>
+    EvaluationResult invokeMacroImpl(const Call &node, const Definition &definition)
     {
         ExecutionStack &stack = m_context.executionStack;
         if (stack.frameCount() >= ExecutionStack::maximumFrameDepth)
             return failure(&node, "Macro recursion depth limit exceeded");
+        std::optional<OutputFrameGuard> outputFrame;
+        std::size_t outputBase = 0;
+        if constexpr (WithOutputs && std::is_base_of_v<BoundCallNode, Call>) {
+            if (node.boundOutputCount() != definition.outputs().size())
+                return failure(&node, "Invalid macro output count");
+            if (node.boundOutputCount() > 0) {
+                outputBase = m_context.outputReferences.mark().values;
+                outputFrame.emplace(m_context.outputReferences);
+                for (std::size_t position = 0; position < node.boundOutputCount(); ++position) {
+                    const auto target = resolveOutput(node.outputTarget(position));
+                    if (!target || !m_context.outputReferences.push(*target))
+                        return failure(&node, "Invalid output target or output stack overflow");
+                }
+            }
+        }
         const ExecutionStackGuard guard(stack);
         const std::size_t base = stack.mark().values;
         for (int position = 0; position < node.argumentCount(); ++position) {
@@ -1102,7 +1242,30 @@ private:
             if (!stack.pushValue(std::move(*evaluated.value)))
                 return failure(&node, "Execution stack overflow");
         }
-        return evaluate(definition.formula().root());
+        if constexpr (WithOutputs) {
+            EvaluationResult result = evaluate(definition.formula().root());
+            if (!result.value)
+                return result;
+            for (std::size_t position = 0; position < definition.outputs().size(); ++position) {
+                EvaluationResult output = evaluate(outputRoot(definition.outputs()[position]));
+                if (const auto issue = writeOutput(node, m_context.outputReferences.reference(outputBase + position),
+                        std::move(output)))
+                    return *issue;
+            }
+            return result;
+        } else {
+            return evaluate(definition.formula().root());
+        }
+    }
+
+    template <typename Call, typename Definition>
+    EvaluationResult invokeMacro(const Call &node, const Definition &definition)
+    {
+        if constexpr (std::is_base_of_v<BoundCallNode, Call>) {
+            if (node.boundOutputCount() != 0 || !definition.outputs().empty())
+                return invokeMacroImpl<true>(node, definition);
+        }
+        return invokeMacroImpl<false>(node, definition);
     }
 
     template <typename Call, typename Reader>
@@ -1235,8 +1398,10 @@ private:
                     return builtin(node, *signature);
                 return failure(&node, "Function is not supported: " + node.nameKey());
             }
+            if (node.outputCount() > 0)
+                return failure(&node, "Output arguments require bound evaluation");
             if (m_context.readMacro) {
-                const auto macro = m_context.readMacro(node.nameKey(), node.argumentCount(), 1);
+                const auto macro = m_context.readMacro(node.nameKey(), node.argumentCount(), 1 + int(node.outputCount()));
                 if (macro) {
                     if (!macro->definition)
                         return failure(&node, "Invalid macro definition");
@@ -1602,6 +1767,17 @@ private:
         const DelayPlan &plan = m_context.delayPlans->at(node.state());
         if (m_context.scope.elementIndex >= plan.count)
             return failure(&node, "Invalid delay array element");
+        std::optional<OutputFrameGuard> outputFrame;
+        std::size_t outputBase = 0;
+        if (node.boundOutputCount() > 0) {
+            if (node.nameKey() != "delayp" || node.boundOutputCount() != 1)
+                return failure(&node, "Invalid delay output count");
+            outputBase = m_context.outputReferences.mark().values;
+            outputFrame.emplace(m_context.outputReferences);
+            const auto target = resolveOutput(node.outputTarget(0));
+            if (!target || !m_context.outputReferences.push(*target))
+                return failure(&node, "Invalid delay output target or output stack overflow");
+        }
 
         EvaluationResult input = evaluate(node.argument(0));
         if (!input.value)
@@ -1666,7 +1842,7 @@ private:
                 for (int stage = 0; stage < order; ++stage) {
                     const std::size_t state = plan.base + stage * plan.count + m_context.scope.elementIndex;
                     (*m_context.delayLevels)[state] = plan.kind == DelayKind::Material
-                        ? initial * timeValue : initial;
+                        ? initial * timeValue / (plan.pipeline ? order : 1) : initial;
                     if (plan.kind == DelayKind::Fixed)
                         (*m_context.delayLevels)[state] = initial;
                     (*m_context.delayTimes)[state] = timeValue;
@@ -1690,12 +1866,28 @@ private:
             } else if (plan.kind == DelayKind::Material) {
                 output = plan.discrete ? level / m_context.delayTimes->at(plan.base + m_context.scope.elementIndex)
                     : level / timeValue;
+                if (plan.pipeline)
+                    output *= order;
             }
             if (plan.discrete) {
                 (*m_context.delayOutputs)[slot] = output;
                 (*m_context.delayOutputValid)[slot] = true;
             }
             return output;
+        };
+        const auto writePipeline = [&](std::size_t flat) -> std::optional<EvaluationResult> {
+            if (!outputFrame)
+                return std::nullopt;
+            const int order = m_context.delayOrders->at(plan.base + flat);
+            double pipeline = 0.0;
+            for (int level = 0; level < order; ++level)
+                pipeline += m_context.delayLevels->at(plan.base + level * plan.count + flat);
+            OutputReference target = m_context.outputReferences.reference(outputBase);
+            if (plan.count > 1) {
+                target.element = flat;
+                target.hasElement = true;
+            }
+            return writeOutput(node, target, success(pipeline));
         };
 
         const ArrayValue *inputArray = arrayOf(*input.value);
@@ -1710,7 +1902,11 @@ private:
             const double initialScalar = initial.value ? *std::get_if<double>(&*initial.value) : *inputScalar;
             const double orderScalar = requestedOrder.value ? *std::get_if<double>(&*requestedOrder.value) : *inputScalar;
             const auto result = evaluateOne(*inputScalar, *timeScalar, initialScalar, orderScalar, *timeScalar);
-            return result ? success(*result) : failure(&node, "Invalid delay parameters");
+            if (!result)
+                return failure(&node, "Invalid delay parameters");
+            if (const auto issue = writePipeline(m_context.scope.elementIndex))
+                return *issue;
+            return success(*result);
         }
 
         const QVector<QString> &dimensions = plan.dimensions;
@@ -1759,6 +1955,10 @@ private:
             if (!result) {
                 m_context.scope.elementIndex = previousElement;
                 return failure(&node, "Invalid delay parameters");
+            }
+            if (const auto issue = writePipeline(flat)) {
+                m_context.scope.elementIndex = previousElement;
+                return *issue;
             }
             if (currentElement) {
                 m_context.scope.elementIndex = previousElement;

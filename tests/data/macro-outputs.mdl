@@ -1,0 +1,54 @@
+{UTF-8}
+:MACRO: add3(val1,val2,val3:minval,maxval)
+add3 = val1 + val2 + val3
+~
+~
+|
+minval = MIN(val1, MIN(val2, val3))
+~
+~
+|
+maxval = MAX(val1, MAX(val2, val3))
+~
+~
+|
+:END OF MACRO:
+
+first = 1
+~
+~
+|
+second = 2
+~
+~
+|
+third = 3
+~
+~
+|
+main output = add3(first,second,third:minimum,maximum)
+~
+~
+|
+********************************************************
+	.Control
+********************************************************~
+	Simulation Control Parameters
+|
+
+FINAL TIME = 0
+~ Month
+~
+|
+INITIAL TIME = 0
+~ Month
+~
+|
+TIME STEP = 1
+~ Month
+~
+|
+SAVEPER = 1
+~ Month
+~
+|

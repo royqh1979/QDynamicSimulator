@@ -50,21 +50,39 @@ private:
     std::size_t m_slot;
 };
 
+enum class OutputTargetKind {
+    ModelVariable,
+    MacroLocal,
+    MacroOutput
+};
+
+struct BoundOutputTarget {
+    OutputTargetKind kind = OutputTargetKind::ModelVariable;
+    EntityId variable = 0;
+    std::size_t output = 0;
+    std::size_t slot = 0;
+};
+
 class BoundCallNode : public CallNode
 {
 public:
     FunctionStateKind stateKind() const { return m_stateKind; }
+    std::size_t boundOutputCount() const { return m_outputTargets.size(); }
+    const BoundOutputTarget &outputTarget(std::size_t position) const { return m_outputTargets[position]; }
 
 protected:
     BoundCallNode(CallTargetKind targetKind, FunctionStateKind stateKind, QString nameKey,
-        std::vector<std::unique_ptr<FormulaNode>> arguments, SourceSpan span)
-        : CallNode(targetKind, std::move(nameKey), std::move(arguments), span)
+        std::vector<std::unique_ptr<FormulaNode>> arguments, SourceSpan span,
+        QVector<BoundOutputTarget> outputTargets = {})
+        : CallNode(targetKind, std::move(nameKey), std::move(arguments), {}, span)
         , m_stateKind(stateKind)
+        , m_outputTargets(std::move(outputTargets))
     {
     }
 
 private:
     FunctionStateKind m_stateKind;
+    QVector<BoundOutputTarget> m_outputTargets;
 };
 
 class BuiltinCallNode final : public BoundCallNode
@@ -87,8 +105,10 @@ class MacroCallNode final : public BoundCallNode
 {
 public:
     MacroCallNode(QString nameKey, const CompiledMacroDefinition *macro,
-        std::vector<std::unique_ptr<FormulaNode>> arguments, SourceSpan span)
-        : BoundCallNode(CallTargetKind::Macro, FunctionStateKind::None, std::move(nameKey), std::move(arguments), span)
+        std::vector<std::unique_ptr<FormulaNode>> arguments, SourceSpan span,
+        QVector<BoundOutputTarget> outputTargets = {})
+        : BoundCallNode(CallTargetKind::Macro, FunctionStateKind::None, std::move(nameKey), std::move(arguments), span,
+            std::move(outputTargets))
         , m_macro(macro)
     {
     }
@@ -119,8 +139,10 @@ class DelayNode final : public BoundCallNode
 {
 public:
     DelayNode(QString nameKey, std::size_t state,
-        std::vector<std::unique_ptr<FormulaNode>> arguments, SourceSpan span)
-        : BoundCallNode(CallTargetKind::Builtin, FunctionStateKind::Delay, std::move(nameKey), std::move(arguments), span)
+        std::vector<std::unique_ptr<FormulaNode>> arguments, SourceSpan span,
+        QVector<BoundOutputTarget> outputTargets = {})
+        : BoundCallNode(CallTargetKind::Builtin, FunctionStateKind::Delay, std::move(nameKey), std::move(arguments), span,
+            std::move(outputTargets))
         , m_state(state)
     {
     }
@@ -227,6 +249,7 @@ class CompiledMacroDefinition
 {
 public:
     const std::vector<CompiledMacroParameter> &parameters() const { return m_parameters; }
+    const std::vector<CompiledFormula> &outputs() const { return m_outputs; }
     const CompiledFormula &formula() const { return m_formula; }
 
 private:
@@ -234,6 +257,7 @@ private:
 
     std::vector<CompiledMacroParameter> m_parameters;
     CompiledFormula m_formula;
+    std::vector<CompiledFormula> m_outputs;
 };
 
 struct CompiledArrayElementFormula {

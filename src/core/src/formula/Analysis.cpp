@@ -141,7 +141,11 @@ void resolveNode(const Document &document, AnalysisBuilder &result, ResolutionTa
                 result.addIssue(target.ownerId, IssueSeverity::Error,
                     "Invalid argument count for function: " + call->nameKey(), "invalid-arity", call->span());
             }
-        } else if (const MacroDefinition *macro = document.findMacro(call->nameKey(), call->argumentCount(), 1)) {
+            if (call->outputCount() != signature->outputCount) {
+                result.addIssue(target.ownerId, IssueSeverity::Error,
+                    "Invalid output count for function: " + call->nameKey(), "invalid-output-count", call->span());
+            }
+        } else if (const MacroDefinition *macro = document.findMacro(call->nameKey(), call->argumentCount(), 1 + int(call->outputCount()))) {
             target.macroCalls.insert({macro->signature(), int(call->argumentCount())});
         } else if (const ModelElement *model = document.model().findByName(call->nameKey())) {
             target.references.insert(model->id());
@@ -151,6 +155,19 @@ void resolveNode(const Document &document, AnalysisBuilder &result, ResolutionTa
         }
         for (int position = 0; position < call->argumentCount(); ++position)
             resolveNode(document, result, target, call->argument(position));
+        for (std::size_t position = 0; position < call->outputCount(); ++position) {
+            const FormulaNode *output = call->output(position);
+            if (output->kind() != FormulaNodeKind::Reference) {
+                result.addIssue(target.ownerId, IssueSeverity::Error, "Output argument must be an assignable reference",
+                    "invalid-output-target", output->span());
+                continue;
+            }
+            const auto *reference = static_cast<const ReferenceNode *>(output);
+            if (!target.locals.contains(reference->nameKey()) && !document.findByName(reference->nameKey())) {
+                result.addIssue(target.ownerId, IssueSeverity::Error,
+                    "Unknown output argument: " + reference->nameKey(), "invalid-output-target", reference->span());
+            }
+        }
         return;
     }
     case FormulaNodeKind::Conditional: {

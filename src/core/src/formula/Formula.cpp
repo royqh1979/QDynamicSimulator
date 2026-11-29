@@ -497,6 +497,7 @@ private:
 
         const Token open = consume();
         std::vector<std::unique_ptr<FormulaNode>> arguments;
+        std::vector<std::unique_ptr<FormulaNode>> outputs;
         if (m_current.type != TokenType::RightParen) {
             while (true) {
                 auto argument = expression(0);
@@ -507,10 +508,23 @@ private:
                     break;
                 consume();
             }
+            if (m_current.type == TokenType::Colon) {
+                consume();
+                while (true) {
+                    auto output = expression(0);
+                    if (!output)
+                        break;
+                    outputs.push_back(std::move(output));
+                    if (m_current.type != TokenType::Comma)
+                        break;
+                    consume();
+                }
+            }
         }
         if (!expect(TokenType::RightParen, "Expected closing function parenthesis"))
             return nullptr;
-        return std::make_unique<CallNode>(key, std::move(arguments), SourceSpan {identifier.span.begin, m_current.span.begin});
+        return std::make_unique<CallNode>(key, std::move(arguments), std::move(outputs),
+            SourceSpan {identifier.span.begin, m_current.span.begin});
     }
 
     std::unique_ptr<FormulaNode> conditional()
@@ -578,6 +592,8 @@ std::size_t formulaNodeCount(const FormulaNode *node)
         const auto *call = static_cast<const CallNode *>(node);
         for (std::size_t index = 0; index < call->argumentCount(); ++index)
             count += formulaNodeCount(call->argument(index));
+        for (std::size_t index = 0; index < call->outputCount(); ++index)
+            count += formulaNodeCount(call->output(index));
         break;
     }
     case FormulaNodeKind::Conditional: {

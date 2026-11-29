@@ -110,6 +110,7 @@ private:
     QVector<EntityId> m_initializationOrder;
     QVector<EntityId> m_evaluationOrder;
     QVector<EntityId> m_outputOrder;
+    QVector<EntityId> m_outputOnly;
     QHash<EntityId, QSet<EntityId>> m_references;
     QVector<StockFlows> m_stockFlows;
     QHash<EntityId, ArrayLayout> m_arrayLayouts;

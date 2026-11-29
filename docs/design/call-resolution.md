@@ -48,7 +48,8 @@ SimulationRunRequest
     ├─ Stock 初值和数组逐元素 CompiledFormula
     ├─ CompiledMacroDefinition
     │   ├─ 宏体绑定 AST
-    │   └─ 默认参数绑定 AST
+    │   ├─ 默认参数绑定 AST
+    │   └─ 输出参数绑定 AST
     ├─ 执行顺序、数组布局和 Stock/Flow 关系
     └─ 其它不可变执行信息
 ```
@@ -65,9 +66,9 @@ Plan 以 `std::map<MacroSignature, unique_ptr<CompiledMacroDefinition>>` 等稳�
 
 - 所有 Reference 的 FormulaNodeKind 都是 Reference；`BoundReferenceNode` 以 ReferenceTargetKind 绑定全局变量 EntityId、Dimension、DimensionElement、TIME/DT/STARTTIME/STOPTIME/PI/INF 等语义。
 - `LocalReferenceNode` 的 target 为 MacroParameter，按宏内形参 slot 运行时读取 `currentFrame.base+slot`，不能绑定到同名全局实体或再做名称查表。
-- 所有 Call 的 FormulaNodeKind 都是 Call；`BoundCallNode` 以 CallTargetKind 区分 Builtin/Macro/Lookup，并以 FunctionStateKind 表示状态协议，不再以 FormulaNodeKind 或 BoundCallKind 重复分类。
+- 所有 Call 的 FormulaNodeKind 都是 Call；`BoundCallNode` 以 CallTargetKind 区分 Builtin/Macro/Lookup，以 FunctionStateKind 表示状态协议，并保存编译后的有序 BoundOutputTarget 列表，不再以 FormulaNodeKind 或 BoundCallKind 重复分类。
 - `BuiltinCallNode` 保存 FunctionSignature；Builtin 本身没有公式 AST。Delay/CachedValue 的调用目标仍是 Builtin。
-- `MacroCallNode` 指向 Plan 拥有的 CompiledMacroDefinition；宏体和默认参数均在 Plan 中完成绑定。
+- `MacroCallNode` 指向 Plan 拥有的 CompiledMacroDefinition；宏体、默认参数和输出方程均在 Plan 中完成绑定。输出目标直接绑定模型变量、宏局部槽或外层输出位置，不作为输入表达式求值。
 - `LookupCallNode` 指向运行 Document 副本中的 const LookupDefinition；Lookup 本身没有公式 AST。
 - `DelayNode` 保存 DelayPlan 下标；`CachedValueNode` 保存 CachedValueKind 和缓存槽下标，分别拥有独立运行状态协议。
 - 通用求值的 SELF 保留当前输出元素语义；仿真编译目前仍明确拒绝 SELF。
@@ -81,6 +82,7 @@ Plan 以 `std::map<MacroSignature, unique_ptr<CompiledMacroDefinition>>` 等稳�
 - SimulationRunner 从 Plan 获取绑定 AST，不再从 Document 获取用于执行的原始公式。
 - 绑定全局引用直接按 EntityId 读取当前状态；绑定调用直接执行，不再使用 ReferenceBinding/readResolvedReference。
 - 宏实参和实际使用的默认参数仍各求值一次；条件短路、递归深度、数组广播、非有限值和错误位置保持不变。
+- 普通主返回继续使用 EvaluationResult；只有带输出的调用建立 OutputReferenceStack 帧，caller 压入最终 Value 的非拥有引用并直接写回。无输出宏使用同一模板的编译期精简实例，不承担输出栈分支和独立函数调用成本。
 - 通用无编译 `evaluateFormula()` 继续接受原始 AST 及现有 readers，用于非仿真公式求值；原始和绑定 Builtin 执行逻辑共用同一实现。
 - 当前编辑 Document 的后续修改不影响 Worker；Request 的共享所有权覆盖副本、Plan 及其内部绑定对象的整个使用期间。
 - SimulationRun::modelRevision 继续以来源当前 Document 的 simulationRevision 判断 Outdated，与 Plan 无关。

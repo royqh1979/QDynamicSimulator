@@ -136,6 +136,7 @@ private slots:
     void logisticAndOscillatorBenchmarks();
     void saveIntervalsAndTimeBounds();
     void macrosAndResultAccess();
+    void outputParameters();
     void arrayStockEulerAndResults();
     void arrayElementEquationsAndBroadcast();
     void arrayRungeKutta4AndConservation();
@@ -158,6 +159,7 @@ private slots:
     void previousAndReinitialFunction();
     void integralFunction();
     void forecastAndTrendFunctions();
+    void delayPFunction();
     void delayFunctionBoundaries();
     void delayIntegrationBenchmarks();
     void compilationDiagnostics();
@@ -326,6 +328,73 @@ void TestSimulation::macrosAndResultAccess()
     QCOMPARE(run.status(), SimulationRunStatus::Completed);
     QCOMPARE(run.series("flow1"), (QVector<double> {2.0, 6.0}));
     QCOMPARE(run.series("stock"), (QVector<double> {1.0, 3.0}));
+}
+
+void TestSimulation::outputParameters()
+{
+    Document document;
+    MacroDefinitionData scale;
+    scale.displayName = "Scale";
+    scale.parameters = {{"x", {}}};
+    scale.equation = "x * 2";
+    scale.outputs = {{"low", "x - 1"}, {"high", "x + 1"}};
+    QVERIFY(document.defineMacro(scale));
+    const EntityId input = document.createVariable(ElementKind::Variable);
+    document.rename(input, "input");
+    document.setEquation(input, "4");
+    const EntityId main = document.createVariable(ElementKind::Variable);
+    document.rename(main, "main");
+    document.setEquation(main, "Scale(input:low_value, high_value)");
+    const EntityId low = document.createVariable(ElementKind::Variable);
+    document.rename(low, "low_value");
+    const EntityId high = document.createVariable(ElementKind::Variable);
+    document.rename(high, "high_value");
+    document.setSimulationSettings({0.0, 1.0, 1.0, 1.0});
+    const SimulationRun run = runModel(document);
+    QCOMPARE(run.status(), SimulationRunStatus::Completed);
+    QCOMPARE(run.series("main"), (QVector<double> {8.0, 8.0}));
+    QCOMPARE(run.series("low_value"), (QVector<double> {3.0, 3.0}));
+    QCOMPARE(run.series("high_value"), (QVector<double> {5.0, 5.0}));
+
+    Document nested;
+    MacroDefinitionData inner;
+    inner.displayName = "Inner";
+    inner.parameters = {{"x", {}}};
+    inner.equation = "x";
+    inner.outputs = {{"result", "x + 1"}};
+    QVERIFY(nested.defineMacro(inner));
+    MacroDefinitionData outer;
+    outer.displayName = "Outer";
+    outer.parameters = {{"x", {}}};
+    outer.equation = "Inner(x:result)";
+    outer.outputs = {{"result", "result"}};
+    QVERIFY(nested.defineMacro(outer));
+    const EntityId nestedMain = nested.createVariable(ElementKind::Variable);
+    nested.rename(nestedMain, "main");
+    nested.setEquation(nestedMain, "Outer(3:forwarded)");
+    const EntityId forwarded = nested.createVariable(ElementKind::Variable);
+    nested.rename(forwarded, "forwarded");
+    nested.setSimulationSettings({0.0, 0.0, 1.0, 1.0});
+    QVERIFY(hasIssue(compileSimulation(nested), "duplicate-output-write"));
+
+    Document forwardedNested;
+    QVERIFY(forwardedNested.defineMacro(inner));
+    MacroDefinitionData forwarding;
+    forwarding.displayName = "Forwarding";
+    forwarding.parameters = {{"x", {}}, {"local", "0"}};
+    forwarding.equation = "Inner(x:local)";
+    forwarding.outputs = {{"result", "local"}};
+    QVERIFY(forwardedNested.defineMacro(forwarding));
+    const EntityId forwardingMain = forwardedNested.createVariable(ElementKind::Variable);
+    forwardedNested.rename(forwardingMain, "main");
+    forwardedNested.setEquation(forwardingMain, "Forwarding(3:forwarded)");
+    const EntityId forwardedResult = forwardedNested.createVariable(ElementKind::Variable);
+    forwardedNested.rename(forwardedResult, "forwarded");
+    forwardedNested.setSimulationSettings({0.0, 0.0, 1.0, 1.0});
+    const SimulationRun forwardedRun = runModel(forwardedNested);
+    QCOMPARE(forwardedRun.status(), SimulationRunStatus::Completed);
+    QCOMPARE(forwardedRun.series("main"), QVector<double> {3.0});
+    QCOMPARE(forwardedRun.series("forwarded"), QVector<double> {4.0});
 }
 
 void TestSimulation::arrayStockEulerAndResults()
@@ -1353,6 +1422,47 @@ void TestSimulation::forecastAndTrendFunctions()
     failing.setEquation(failingOutput, "TREND(1, 0, 0)");
     failing.setSimulationSettings({0.0, 1.0, 1.0, 1.0});
     QCOMPARE(runModel(failing).status(), SimulationRunStatus::Failed);
+}
+
+void TestSimulation::delayPFunction()
+{
+    Document document;
+    const EntityId input = document.createVariable(ElementKind::Variable);
+    document.rename(input, "input");
+    document.setEquation(input, "-1 + STEP(5, 1)");
+    const EntityId output = document.createVariable(ElementKind::Variable);
+    document.rename(output, "output");
+    document.setEquation(output, "delayp(input, 3:pipeline)");
+    const EntityId pipeline = document.createVariable(ElementKind::Variable);
+    document.rename(pipeline, "pipeline");
+    document.setSimulationSettings({0.0, 2.0, 1.0, 1.0});
+    const SimulationRun run = runModel(document);
+    QCOMPARE(run.status(), SimulationRunStatus::Completed);
+    QCOMPARE(run.series("output"), (QVector<double> {-1.0, -1.0, -1.0}));
+    QCOMPARE(run.series("pipeline"), (QVector<double> {-3.0, -3.0, 2.0}));
+
+    Document arrays;
+    arrays.defineDimension("N", 2);
+    const EntityId arrayInput = arrays.createVariable(ElementKind::Variable);
+    arrays.rename(arrayInput, "input");
+    arrays.setDimensions(arrayInput, {"N"});
+    arrays.setEquation(arrayInput, "N + 1");
+    const EntityId arrayOutput = arrays.createVariable(ElementKind::Variable);
+    arrays.rename(arrayOutput, "output");
+    arrays.setDimensions(arrayOutput, {"N"});
+    arrays.setEquation(arrayOutput, "delayp(input, 6:pipeline)");
+    const EntityId arrayPipeline = arrays.createVariable(ElementKind::Variable);
+    arrays.rename(arrayPipeline, "pipeline");
+    arrays.setDimensions(arrayPipeline, {"N"});
+    arrays.setSimulationSettings({0.0, 1.0, 1.0, 1.0, IntegrationMethod::RungeKutta4});
+    const SimulationRun arrayRun = runModel(arrays);
+    QCOMPARE(arrayRun.status(), SimulationRunStatus::Completed);
+    QCOMPARE(arrayRun.arraySeries("output").front().values(), (QVector<double> {2.0, 3.0}));
+    QCOMPARE(arrayRun.arraySeries("pipeline").front().values(), (QVector<double> {12.0, 18.0}));
+    QCOMPARE(arrayRun.arraySeries("pipeline").back().values(), (QVector<double> {12.0, 18.0}));
+
+    document.setEquation(output, "delayp(input, 3)");
+    QVERIFY(hasIssue(compileSimulation(document), "invalid-output-count"));
 }
 
 void TestSimulation::delayFunctionBoundaries()

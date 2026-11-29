@@ -37,10 +37,16 @@ struct MacroParameterData {
     QString defaultEquation;
 };
 
+struct MacroOutputData {
+    QString displayName;
+    QString equation;
+};
+
 struct MacroDefinitionData {
     QString displayName;
     std::vector<MacroParameterData> parameters;
     QString equation;
+    std::vector<MacroOutputData> outputs;
 };
 
 class MacroParameter
@@ -64,14 +70,36 @@ private:
     Formula m_defaultFormula;
 };
 
+class MacroOutput
+{
+public:
+    MacroOutput(QString displayName, QString nameKey, Formula formula)
+        : m_displayName(std::move(displayName))
+        , m_nameKey(std::move(nameKey))
+        , m_formula(std::move(formula))
+    {
+    }
+
+    const QString &displayName() const { return m_displayName; }
+    const QString &nameKey() const { return m_nameKey; }
+    const Formula &formula() const { return m_formula; }
+
+private:
+    QString m_displayName;
+    QString m_nameKey;
+    Formula m_formula;
+};
+
 class MacroDefinition
 {
 public:
-    MacroDefinition(QString displayName, QString nameKey, std::vector<MacroParameter> parameters, Formula formula)
+    MacroDefinition(QString displayName, QString nameKey, std::vector<MacroParameter> parameters, Formula formula,
+        std::vector<MacroOutput> outputs = {})
         : m_displayName(std::move(displayName))
         , m_nameKey(std::move(nameKey))
         , m_parameters(std::move(parameters))
         , m_formula(std::move(formula))
+        , m_outputs(std::move(outputs))
     {
     }
 
@@ -83,10 +111,11 @@ public:
     const QString &displayName() const { return m_displayName; }
     const QString &nameKey() const { return m_nameKey; }
     const std::vector<MacroParameter> &parameters() const { return m_parameters; }
+    const std::vector<MacroOutput> &outputs() const { return m_outputs; }
     const Formula &formula() const { return m_formula; }
     const QString &equation() const { return m_formula.source(); }
 
-    MacroSignature signature() const { return {nameKey(), int(parameters().size()), 1}; }
+    MacroSignature signature() const { return {nameKey(), int(parameters().size()), int(outputs().size()) + 1}; }
 
     int requiredArguments() const
     {
@@ -103,6 +132,8 @@ public:
         result.equation = equation();
         for (const MacroParameter &parameter : parameters())
             result.parameters.push_back({parameter.displayName(), parameter.defaultEquation()});
+        for (const MacroOutput &output : outputs())
+            result.outputs.push_back({output.displayName(), output.formula().source()});
         return result;
     }
 
@@ -111,6 +142,7 @@ private:
     QString m_nameKey;
     std::vector<MacroParameter> m_parameters;
     Formula m_formula;
+    std::vector<MacroOutput> m_outputs;
 };
 
 class MacroRange

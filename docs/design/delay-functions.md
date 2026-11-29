@@ -2,7 +2,7 @@
 
 ## 1. 范围
 
-统一实现 `DELAY N`、`SMOOTH N`、`DELAY`、`DELAY1`、`DELAY3`、`SMOOTH`、`SMTH1`、`SMTH3`，以及 Vensim `DELAY FIXED`。支持标量/数组、可变 delayTime、初始化阶数、可选初值和 Euler/RK4。其它离散延迟、外部 Data 和带状态宏另行实现；INIT/PREVIOUS 属于独立的 CachedValue 协议，见 [状态函数分类与节点设计](stateful-functions.md)。
+统一实现 `DELAY N`、`SMOOTH N`、`DELAY`、`DELAY1`、`DELAY3`、`SMOOTH`、`SMTH1`、`SMTH3`，以及 Vensim `DELAY FIXED` 和 `DELAYP`。支持标量/数组、可变 delayTime、初始化阶数、可选初值和 Euler/RK4。DELAY PROFILE、其它离散延迟、外部 Data 和带状态宏另行实现；INIT/PREVIOUS 属于独立的 CachedValue 协议，见 [状态函数分类与节点设计](stateful-functions.md)。
 
 参考：[DELAY N](http://vensim.com/documentation/fn_delay_n.html)、[SMOOTH N](http://vensim.com/documentation/fn_smooth_n.html)、[DELAY1](https://www.vensim.com/documentation/fn_delay1.html)、[SMOOTH](https://vensim.com/documentation/fn_smooth.html)、[Material and Information Delays](https://www.vensim.com/documentation/mgu09_material_and_information_delays.html)。本地摘录保存在 `docs/references/vensim/delay-functions.md`。
 
@@ -14,6 +14,7 @@
 - `DELAY1`/`DELAY1I` 为物料一阶；`DELAY3`/`DELAY3I` 为物料三阶；`SMOOTH`/`SMOOTHI`/`SMTH1` 为信息一阶；`SMOOTH3`/`SMOOTH3I`/`SMTH3` 为信息三阶。
 - XMILE `DELAY` 是 DelayFixed 管道延迟，不是 DELAY1；Vensim `DELAY FIXED` 在 MDL 导入时规范为 `delay_fixed`，编译后与 XMILE DELAY 共用 FunctionId 和 Fixed 状态机。它必须直接位于等号右侧，非法嵌套使用 `invalid-delay-fixed-placement`。
 - `DELAY N`/`SMOOTH N` 必须直接位于所属公式右侧，不能把该离散状态函数隐藏在任意子表达式中；其它一阶/三阶别名不受此限制。
+- `DELAYP(input,T:pipeline)` 固定为三阶连续物料延迟，具有两个输入和一个输出；主返回是第三级流出，输出参数是三级在制量之和。缺少或增加输出目标在编译期报告 `invalid-output-count`。
 
 ## 3. 级联状态
 
@@ -26,6 +27,8 @@ output = LN/T
 ```
 
 初始化每级为 `input*T`；带 initial 时为 `initial*T`。
+
+DELAYP 使用同一三级 Material 状态，但令 `DL=T/3`：每级初值为 `initial*T/3`，主输出为 `3*L3/T`，各级速率为上级流出减本级流出，管线输出为 `L1+L2+L3`。因此常数输入的初始管线总量为 `input*T`，不会把普通 DELAY N 的级初值错误复制为三倍管线。
 
 信息平滑：
 
@@ -61,7 +64,7 @@ output = pipe[pointer]
 
 ## 5. Plan 与 Run
 
-- BoundCallNode 的 Delay 索引在编译期确定。DelayPlan 保存 Fixed/Material/Information、数组元素数、状态 base、固定/初始化阶数、是否离散输出，以及当前公式的 dimensions/shape；是否滚动 delayTime 由类型语义决定。布局以值保存在 Plan 中，不保存 Document/Dimension 指针，Delay 热路径不再重复 shapeFor。
+- BoundCallNode 的 Delay 索引和输出目标在编译期确定。DelayPlan 保存 Fixed/Material/Information、数组元素数、状态 base、固定/初始化阶数、是否离散输出、是否为 DELAYP 管线，以及当前公式的 dimensions/shape；是否滚动 delayTime 由类型语义决定。布局以值保存在 Plan 中，不保存 Document/Dimension 指针，Delay 热路径不再重复 shapeFor。
 - Run 持有当前 Level、各级 delayTime、当前输入/时间、初始化标志、离散输出缓存和阶数。全部状态按 `base+elementIndex` 定位，无全局状态或跨 Run 污染。
 - 通用 N 和 Fixed 按最大阶数预留状态；实际阶数与 Fixed 指针按数组元素独立保存，禁止不同元素共享阶数或管道位置。
 - 可选 initial 和阶数表达式只在首次初始化时求值，避免每步重复读取或随机取样。
@@ -77,5 +80,6 @@ output = pipe[pointer]
 - 可变 T 下物料/信息、离散/连续输出的差异正确。
 - SDXorg `delays`、`smooth`、`delay_xmile` 全变量/时刻对齐，覆盖 Order Variable 初始化后不变和 delayTime 变化；Vensim `delay_fixed` 与 `delay_pipeline` 进一步覆盖非整数步数、可变/零初始延迟和 TIME STEP 导入。
 - 数组输入、逐元素不同阶数与 Fixed 管道、非法 T/N、条件未触达、宏拒绝、Plan 移动和固定随机种子复现。
-- `profile-delay` 覆盖多阶物料/信息、Fixed、离散/连续 RK4 与数组，记录编译/运行耗时、状态数、checksum 和分配；插桩审查重复初始化、重复求值和不必要速率计算。
+- DELAYP 使用官方方程的黄金结果检查主输出、管线初值和守恒，覆盖标量/数组、Euler/RK4 与输出数量错误；PySD 未实现时不伪造外部参考。
+- `profile-delay` 覆盖多阶物料/信息、Fixed、离散/连续 RK4 与数组，记录编译/运行耗时、状态数、checksum 和分配；`profile-output-parameters` 另覆盖 DELAYP 主输出与管线输出。插桩审查重复初始化、重复求值和不必要速率计算。
 - Release 后 Debug 全量及完整 XMILE corpus。

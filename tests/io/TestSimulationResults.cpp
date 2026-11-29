@@ -2,6 +2,7 @@
 #include <core/simulation/Simulation.h>
 #include <io/XmileFile.h>
 #include <io/MdlFile.h>
+#include <io/DocumentFile.h>
 
 #include <QFile>
 #include <QRegularExpression>
@@ -13,6 +14,8 @@
 
 using namespace qds::core;
 using qds::io::XmileFile;
+using qds::io::DocumentFile;
+using qds::io::MdlFile;
 
 namespace {
 
@@ -191,6 +194,7 @@ private slots:
     void subscriptedTrendModel();
     void delayFixedModel();
     void pipelineDelayModel();
+    void macroOutputsModel();
 };
 
 void TestSimulationResults::absModel()
@@ -319,6 +323,33 @@ void TestSimulationResults::delayFixedModel()
 void TestSimulationResults::pipelineDelayModel()
 {
     verifyMdlReferenceModel(QStringLiteral(QDS_PIPELINE_MDL_PATH), QStringLiteral(QDS_PIPELINE_OUTPUT_PATH));
+}
+
+void TestSimulationResults::macroOutputsModel()
+{
+    verifyMdlReferenceModel(QStringLiteral(QDS_MACRO_OUTPUTS_MDL_PATH),
+        QStringLiteral(QDS_MACRO_OUTPUTS_OUTPUT_PATH));
+
+    Document source;
+    QString error;
+    QVERIFY2(MdlFile::importFile(QStringLiteral(QDS_MACRO_OUTPUTS_MDL_PATH), source, &error), qPrintable(error));
+    const QByteArray xml = DocumentFile::toXml(source, {}, &error);
+    QVERIFY2(!xml.isEmpty(), qPrintable(error));
+    Document loaded;
+    qds::io::Workspace workspace;
+    QVERIFY2(DocumentFile::fromXml(xml, loaded, workspace, &error), qPrintable(error));
+    const MacroDefinition *macro = loaded.findMacro("add3", 3, 3);
+    QVERIFY(macro);
+    QCOMPARE(macro->outputs().size(), 2);
+    QCOMPARE(macro->outputs()[0].formula().source(), QStringLiteral("MIN(val1, MIN(val2, val3))"));
+    QCOMPARE(macro->outputs()[1].formula().source(), QStringLiteral("MAX(val1, MAX(val2, val3))"));
+    const SimulationCompileResult compiled = compileSimulation(loaded);
+    QVERIFY(compiled.plan);
+    const SimulationRun run = SimulationRunner(loaded, *compiled.plan).run();
+    QCOMPARE(run.status(), SimulationRunStatus::Completed);
+    QCOMPARE(run.series("main_output"), QVector<double> {6.0});
+    QCOMPARE(run.series("minimum"), QVector<double> {1.0});
+    QCOMPARE(run.series("maximum"), QVector<double> {3.0});
 }
 
 } // namespace

@@ -271,6 +271,14 @@ bool Document::prepareMacro(MacroDefinitionData &macro) const
             hasDefault = true;
         }
     }
+    for (MacroOutputData &output : macro.outputs) {
+        output.displayName = trimDisplayName(output.displayName);
+        const QString outputKey = normalizeIdentifier(output.displayName);
+        if (outputKey.isEmpty() || outputKey == nameKey || output.equation.isEmpty()
+            || parameters.contains(outputKey))
+            return false;
+        parameters.insert(outputKey);
+    }
     return true;
 }
 
@@ -281,8 +289,12 @@ std::unique_ptr<MacroDefinition> Document::makeMacro(const MacroDefinitionData &
         parameters.emplace_back(entry.displayName, normalizeIdentifier(entry.displayName),
             analyzeFormula(entry.defaultEquation));
     }
+    std::vector<MacroOutput> outputs;
+    for (const MacroOutputData &entry : macro.outputs) {
+        outputs.emplace_back(entry.displayName, normalizeIdentifier(entry.displayName), analyzeFormula(entry.equation));
+    }
     return std::make_unique<MacroDefinition>(macro.displayName, normalizeIdentifier(macro.displayName),
-        std::move(parameters), analyzeFormula(macro.equation));
+        std::move(parameters), analyzeFormula(macro.equation), std::move(outputs));
 }
 
 bool Document::hasMacroName(const QString &nameKey) const

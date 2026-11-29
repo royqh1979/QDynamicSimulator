@@ -29,6 +29,7 @@ const FunctionSignature *findFunctionSignature(const QString &nameKey)
         {"delay3", {2, 3, Id::Delay3, State::Delay, true}},
         {"delay3i", {3, 3, Id::Delay3, State::Delay, true}},
         {"delayn", {4, 4, Id::DelayN, State::Delay, true}},
+        {"delayp", {2, 2, Id::DelayP, State::Delay, true, 1}},
         {"forcst", {3, 3, Id::Forecast, State::IntegratedState, true}},
         {"forecast", {3, 3, Id::Forecast, State::IntegratedState, true}},
         {"smth1", {2, 3, Id::Smooth, State::Delay, true}},
