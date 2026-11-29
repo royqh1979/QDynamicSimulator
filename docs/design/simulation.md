@@ -31,6 +31,7 @@
 | RANDOM/NORMAL/LOGNORMAL/POISSON/EXPRND | 已实现 | Run 内随机流、固定种子、非零 Stream ID、标量/数组和 Euler/RK4；见 [随机函数设计](random-functions.md) |
 | LOOKUP | 独立/内联 LookupDefinition 已实现 | 支持 continuous/extrapolate/discrete、标量/数组和 QDS/XMILE；其它 Lookup 函数另行实现 |
 | XIDZ/ZIDZ | 安全除法已实现 | 标量/数组零分母回退、IEEE Inf/NaN 与维度广播；PySD 同模型逐时刻输出验证 |
+| INITIAL/INIT | 初始化常量已实现 | 独立 InitialNode、逐调用点/数组元素 Run 状态槽、条件短路节点初始化补齐；PySD 同模型逐时刻输出验证 |
 
 ## 3. 模型语义
 
@@ -178,6 +179,10 @@ SimulationRun                     一次运行的完整不可变记录
 7. **Continuation**：在下一时刻重复 Auxiliary 计算、按需存储、净流量和积分，直到 stopTime。
 
 Vensim 的 ACTIVE INITIAL 会使初始化阶段与正常运行阶段的 Auxiliary 值不同，并按阈值报告；首批不支持 ACTIVE INITIAL，因此不得伪造该比较。Reality Check 测试输入覆盖也不属于当前范围。后续实现这些能力时，必须保留上述阶段差异。
+
+Vensim `INITIAL(A)` 与 XMILE `INIT(A)` 使用相同的初始化常量语义：A 在初始时刻计算一次，运行期及 RK4 中间阶段只读取结果。编译器生成独立 InitialNode，节点持有参数 AST 和状态槽下标；CompiledFormula 登记这些节点，运行前按初始化依赖顺序执行正常经过的节点，再在首轮变量初始化结束后补算被条件短路的节点。补算仍使用初始时刻及首轮初始化值，全部完成后才进入运行期。运行期遇到未初始化槽属于执行错误，不得捕获后续时刻的值。
+
+每个调用点和数组元素拥有独立的 Run 内结果槽；普通变量不增加初始值/当前值双份缓存。InitialNode 不写回自身或 Document/Plan AST，Plan 保持不可变且可安全移动，结果槽随 Run 状态释放。INITIAL 不参与 Delay 微分速率或历史推进，也不需要 Delay N 的历史缓冲；带状态宏仍明确拒绝。REINITIAL、ACTIVE INITIAL 和 PREVIOUS 不在当前实现范围内。
 
 ### 6.3 每个求值点
 

@@ -104,7 +104,8 @@ private:
 enum class DelayKind {
     Fixed,
     Material,
-    Information
+    Information,
+    Initial
 };
 
 struct DelayPlan {
@@ -134,6 +135,7 @@ struct EvaluationContext {
     double inputDt = 1.0;
     double startTime = 0.0;
     double stopTime = 0.0;
+    bool initialization = false;
     VariableReader readVariable;
     EntityReader readEntity;
     LookupReader readLookup;

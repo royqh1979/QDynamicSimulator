@@ -30,6 +30,7 @@ const FunctionSignature *findFunctionSignature(const QString &nameKey)
         {"ramp", {3, 3, Category::TestInput}}, {"step", {2, 2, Category::TestInput}}, {"dt", {0, 0, Category::Time}},
         {"starttime", {0, 0, Category::Time}}, {"stoptime", {0, 0, Category::Time}},
         {"time", {0, 0, Category::Time}}, {"init", {1, 1, Category::Miscellaneous}},
+        {"initial", {1, 1, Category::Miscellaneous}},
         {"previous", {2, 2, Category::Miscellaneous}}, {"self", {0, 0, Category::Miscellaneous}},
         {"mean", {1, 1, Category::Array}}, {"rank", {2, 3, Category::Array}},
         {"size", {1, 1, Category::Array}}, {"stddev", {1, 1, Category::Array}},

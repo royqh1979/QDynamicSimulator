@@ -90,3 +90,4 @@
 - 新增 RANDOM、NORMAL、LOGNORMAL、POISSON、EXPRND：支持 Run 内独立随机流、固定种子复现、非零 Stream ID、标量/数组及 Euler/RK4 每次调用取样；提供 NumPy 原始 MT 对照和 SciPy 统计分布验证。
 - 新增 DELAY N/SMOOTH N、连续一阶/三阶别名和 XMILE Fixed DELAY：支持可变延迟时间、初始化阶数、独立数组状态及 Euler/RK4，并通过 SDXorg 参考序列、解析解收敛和独立性能 profile 验证。
 - 新增 XIDZ/ZIDZ 安全除法，支持标量/数组零分母回退和维度广播；提供独立 profile、完整单元测试及 PySD 同模型逐时刻结果验证。
+- 新增 Vensim INITIAL 与 XMILE INIT：独立 InitialNode 在初始化阶段保存各调用点和数组元素结果，条件短路节点也会在运行前完成初始化；支持 Euler/RK4、随机初值和 PySD 逐时刻结果验证。

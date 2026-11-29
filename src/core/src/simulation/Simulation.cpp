@@ -20,12 +20,13 @@ void addIssue(SimulationCompileResult &result, EntityId id, const QString &messa
     result.issues.push_back({id, IssueSeverity::Error, message, code, span});
 }
 
-bool supportedDelayName(const QString &nameKey)
+bool supportedStatefulName(const QString &nameKey)
 {
     return nameKey == "delay" || nameKey == "delay1" || nameKey == "delay1i"
         || nameKey == "delay3" || nameKey == "delay3i" || nameKey == "delayn"
         || nameKey == "smooth" || nameKey == "smooth3" || nameKey == "smth1"
-        || nameKey == "smth3" || nameKey == "smooth3i" || nameKey == "smthn" || nameKey == "smoothi";
+        || nameKey == "smth3" || nameKey == "smooth3i" || nameKey == "smthn" || nameKey == "smoothi"
+        || nameKey == "init" || nameKey == "initial";
 }
 
 bool genericDelayName(const QString &nameKey)
@@ -76,8 +77,8 @@ bool supportedCall(const CallNode &call)
         || signature->category == FunctionCategory::Array || signature->category == FunctionCategory::TestInput
         || signature->category == FunctionCategory::Statistical)
         return true;
-    if (signature->category == FunctionCategory::Delay)
-        return supportedDelayName(call.nameKey());
+    if (signature->category == FunctionCategory::Delay || call.nameKey() == "init" || call.nameKey() == "initial")
+        return supportedStatefulName(call.nameKey());
     return call.nameKey() == "log" || call.nameKey() == "if_then_else";
 }
 
@@ -342,10 +343,15 @@ enum class DelayRateStage {
     Intermediate
 };
 
+bool hasDifferentialState(DelayKind kind)
+{
+    return kind == DelayKind::Material || kind == DelayKind::Information;
+}
+
 bool hasDelayRates(const QVector<DelayPlan> &plans, DelayRateStage stage)
 {
     return std::any_of(plans.begin(), plans.end(), [stage](const DelayPlan &plan) {
-        return plan.kind != DelayKind::Fixed && (stage == DelayRateStage::ActualStep || !plan.discrete);
+        return hasDifferentialState(plan.kind) && (stage == DelayRateStage::ActualStep || !plan.discrete);
     });
 }
 
@@ -356,7 +362,7 @@ DelayRateResult delayRates(const QVector<DelayPlan> &plans, DelayState &state, D
         return result;
     result.values.resize(state.levels.size());
     for (const DelayPlan &plan : plans) {
-        if (plan.kind == DelayKind::Fixed || (plan.discrete && stage == DelayRateStage::Intermediate))
+        if (!hasDifferentialState(plan.kind) || (plan.discrete && stage == DelayRateStage::Intermediate))
             continue;
         for (std::size_t element = 0; element < plan.count; ++element) {
             const int order = state.orders[plan.base + element];
@@ -395,7 +401,7 @@ void advanceContinuousDelayStages(const QVector<DelayPlan> &plans, DelayState &s
     const QVector<double> &rates, double factor)
 {
     for (const DelayPlan &plan : plans) {
-        if (plan.kind == DelayKind::Fixed || plan.discrete)
+        if (!hasDifferentialState(plan.kind) || plan.discrete)
             continue;
         for (std::size_t element = 0; element < plan.count; ++element) {
             const int order = state.orders[plan.base + element];
@@ -587,7 +593,11 @@ public:
 private:
     CompiledFormula compileFormula(const Formula &formula)
     {
-        return CompiledFormula(compileNode(formula.root()));
+        m_initialCalls.clear();
+        CompiledFormula compiled(compileNode(formula.root()));
+        compiled.m_initialCalls = std::move(m_initialCalls);
+        m_initialCalls.clear();
+        return compiled;
     }
 
     bool checkFormula(const Formula &source, const CompiledFormula &compiled, EntityId owner,
@@ -652,19 +662,21 @@ private:
                 return nullptr;
             arguments.push_back(std::move(argument));
         }
-        if (supportedDelayName(node.nameKey())) {
+        if (supportedStatefulName(node.nameKey())) {
             if (m_inMacro) {
-                addIssue(*m_result, 0, "Delay functions inside macros are not supported", "unsupported-stateful-macro",
+                addIssue(*m_result, 0, "Stateful functions inside macros are not supported", "unsupported-stateful-macro",
                     node.span());
                 return nullptr;
             }
+            const bool initial = node.nameKey() == "init" || node.nameKey() == "initial";
             const bool material = node.nameKey() == "delay" || node.nameKey() == "delay1"
                 || node.nameKey() == "delay1i" || node.nameKey() == "delay3" || node.nameKey() == "delay3i"
                 || node.nameKey() == "delayn";
             const bool generic = node.nameKey() == "delayn" || node.nameKey() == "smthn";
             const int order = node.nameKey() == "delay3" || node.nameKey() == "delay3i"
                 || node.nameKey() == "smooth3" || node.nameKey() == "smth3" || node.nameKey() == "smooth3i" ? 3 : 1;
-            const DelayKind kind = node.nameKey() == "delay" ? DelayKind::Fixed
+            const DelayKind kind = initial ? DelayKind::Initial
+                : node.nameKey() == "delay" ? DelayKind::Fixed
                 : material ? DelayKind::Material : DelayKind::Information;
             const std::size_t index = m_plan.m_delays.size();
             const std::size_t base = m_delaySlots;
@@ -682,6 +694,11 @@ private:
             m_delaySlots += slots;
             m_plan.m_delays.push_back({kind, m_arrayCount, base, order, generic, generic || kind == DelayKind::Fixed,
                 m_dimensions, m_shape});
+            if (initial) {
+                auto compiled = std::make_unique<InitialNode>(index, std::move(arguments[0]), node.span());
+                m_initialCalls.push_back(compiled.get());
+                return compiled;
+            }
             return std::make_unique<BoundCallNode>(node.nameKey(), index, std::move(arguments), node.span());
         }
         if (const FunctionSignature *signature = findFunctionSignature(node.nameKey())) {
@@ -753,6 +770,7 @@ private:
     QVector<std::size_t> m_shape;
     std::size_t m_arrayCount = 1;
     std::size_t m_delaySlots = 0;
+    QVector<const InitialNode *> m_initialCalls;
     bool m_inMacro = false;
 };
 
@@ -1184,6 +1202,62 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
         }
         return std::nullopt;
     };
+    const auto initializeRemainingInitialCalls = [&]() -> std::optional<ModelIssue> {
+        const auto initializeFormula = [&context](const CompiledFormula &compiled,
+            EntityId id) -> std::optional<ModelIssue> {
+            for (const InitialNode *call : compiled.initialCalls()) {
+                const EvaluationResult initialized = evaluateFormula(call, context);
+                if (!initialized.value) {
+                    return ModelIssue {id, IssueSeverity::Error, initialized.error,
+                        "simulation-evaluation", initialized.errorSpan};
+                }
+            }
+            return std::nullopt;
+        };
+        for (const EntityId id : m_plan.m_initializationOrder) {
+            const auto compiled = m_plan.m_formulas.find(id);
+            if (compiled == m_plan.m_formulas.end())
+                continue;
+            const bool elementInitial = std::any_of(compiled->second.elements.begin(), compiled->second.elements.end(),
+                [](const CompiledArrayElementFormula &entry) { return !entry.formula.initialCalls().isEmpty(); });
+            if (compiled->second.formula.initialCalls().isEmpty() && !elementInitial)
+                continue;
+            const auto *element = dynamic_cast<const ModelElement *>(m_document.find(id));
+            if (!element)
+                continue;
+            context.scope = {};
+            if (element->dimensions().isEmpty()) {
+                if (const auto issue = initializeFormula(compiled->second.formula, id))
+                    return *issue;
+                continue;
+            }
+            const auto layout = m_plan.m_arrayLayouts.constFind(id);
+            if (layout == m_plan.m_arrayLayouts.constEnd())
+                continue;
+            if (compiled->second.elements.empty()) {
+                context.scope = {layout->dimensions(), QVector<std::size_t>(layout->shape().size(), 0),
+                    element->nameKey()};
+                for (std::size_t flat = 0; flat < layout->count(); ++flat) {
+                    context.scope.elementIndex = flat;
+                    if (const auto issue = initializeFormula(compiled->second.formula, id))
+                        return *issue;
+                    advanceIndices(context.scope.indices, layout->shape());
+                }
+            } else {
+                for (const CompiledArrayElementFormula &entry : compiled->second.elements) {
+                    const auto flat = layout->flatIndex(entry.indices);
+                    if (!flat) {
+                        return ModelIssue {id, IssueSeverity::Error, "Array element index is invalid",
+                            "invalid-array-element-index", {}};
+                    }
+                    context.scope = {element->dimensions(), entry.indices, element->nameKey(), *flat};
+                    if (const auto issue = initializeFormula(entry.formula, id))
+                        return *issue;
+                }
+            }
+        }
+        return std::nullopt;
+    };
     const auto failEvaluation = [&](const ModelIssue &issue) {
         run.m_status = SimulationRunStatus::Failed;
         run.m_endTime = evaluationTime;
@@ -1193,8 +1267,14 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
 
     if (cancelled && cancelled())
         return stopWithIssue(SimulationRunStatus::Cancelled, 0, "Simulation cancelled", "simulation-cancelled");
-    if (const auto issue = evaluate(m_plan.m_initializationOrder, currentTime, m_plan.settings().dt(), values, delayState))
-        return failEvaluation(*issue);
+    context.initialization = true;
+    std::optional<ModelIssue> initializationIssue = evaluate(
+        m_plan.m_initializationOrder, currentTime, m_plan.settings().dt(), values, delayState);
+    if (!initializationIssue)
+        initializationIssue = initializeRemainingInitialCalls();
+    context.initialization = false;
+    if (initializationIssue)
+        return failEvaluation(*initializationIssue);
 
     double nextSave = m_plan.settings().startTime() + m_plan.settings().saveInterval();
     bool firstPoint = true;
@@ -1243,7 +1323,7 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
             for (const StockFlows &binding : m_plan.m_stockFlows)
                 nextValues[binding.stock] = integratedValue(values[binding.stock], rates.values[binding.stock], dt);
             for (const DelayPlan &plan : m_plan.m_delays) {
-                if (plan.kind == DelayKind::Fixed)
+                if (!hasDifferentialState(plan.kind))
                     continue;
                 for (std::size_t element = 0; element < plan.count; ++element) {
                     const int order = delayState.orders[plan.base + element];
@@ -1305,7 +1385,7 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
                 nextValues[binding.stock] = integratedValue(values[binding.stock], rate, 1.0);
             }
             for (const DelayPlan &plan : m_plan.m_delays) {
-                if (plan.kind == DelayKind::Fixed)
+                if (!hasDifferentialState(plan.kind))
                     continue;
                 for (std::size_t element = 0; element < plan.count; ++element) {
                     const int order = delayState.orders[plan.base + element];

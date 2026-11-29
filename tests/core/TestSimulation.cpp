@@ -138,6 +138,7 @@ private slots:
     void timeFunctionBoundaries();
     void randomFunctionsReproducibility();
     void randomFunctionDistributionsAndErrors();
+    void initialFunctionState();
     void delayFunctionBoundaries();
     void delayIntegrationBenchmarks();
     void compilationDiagnostics();
@@ -937,6 +938,91 @@ void TestSimulation::randomFunctionDistributionsAndErrors()
     rng.setEquation(engine, "1");
     rng.setSimulationSettings({0.0, 0.0, 1.0, 1.0});
     QVERIFY(hasIssue(compileSimulation(rng), "unsupported-noise-rng"));
+}
+
+void TestSimulation::initialFunctionState()
+{
+    Document document;
+    const auto add = [&document](const QString &name, const QString &equation) {
+        const EntityId id = document.createVariable(ElementKind::Variable);
+        document.rename(id, name);
+        document.setEquation(id, equation);
+    };
+    add("input", "-1 + STEP(5, 1)");
+    add("output", "INITIAL(input)");
+    add("derived", "INITIAL(input * 2)");
+    add("conditional", "if_then_else(TIME >= 1, INITIAL(input), 0)");
+    add("xmile_alias", "INIT(input)");
+    document.setSimulationSettings({0.0, 2.0, 0.5, 0.5});
+    for (const IntegrationMethod method : {IntegrationMethod::Euler, IntegrationMethod::RungeKutta4}) {
+        document.setSimulationSettings({0.0, 2.0, 0.5, 0.5, method});
+        const SimulationRun run = runModel(document);
+        QCOMPARE(run.status(), SimulationRunStatus::Completed);
+        QCOMPARE(run.series("output"), (QVector<double> {-1.0, -1.0, -1.0, -1.0, -1.0}));
+        QCOMPARE(run.series("derived"), (QVector<double> {-2.0, -2.0, -2.0, -2.0, -2.0}));
+        QCOMPARE(run.series("conditional"), (QVector<double> {0.0, 0.0, -1.0, -1.0, -1.0}));
+        QCOMPARE(run.series("xmile_alias"), (QVector<double> {-1.0, -1.0, -1.0, -1.0, -1.0}));
+    }
+
+    Document arrays;
+    arrays.defineDimension("N", 3);
+    const EntityId arrayInput = arrays.createVariable(ElementKind::Variable);
+    arrays.rename(arrayInput, "input");
+    arrays.setDimensions(arrayInput, {"N"});
+    arrays.setEquation(arrayInput, "N + STEP(5, 1)");
+    const EntityId arrayOutput = arrays.createVariable(ElementKind::Variable);
+    arrays.rename(arrayOutput, "output");
+    arrays.setDimensions(arrayOutput, {"N"});
+    arrays.setEquation(arrayOutput, "INITIAL(input)");
+    const EntityId randomOutput = arrays.createVariable(ElementKind::Variable);
+    arrays.rename(randomOutput, "random_output");
+    arrays.setDimensions(randomOutput, {"N"});
+    arrays.setEquation(randomOutput, "INITIAL(RANDOM(0, 1))");
+    const EntityId conditionalOutput = arrays.createVariable(ElementKind::Variable);
+    arrays.rename(conditionalOutput, "conditional_output");
+    arrays.setDimensions(conditionalOutput, {"N"});
+    arrays.setEquation(conditionalOutput, "if_then_else(TIME >= 1, INITIAL(input), 0)");
+    const EntityId explicitOutput = arrays.createVariable(ElementKind::Variable);
+    arrays.rename(explicitOutput, "explicit_output");
+    arrays.setDimensions(explicitOutput, {"N"});
+    for (std::size_t index = 0; index < 3; ++index)
+        arrays.setElementEquation(explicitOutput, {index}, "if_then_else(TIME >= 1, INITIAL(input), 0)");
+    arrays.setSimulationSettings({0.0, 2.0, 0.5, 0.5, IntegrationMethod::RungeKutta4});
+    const SimulationRun arrayRun = runModel(arrays);
+    QCOMPARE(arrayRun.status(), SimulationRunStatus::Completed);
+    const QVector<ArrayValue> initialArrays = arrayRun.arraySeries("output");
+    QCOMPARE(initialArrays.size(), 5);
+    for (const ArrayValue &value : initialArrays)
+        QCOMPARE(value.values(), (QVector<double> {1.0, 2.0, 3.0}));
+    for (const QString &name : {QStringLiteral("conditional_output"), QStringLiteral("explicit_output")}) {
+        const QVector<ArrayValue> values = arrayRun.arraySeries(name);
+        QCOMPARE(values.size(), 5);
+        QCOMPARE(values[0].values(), (QVector<double> {0.0, 0.0, 0.0}));
+        QCOMPARE(values[1].values(), (QVector<double> {0.0, 0.0, 0.0}));
+        for (int index = 2; index < values.size(); ++index)
+            QCOMPARE(values[index].values(), (QVector<double> {1.0, 2.0, 3.0}));
+    }
+    const QVector<ArrayValue> randomArrays = arrayRun.arraySeries("random_output");
+    QCOMPARE(randomArrays.size(), 5);
+    const QVector<double> randomInitial = randomArrays.front().values();
+    QCOMPARE(randomInitial.size(), 3);
+    for (const double value : randomInitial) {
+        QVERIFY(value >= 0.0);
+        QVERIFY(value < 1.0);
+    }
+    for (const ArrayValue &value : randomArrays)
+        QCOMPARE(value.values(), randomInitial);
+
+    Document macro;
+    MacroDefinitionData definition;
+    definition.displayName = "StatefulInitial";
+    definition.parameters = {{"x", {}}};
+    definition.equation = "INITIAL(x)";
+    macro.defineMacro(definition);
+    const EntityId macroOutput = macro.createVariable(ElementKind::Variable);
+    macro.setEquation(macroOutput, "StatefulInitial(1)");
+    macro.setSimulationSettings({0.0, 0.0, 1.0, 1.0});
+    QVERIFY(hasIssue(compileSimulation(macro), "unsupported-stateful-macro"));
 }
 
 void TestSimulation::delayFunctionBoundaries()

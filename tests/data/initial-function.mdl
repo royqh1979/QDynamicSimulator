@@ -1,0 +1,52 @@
+{UTF-8}
+Initial Output=
+	INITIAL(Input)
+	~
+	~	|
+
+Derived Initial=
+	INITIAL(Input * 2)
+	~
+	~	|
+
+Conditional Initial=
+	IF THEN ELSE(TIME >= 1, INITIAL(Input), 0)
+	~
+	~	|
+
+Runtime Input=
+	Input
+	~
+	~	|
+
+Input=
+	-1 + STEP(5, 1)
+	~
+	~	|
+
+********************************************************
+	.Control
+********************************************************~
+		Simulation Control Parameters
+	|
+
+FINAL TIME = 2
+	~	Month
+	~	The final time for the simulation.
+	|
+
+INITIAL TIME = 0
+	~	Month
+	~	The time at which the simulation begins.
+	|
+
+SAVEPER =
+	TIME STEP
+	~	Month [0,?]
+	~	The frequency with which output is stored.
+	|
+
+TIME STEP = 0.5
+	~	Month [0,?]
+	~	The integration solution interval.
+	|

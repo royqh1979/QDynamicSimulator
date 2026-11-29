@@ -1,4 +1,5 @@
 #include <core/formula/Analysis.h>
+#include <core/formula/Binding.h>
 #include <core/formula/Evaluation.h>
 
 #include <algorithm>
@@ -47,6 +48,7 @@ private slots:
     void arithmeticAndLogic();
     void constantsAndMath();
     void shortCircuit();
+    void initialState();
     void errorsAndUnsupported();
 };
 
@@ -178,6 +180,58 @@ void TestEvaluation::shortCircuit()
     expectError("0 OR Missing");
 }
 
+void TestEvaluation::initialState()
+{
+    std::vector<std::unique_ptr<FormulaNode>> arguments;
+    arguments.push_back(std::make_unique<BoundReferenceNode>(
+        BoundReferenceKind::Variable, QStringLiteral("input"), 7, 0, SourceSpan {}));
+    const InitialNode formula(std::size_t {0}, std::move(arguments[0]), SourceSpan {});
+    const QVector<DelayPlan> plans {{DelayKind::Initial, 1, 0, 1, false, false, {}, {}}};
+    QVector<double> levels(1, 0.0);
+    QVector<double> inputs(1, 0.0);
+    QVector<double> times(1, 0.0);
+    QVector<double> currentTimes(1, 0.0);
+    QVector<double> outputs(1, 0.0);
+    QVector<int> orders(1, 1);
+    QVector<int> pointers(1, 0);
+    QVector<bool> initialized(1, false);
+    QVector<bool> touched(1, false);
+    QVector<bool> outputValid(1, false);
+    double input = 7.0;
+    int reads = 0;
+    EvaluationContext context;
+    context.delayPlans = &plans;
+    context.delayLevels = &levels;
+    context.delayInputs = &inputs;
+    context.delayTimes = &times;
+    context.delayCurrentTimes = &currentTimes;
+    context.delayOutputs = &outputs;
+    context.delayOrders = &orders;
+    context.delayPointers = &pointers;
+    context.delayInitialized = &initialized;
+    context.delayTouched = &touched;
+    context.delayOutputValid = &outputValid;
+    context.readEntity = [&input, &reads](EntityId id) -> std::optional<Value> {
+        ++reads;
+        return id == 7 ? std::optional<Value>(input) : std::nullopt;
+    };
+
+    QVERIFY(!evaluateFormula(&formula, context).value);
+    QCOMPARE(reads, 0);
+    context.initialization = true;
+    EvaluationResult result = evaluateFormula(&formula, context);
+    QVERIFY2(result.value, qPrintable(result.error));
+    QCOMPARE(*std::get_if<double>(&*result.value), 7.0);
+    QCOMPARE(reads, 1);
+
+    input = 9.0;
+    context.initialization = false;
+    result = evaluateFormula(&formula, context);
+    QVERIFY2(result.value, qPrintable(result.error));
+    QCOMPARE(*std::get_if<double>(&*result.value), 7.0);
+    QCOMPARE(reads, 1);
+}
+
 void TestEvaluation::errorsAndUnsupported()
 {
     const EvaluationResult missingExpression = evaluateFormula(nullptr, {});
@@ -193,6 +247,7 @@ void TestEvaluation::errorsAndUnsupported()
     expectError("ZIDZ(1)");
     expectError("DELAY(1, 2)");
     expectError("INIT(1)");
+    expectError("INITIAL(1)");
     expectError("SELF");
     expectError("A[1]");
     expectError("A[*, 1:2, @1]");
