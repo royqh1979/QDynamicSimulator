@@ -151,6 +151,13 @@ bool checkStatefulPlacement(const Formula &formula, EntityId owner, SimulationCo
             return false;
         }
     }
+    if (hasCallNamed(root, QStringLiteral("delay_fixed"))) {
+        if (!call || call->nameKey() != "delay_fixed") {
+            addIssue(result, owner, "DELAY FIXED must be the whole equation",
+                "invalid-delay-fixed-placement", root->span());
+            return false;
+        }
+    }
     if (hasCallNamed(root, QStringLiteral("integ")) || hasCallNamed(root, QStringLiteral("integr"))) {
         const FunctionSignature *signature = call ? findFunctionSignature(call->nameKey()) : nullptr;
         if (!signature || signature->id != FunctionId::Integ) {

@@ -1636,8 +1636,11 @@ private:
         const auto evaluateOne = [this, &node, &plan](double inputValue, double timeValue,
             double initialValue, double orderValue, double minimumTime) -> std::optional<double> {
             const std::size_t orderSlot = plan.base + m_context.scope.elementIndex;
-            if (!std::isfinite(inputValue) || !std::isfinite(timeValue) || !std::isfinite(initialValue)
-                || timeValue <= 0.0)
+            if (!std::isfinite(inputValue) || !std::isfinite(timeValue) || !std::isfinite(initialValue))
+                return std::nullopt;
+            if (plan.kind == DelayKind::Fixed)
+                timeValue = std::max(timeValue, m_context.dt);
+            if (timeValue <= 0.0)
                 return std::nullopt;
             if (plan.initializeOrder && m_context.delayOrders->at(orderSlot) == 0) {
                 if (!std::isfinite(orderValue) || orderValue < 1.0 || orderValue > DelayPlan::maximumOrder)

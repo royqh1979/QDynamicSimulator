@@ -391,6 +391,8 @@ QString normalizeExpression(const QString &expression, const QVector<Symbol> &sy
         if (identifierStart(c) && (index == 0 || !identifierPart(expression.at(index - 1)))) {
             static const Symbol ifThenElse {QStringLiteral("IF THEN ELSE"), QStringLiteral("if_then_else")};
             static const Symbol pulseTrain {QStringLiteral("PULSE TRAIN"), QStringLiteral("pulse_train")};
+            static const Symbol delayFixed {QStringLiteral("DELAY FIXED"), QStringLiteral("delay_fixed")};
+            static const Symbol timeStep {QStringLiteral("TIME STEP"), QStringLiteral("dt")};
             static const Symbol delayN {QStringLiteral("DELAY N"), QStringLiteral("delayn")};
             static const Symbol smoothN {QStringLiteral("SMOOTH N"), QStringLiteral("smthn")};
             static const Symbol sampleIfTrue {QStringLiteral("SAMPLE IF TRUE"), QStringLiteral("sample_if_true")};
@@ -402,6 +404,16 @@ QString normalizeExpression(const QString &expression, const QVector<Symbol> &sy
             }
             if (matchSymbolAt(expression, index, pulseTrain.displayName, end)) {
                 result += pulseTrain.nameKey;
+                index = end;
+                continue;
+            }
+            if (matchSymbolAt(expression, index, timeStep.displayName, end)) {
+                result += timeStep.nameKey;
+                index = end;
+                continue;
+            }
+            if (matchSymbolAt(expression, index, delayFixed.displayName, end)) {
+                result += delayFixed.nameKey;
                 index = end;
                 continue;
             }
@@ -1269,7 +1281,7 @@ bool MdlFile::importText(const QString &text, Document &document, QString *error
     for (VariableDef &definition : definitions) {
         if (!normalizeInPlace(definition.data.equation, globalSymbols, errorMessage)
             || !normalizeInPlace(definition.data.initialEquation, globalSymbols, errorMessage))
-            return false;
+            return fail(errorMessage, QStringLiteral("%1 (in %2)").arg(*errorMessage, definition.data.displayName));
         for (ArrayElementEquation &entry : definition.data.elementEquations) {
             if (!normalizeInPlace(entry.equation, globalSymbols, errorMessage))
                 return false;

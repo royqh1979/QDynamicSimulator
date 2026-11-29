@@ -62,6 +62,10 @@ ReferenceData readReference(const QString &path)
 void compareReference(const Document &document, const SimulationRun &run, const ReferenceData &reference,
     double toleranceFloor = 0.0)
 {
+    if (run.status() != SimulationRunStatus::Completed) {
+        for (const ModelIssue &issue : run.issues())
+            qWarning() << issue.entityId << issue.code << issue.message;
+    }
     QCOMPARE(run.status(), SimulationRunStatus::Completed);
     QCOMPARE(run.times().size(), reference.times.size());
     for (int row = 0; row < reference.times.size(); ++row) {
@@ -185,6 +189,8 @@ private slots:
     void integratedStateModel();
     void trendModel();
     void subscriptedTrendModel();
+    void delayFixedModel();
+    void pipelineDelayModel();
 };
 
 void TestSimulationResults::absModel()
@@ -303,6 +309,16 @@ void TestSimulationResults::subscriptedTrendModel()
 {
     verifyMdlReferenceModel(QStringLiteral(QDS_SUBSCRIPTED_TREND_MDL_PATH),
         QStringLiteral(QDS_SUBSCRIPTED_TREND_OUTPUT_PATH));
+}
+
+void TestSimulationResults::delayFixedModel()
+{
+    verifyMdlReferenceModel(QStringLiteral(QDS_DELAY_FIXED_MDL_PATH), QStringLiteral(QDS_DELAY_FIXED_OUTPUT_PATH));
+}
+
+void TestSimulationResults::pipelineDelayModel()
+{
+    verifyMdlReferenceModel(QStringLiteral(QDS_PIPELINE_MDL_PATH), QStringLiteral(QDS_PIPELINE_OUTPUT_PATH));
 }
 
 } // namespace
