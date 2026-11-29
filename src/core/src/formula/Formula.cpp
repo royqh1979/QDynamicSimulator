@@ -572,6 +572,8 @@ std::size_t formulaNodeCount(const FormulaNode *node)
     } else if (const auto *call = dynamic_cast<const BoundCallNode *>(node)) {
         for (std::size_t index = 0; index < call->argumentCount(); ++index)
             count += formulaNodeCount(call->argument(index));
+    } else if (const auto *initial = dynamic_cast<const InitialNode *>(node)) {
+        count += formulaNodeCount(initial->argument());
     } else if (const auto *conditional = dynamic_cast<const ConditionalNode *>(node)) {
         count += formulaNodeCount(conditional->condition())
             + formulaNodeCount(conditional->thenExpression())

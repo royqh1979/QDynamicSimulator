@@ -32,7 +32,8 @@ enum class FormulaNodeKind {
     ArrayLiteral,
     BoundReference,
     LocalReference,
-    BoundCall
+    BoundCall,
+    Initial
 };
 
 class FormulaNode
@@ -159,6 +160,24 @@ public:
 private:
     QString m_nameKey;
     std::vector<std::unique_ptr<FormulaNode>> m_arguments;
+};
+
+class InitialNode final : public FormulaNode
+{
+public:
+    InitialNode(std::size_t state, std::unique_ptr<FormulaNode> argument, SourceSpan span)
+        : FormulaNode(FormulaNodeKind::Initial, span)
+        , m_state(state)
+        , m_argument(std::move(argument))
+    {
+    }
+
+    std::size_t state() const { return m_state; }
+    const FormulaNode *argument() const { return m_argument.get(); }
+
+private:
+    std::size_t m_state;
+    std::unique_ptr<FormulaNode> m_argument;
 };
 
 class ConditionalNode final : public FormulaNode

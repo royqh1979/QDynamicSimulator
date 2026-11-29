@@ -55,6 +55,8 @@ SimulationRunRequest
 
 CompiledFormula/CompiledMacroDefinition 是 Plan 私有的不可变执行表示，不是第二套可编辑模型。Document 仍是源文本、原始 AST 和持久化的唯一权威。`compileSimulation(const Document &)` 不修改 Document。
 
+CompiledFormula 还保存其内部 InitialNode 的 const 指针列表，供初始化阶段确保所有 INITIAL 调用均已执行。指针只指向该 CompiledFormula 自持有 AST 中的节点，不拥有节点、不指向 Document 源 AST；节点由 unique_ptr 独立分配，移动 CompiledFormula 或 Plan 不改变节点地址。列表不进入历史 SimulationRun。
+
 Plan 以 `std::map<MacroSignature, unique_ptr<CompiledMacroDefinition>>` 等稳定堆容器管理编译对象，移动 Plan 不使内部绑定指针失效；禁止复制整套绑定图。历史 SimulationRun 不保留 Document、Plan 或 AST 指针。
 
 ## 4. 绑定节点与编译规则

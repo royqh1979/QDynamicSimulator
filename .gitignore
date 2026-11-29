@@ -9,3 +9,7 @@ CMakeUserPresets.json
 .DS_Store
 docs/env/local/
 docs/references/vensim/
+__pycache__/
+*.pyc
+tests/data/safe-division.py
+tests/data/initial-function.py

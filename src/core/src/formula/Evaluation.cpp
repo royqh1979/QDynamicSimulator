@@ -294,6 +294,8 @@ public:
             return call(*static_cast<const CallNode *>(node));
         case FormulaNodeKind::BoundCall:
             return boundCall(*static_cast<const BoundCallNode *>(node));
+        case FormulaNodeKind::Initial:
+            return initial(*static_cast<const InitialNode *>(node));
         case FormulaNodeKind::Conditional:
             return conditional(*static_cast<const ConditionalNode *>(node));
         case FormulaNodeKind::Subscript:
@@ -1086,6 +1088,52 @@ private:
         return failure(&node, "Unknown function: " + node.nameKey());
     }
 
+    EvaluationResult initial(const InitialNode &node)
+    {
+        if (!m_context.delayPlans || !m_context.delayLevels || !m_context.delayInitialized
+            || node.state() >= m_context.delayPlans->size())
+            return failure(&node, "Invalid INITIAL state binding");
+        const DelayPlan &plan = m_context.delayPlans->at(node.state());
+        if (m_context.scope.elementIndex >= plan.count)
+            return failure(&node, "Invalid INITIAL array element");
+        const bool currentElement = !m_context.scope.indices.isEmpty();
+        const std::size_t firstFlat = currentElement ? m_context.scope.elementIndex : 0;
+        const std::size_t count = currentElement ? 1 : plan.count;
+        bool initialize = false;
+        for (std::size_t offset = 0; offset < count; ++offset)
+            initialize = initialize || !m_context.delayInitialized->at(plan.base + firstFlat + offset);
+
+        if (initialize) {
+            if (!m_context.initialization)
+                return failure(&node, "INITIAL state was not initialized");
+            EvaluationResult input = evaluate(node.argument());
+            if (!input.value)
+                return input;
+            const ArrayElementView inputView(m_context, *input.value, plan.dimensions, plan.shape);
+            if (!inputView.valid())
+                return failure(&node, "Invalid INITIAL array element");
+            for (std::size_t offset = 0; offset < count; ++offset) {
+                const std::size_t flat = firstFlat + offset;
+                const std::size_t slot = plan.base + flat;
+                if (m_context.delayInitialized->at(slot))
+                    continue;
+                const auto value = inputView.at(flat);
+                if (!value)
+                    return failure(&node, "Invalid INITIAL array element");
+                (*m_context.delayLevels)[slot] = *value;
+                (*m_context.delayInitialized)[slot] = true;
+            }
+        }
+
+        if (currentElement || plan.dimensions.isEmpty())
+            return success(m_context.delayLevels->at(plan.base + firstFlat));
+        QVector<double> values;
+        values.reserve(static_cast<int>(plan.count));
+        for (std::size_t index = 0; index < plan.count; ++index)
+            values.push_back(m_context.delayLevels->at(plan.base + index));
+        return success(ArrayValue {plan.dimensions, plan.shape, std::move(values)});
+    }
+
     EvaluationResult delay(const BoundCallNode &node)
     {
         if (!m_context.delayPlans || !m_context.delayLevels || !m_context.delayInputs || !m_context.delayTimes
@@ -1423,6 +1471,23 @@ private:
         }
         if (arrayReduction)
             return reduce(node, arguments[0]);
+        if (node.nameKey() == "xidz" || node.nameKey() == "zidz") {
+            EvaluationResult quotient = elementwise(arguments[0], arguments[1], node,
+                [](double numerator, double denominator) { return numerator / denominator; });
+            if (!quotient.value)
+                return quotient;
+            if (const auto *denominator = std::get_if<double>(&arguments[1])) {
+                if (*denominator == 0.0)
+                    return node.nameKey() == "zidz" ? success(0.0) : success(arguments[2]);
+                return quotient;
+            }
+            Value zero = 0.0;
+            EvaluationResult missing = elementwise(arguments[1], zero, node,
+                [](double denominator, double zeroValue) { return denominator == zeroValue ? 1.0 : 0.0; });
+            if (!missing.value)
+                return missing;
+            return elementwise(*missing.value, node.nameKey() == "zidz" ? zero : arguments[2], *quotient.value, node);
+        }
         if (node.nameKey() == "rank")
             return rank(node, arguments);
         if ((node.nameKey() == "max" || node.nameKey() == "min") && arguments.size() == 1 && arrayOf(arguments[0]))

@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <memory>
 #include <QString>
+#include <QVector>
 #include <utility>
 #include <vector>
 
@@ -153,9 +154,13 @@ public:
     CompiledFormula &operator=(const CompiledFormula &) = delete;
 
     const FormulaNode *root() const { return m_root.get(); }
+    const QVector<const InitialNode *> &initialCalls() const { return m_initialCalls; }
 
 private:
+    friend class SimulationCompiler;
+
     std::unique_ptr<FormulaNode> m_root;
+    QVector<const InitialNode *> m_initialCalls;
 };
 
 class CompiledMacroParameter

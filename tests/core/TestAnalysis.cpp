@@ -71,7 +71,8 @@ void TestAnalysis::functionSignatures()
         " + MIN(1, 2) + SIN(1) + SQRT(1) + TAN(1) + DELAY(Variable1, 1) + DELAY1(Variable1, 1)"
         " + DELAY1I(Variable1, 1, 0) + DELAY3(Variable1, 1) + DELAY3I(Variable1, 1, 0)"
         " + SMOOTH3(Variable1, 1) + SMOOTHI(Variable1, 1, 0) + SMOOTH3I(Variable1, 1, 0)"
-        " + SMTH1(Variable1, 1) + SMTH3(Variable1, 1) + DT + STARTTIME + STOPTIME");
+        " + SMTH1(Variable1, 1) + SMTH3(Variable1, 1) + XIDZ(Variable1, 0, 7) + ZIDZ(Variable1, 0)"
+        " + DT + STARTTIME + STOPTIME");
     const AnalysisReport analysis = analyzeDocument(document);
     QVERIFY(!hasIssue(analysis, "unknown-function"));
     QVERIFY(!hasIssue(analysis, "invalid-arity"));

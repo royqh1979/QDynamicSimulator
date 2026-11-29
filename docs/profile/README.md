@@ -14,6 +14,8 @@ cmake --build <RELEASE_BUILD_DIR> --target all-profile-targets --parallel
 <RELEASE_BUILD_DIR>/tests/profile/profile-array.exe 100000 4
 <RELEASE_BUILD_DIR>/tests/profile/profile-array-operations.exe 1000000 16
 <RELEASE_BUILD_DIR>/tests/profile/profile-array-operations.exe 1000000 4
+<RELEASE_BUILD_DIR>/tests/profile/profile-builtins.exe 1000000 16
+<RELEASE_BUILD_DIR>/tests/profile/profile-builtins.exe 1000000 4
 <RELEASE_BUILD_DIR>/tests/profile/profile-mdl.exe 50
 <RELEASE_BUILD_DIR>/tests/profile/random-samples.exe 20000 > random-samples.csv
 python tests/profile/check_random_samples.py random-samples.csv
@@ -34,6 +36,7 @@ python tests/profile/check_random_samples.py random-samples.csv
 - [随机函数、统计分布与独立 SciPy 校验](random-functions.md)。
 - [延迟、平滑、Fixed 与数组状态性能](delay-functions.md)。
 - [数组堆句柄与元素访问性能](array-values.md)。
+- [内置函数验证与 Profile](builtin-functions.md)。
 
 `profile-delay` 的三个参数依次为运行次数、步数和数组元素数；输出编译/运行分阶段 CSV、状态数、checksum 和 C++ 分配计数。`profile-array` 的两个参数依次为求值迭代数和数组大小，分别覆盖身份读取、嵌套宏、广播、普通数组二元和单元素下标。`profile-array-operations` 使用相同参数，进一步测量 ArrayData 创建、句柄/variant 复制、可变访问和完整结果发布。
 
