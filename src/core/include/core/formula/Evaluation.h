@@ -1,5 +1,6 @@
 #pragma once
 
+#include <core/ArrayStorage.h>
 #include <core/Dimension.h>
 #include <core/Element.h>
 #include <core/formula/Formula.h>
@@ -135,6 +136,7 @@ struct EvaluationContext {
     double inputDt = 1.0;
     double startTime = 0.0;
     double stopTime = 0.0;
+    ArrayStorage::Order arrayStorageOrder = ArrayStorage::Order::Logical;
     bool initialization = false;
     VariableReader readVariable;
     EntityReader readEntity;

@@ -173,7 +173,8 @@ private:
     public:
         ArrayElementView(const EvaluationContext &context, const Value &value,
             const QVector<QString> &dimensions, const QVector<std::size_t> &shape)
-            : m_value(value)
+            : m_context(context)
+            , m_value(value)
             , m_dimensions(dimensions)
             , m_shape(shape)
         {
@@ -184,7 +185,9 @@ private:
                 m_valid = false;
                 return;
             }
-            m_direct = m_array->dimensions() == m_dimensions && m_array->shape() == m_shape;
+            m_direct = (m_array->dimensions() == m_dimensions && m_array->shape() == m_shape)
+                || ArrayStorage::sameLayout(m_array->dimensions(), m_array->shape(),
+                    m_dimensions, m_shape, context.arrayStorageOrder);
             if (m_direct)
                 return;
             for (std::size_t index = 0; index < m_array->shape().size(); ++index) {
@@ -204,7 +207,7 @@ private:
                 }
                 m_positions.push_back(static_cast<std::size_t>(found - m_array->dimensions().begin()));
             }
-            m_steps = strides(m_array->shape());
+            m_steps = ArrayStorage::storageStrides(m_array->dimensions(), m_array->shape(), context.arrayStorageOrder);
         }
 
         bool valid() const { return m_valid; }
@@ -217,7 +220,7 @@ private:
                 return std::nullopt;
             if (m_direct)
                 return m_array->values()[flat];
-            return atCoordinates(coordinates(flat, m_shape));
+            return atCoordinates(ArrayStorage::coordinates(flat, m_dimensions, m_shape, m_context.arrayStorageOrder));
         }
 
         std::optional<double> atCoordinates(const QVector<std::size_t> &coordinates) const
@@ -228,8 +231,13 @@ private:
                 return std::nullopt;
             std::size_t flat = 0;
             if (m_direct) {
-                for (std::size_t index = 0; index < coordinates.size(); ++index)
-                    flat = flat * m_shape[index] + coordinates[index];
+                if (m_context.arrayStorageOrder == ArrayStorage::Order::Logical
+                    || std::is_sorted(m_dimensions.begin(), m_dimensions.end())) {
+                    for (std::size_t index = 0; index < coordinates.size(); ++index)
+                        flat = flat * m_shape[index] + coordinates[index];
+                } else {
+                    flat = ArrayStorage::flatIndex(coordinates, m_dimensions, m_shape, m_context.arrayStorageOrder);
+                }
             } else {
                 for (std::size_t index = 0; index < coordinates.size(); ++index)
                     flat += coordinates[index] * m_steps[m_positions[index]];
@@ -249,6 +257,7 @@ private:
         }
 
     private:
+        const EvaluationContext &m_context;
         const Value &m_value;
         const ArrayValue *m_array = nullptr;
         const QVector<QString> &m_dimensions;
@@ -465,6 +474,9 @@ private:
         const ArrayValue &input = *arrayOf(value);
         if (!validArray(input) || input.dimensions().size() != dimensions.size())
             return failure(&node, "Array dimensions are incompatible");
+        if ((input.dimensions() == dimensions && input.shape() == shape)
+            || ArrayStorage::sameLayout(input.dimensions(), input.shape(), dimensions, shape, m_context.arrayStorageOrder))
+            return success(input);
         QVector<std::size_t> inputPositions;
         inputPositions.reserve(dimensions.size());
         for (const QString &name : dimensions) {
@@ -478,13 +490,13 @@ private:
             if (!dimension || input.shape()[index] != dimension->elements.size())
                 return failure(&node, "Array shape does not match its dimensions");
         }
-        if (input.dimensions() == dimensions && input.shape() == shape)
-            return success(input);
-
         QVector<double> outputValues(count);
-        const QVector<std::size_t> inputSteps = strides(input.shape());
+        const QVector<std::size_t> inputSteps = ArrayStorage::storageStrides(
+            input.dimensions(), input.shape(), m_context.arrayStorageOrder);
         for (std::size_t flat = 0; flat < count; ++flat) {
-            const QVector<std::size_t> outputCoordinates = coordinates(flat, shape);
+            const QVector<std::size_t> outputCoordinates = m_context.arrayStorageOrder == ArrayStorage::Order::Logical
+                ? coordinates(flat, shape)
+                : ArrayStorage::coordinates(flat, dimensions, shape, m_context.arrayStorageOrder);
             std::size_t inputFlat = 0;
             for (std::size_t index = 0; index < dimensions.size(); ++index)
                 inputFlat += outputCoordinates[index] * inputSteps[inputPositions[index]];
@@ -671,7 +683,9 @@ private:
         const ArrayValue &input = *arrayOf(*operand.value);
         QVector<QString> dimensions = input.dimensions();
         QVector<std::size_t> shape = input.shape();
-        QVector<double> values = input.values();
+        const QVector<double> inputValues = ArrayStorage::logicalValues(
+            input.values(), input.dimensions(), input.shape(), m_context.arrayStorageOrder);
+        QVector<double> values = inputValues;
         std::reverse(dimensions.begin(), dimensions.end());
         std::reverse(shape.begin(), shape.end());
         const QVector<std::size_t> outputSteps = strides(shape);
@@ -680,9 +694,10 @@ private:
             std::size_t outputFlat = 0;
             for (std::size_t index = 0; index < inputCoordinates.size(); ++index)
                 outputFlat += inputCoordinates[index] * outputSteps[shape.size() - 1 - index];
-            values[outputFlat] = input.values()[flat];
+            values[outputFlat] = inputValues[flat];
         }
-        return success(ArrayValue {dimensions, shape, std::move(values)});
+        return success(ArrayValue {dimensions, shape, ArrayStorage::physicalValues(
+            std::move(values), dimensions, shape, m_context.arrayStorageOrder)});
     }
 
     EvaluationResult subscript(const SubscriptNode &node)
@@ -800,7 +815,8 @@ private:
             selections[position] = selection;
         }
 
-        const QVector<std::size_t> inputSteps = strides(input->shape());
+        const QVector<std::size_t> inputSteps = ArrayStorage::storageStrides(
+            input->dimensions(), input->shape(), m_context.arrayStorageOrder);
         const bool sliced = std::any_of(selections.begin(), selections.end(), [](const Selection &selection) {
             return selection.preserve;
         });
@@ -822,19 +838,22 @@ private:
         for (std::size_t flat = 0; flat < input->values().size(); ++flat) {
             const QVector<std::size_t> inputCoordinates = coordinates(flat, input->shape());
             bool included = true;
+            std::size_t inputFlat = 0;
             for (std::size_t position = 0; position < selections.size(); ++position) {
                 const std::size_t coordinate = inputCoordinates[position];
+                inputFlat += coordinate * inputSteps[position];
                 if (coordinate < selections[position].begin || coordinate > selections[position].end) {
                     included = false;
                     break;
                 }
             }
             if (included)
-                values.push_back(input->values()[flat]);
+                values.push_back(input->values()[inputFlat]);
         }
         if (elementCount(shape) != values.size())
             return failure(&node, "Invalid array slice");
-        return success(ArrayValue {dimensions, shape, std::move(values)});
+        return success(ArrayValue {dimensions, shape, ArrayStorage::physicalValues(
+            std::move(values), dimensions, shape, m_context.arrayStorageOrder)});
     }
 
     EvaluationResult arrayLiteral(const ArrayLiteralNode &node)
@@ -875,7 +894,8 @@ private:
             }
             return success(values[flat]);
         }
-        return success(ArrayValue {m_context.scope.dimensions, shape, std::move(values)});
+        return success(ArrayValue {m_context.scope.dimensions, shape, ArrayStorage::physicalValues(
+            std::move(values), m_context.scope.dimensions, shape, m_context.arrayStorageOrder)});
     }
 
     template <typename Call>
@@ -892,21 +912,23 @@ private:
         }
         if (node.nameKey() == "size")
             return success(static_cast<double>(array->values().size()));
+        const QVector<double> values = ArrayStorage::logicalValues(
+            array->values(), array->dimensions(), array->shape(), m_context.arrayStorageOrder);
         if (node.nameKey() == "sum")
-            return success(std::accumulate(array->values().begin(), array->values().end(), 0.0));
+            return success(std::accumulate(values.begin(), values.end(), 0.0));
         if (node.nameKey() == "mean")
-            return success(std::accumulate(array->values().begin(), array->values().end(), 0.0) / array->values().size());
+            return success(std::accumulate(values.begin(), values.end(), 0.0) / values.size());
         if (node.nameKey() == "stddev") {
-            const double mean = std::accumulate(array->values().begin(), array->values().end(), 0.0) / array->values().size();
+            const double mean = std::accumulate(values.begin(), values.end(), 0.0) / values.size();
             double sum = 0.0;
-            for (double value : array->values())
+            for (double value : values)
                 sum += (value - mean) * (value - mean);
-            return success(std::sqrt(sum / array->values().size()));
+            return success(std::sqrt(sum / values.size()));
         }
         if (node.nameKey() == "max")
-            return success(*std::max_element(array->values().begin(), array->values().end()));
+            return success(*std::max_element(values.begin(), values.end()));
         if (node.nameKey() == "min")
-            return success(*std::min_element(array->values().begin(), array->values().end()));
+            return success(*std::min_element(values.begin(), values.end()));
         return failure(&node, "Unknown array reduction: " + node.nameKey());
     }
 
@@ -918,9 +940,12 @@ private:
         std::size_t rankIndex = 0;
         if (!rankValue || !subscriptIndex(*rankValue, count, rankIndex))
             return success(0.0);
-        const auto number = [&arguments](std::size_t index) {
-            if (const ArrayValue *array = arrayOf(arguments[0]))
-                return array->values()[index];
+        const QVector<double> primaryValues = primary ? ArrayStorage::logicalValues(
+            primary->values(), primary->dimensions(), primary->shape(), m_context.arrayStorageOrder)
+            : QVector<double> {};
+        const auto number = [&arguments, &primaryValues](std::size_t index) {
+            if (arrayOf(arguments[0]))
+                return primaryValues[index];
             return *std::get_if<double>(&arguments[0]);
         };
         QVector<std::size_t> order(count);
@@ -937,11 +962,14 @@ private:
         }
         if (arguments.size() == 3 && !std::get_if<double>(&arguments[2]) && (!secondary || secondary->values().size() != count))
             return failure(&node, "RANK arrays must have the same number of elements");
+        const QVector<double> secondaryValues = secondary ? ArrayStorage::logicalValues(
+            secondary->values(), secondary->dimensions(), secondary->shape(), m_context.arrayStorageOrder)
+            : QVector<double> {};
         std::sort(order.begin(), order.end(), [&](std::size_t left, std::size_t right) {
             if (number(left) != number(right))
                 return number(left) < number(right);
-            if (secondary && secondary->values()[left] != secondary->values()[right])
-                return secondary->values()[left] < secondary->values()[right];
+            if (secondary && secondaryValues[left] != secondaryValues[right])
+                return secondaryValues[left] < secondaryValues[right];
             return left < right;
         });
         return success(static_cast<double>(order[rankIndex] + 1));
@@ -1038,10 +1066,11 @@ private:
             arguments.push_back(std::move(view));
         }
         QVector<double> outputValues(elementCount(*shape));
-        for (std::size_t flat = 0; flat < outputValues.size(); ++flat) {
-            const QVector<std::size_t> outputCoordinates = coordinates(flat, *shape);
+        const auto evaluateItem = [&](std::size_t outputFlat,
+            const QVector<std::size_t> *outputCoordinates) -> EvaluationResult {
             for (int position = 0; position < node.argumentCount(); ++position) {
-                const auto item = arguments[position].atCoordinates(outputCoordinates);
+                const auto item = outputCoordinates ? arguments[position].atCoordinates(*outputCoordinates)
+                    : arguments[position].at(outputFlat);
                 if (!item)
                     return failure(&node, "Invalid function array element");
                 values[position] = *item;
@@ -1049,7 +1078,29 @@ private:
             EvaluationResult mapped = mappedResult(node, operation(values));
             if (!mapped.value)
                 return mapped;
-            outputValues[flat] = std::get<double>(*mapped.value);
+            outputValues[outputFlat] = std::get<double>(*mapped.value);
+            return success(0.0);
+        };
+        const bool ordered = node.nameKey() == "random" || node.nameKey() == "normal"
+            || node.nameKey() == "lognormal" || node.nameKey() == "poisson" || node.nameKey() == "exprnd";
+        if (ordered) {
+            const QVector<std::size_t> mapping = m_context.arrayStorageOrder == ArrayStorage::Order::Canonical
+                    && !std::is_sorted(dimensions.begin(), dimensions.end())
+                ? ArrayStorage::logicalToPhysicalMapping(dimensions, *shape, m_context.arrayStorageOrder)
+                : QVector<std::size_t> {};
+            for (std::size_t flat = 0; flat < outputValues.size(); ++flat) {
+                const QVector<std::size_t> outputCoordinates = coordinates(flat, *shape);
+                const std::size_t outputFlat = mapping.isEmpty() ? flat : mapping[flat];
+                EvaluationResult result = evaluateItem(outputFlat, &outputCoordinates);
+                if (!result.value)
+                    return result;
+            }
+        } else {
+            for (std::size_t flat = 0; flat < outputValues.size(); ++flat) {
+                EvaluationResult result = evaluateItem(flat, nullptr);
+                if (!result.value)
+                    return result;
+            }
         }
         return success(ArrayValue {dimensions, *shape, std::move(outputValues)});
     }

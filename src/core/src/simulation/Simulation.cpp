@@ -211,25 +211,6 @@ std::size_t elementCount(const QVector<std::size_t> &shape)
     return count;
 }
 
-QVector<std::size_t> strides(const QVector<std::size_t> &shape)
-{
-    QVector<std::size_t> result(shape.size(), 1);
-    for (std::size_t index = shape.size(); index-- > 1;)
-        result[index - 1] = result[index] * shape[index];
-    return result;
-}
-
-QVector<std::size_t> coordinates(std::size_t flat, const QVector<std::size_t> &shape)
-{
-    const QVector<std::size_t> steps = strides(shape);
-    QVector<std::size_t> result(shape.size());
-    for (std::size_t index = 0; index < shape.size(); ++index) {
-        result[index] = flat / steps[index];
-        flat %= steps[index];
-    }
-    return result;
-}
-
 void advanceIndices(QVector<std::size_t> &indices, const QVector<std::size_t> &shape)
 {
     for (std::size_t position = indices.size(); position-- > 0;) {
@@ -246,7 +227,8 @@ std::optional<std::size_t> flatIndex(const ArrayValue &array, const QVector<QStr
     if (array.dimensions().size() != dimensions.size() || array.shape().size() != dimensions.size()
         || indices.size() != dimensions.size() || elementCount(array.shape()) != array.values().size())
         return std::nullopt;
-    const QVector<std::size_t> steps = strides(array.shape());
+    const QVector<std::size_t> steps = ArrayStorage::storageStrides(
+        array.dimensions(), array.shape(), ArrayStorage::Order::Canonical);
     std::size_t flat = 0;
     for (std::size_t position = 0; position < dimensions.size(); ++position) {
         const auto found = std::find(array.dimensions().begin(), array.dimensions().end(), dimensions[position]);
@@ -485,10 +467,8 @@ NetRateResult netRates(const QVector<StockFlows> &bindings, const QHash<EntityId
                 return std::nullopt;
             }
             const ArrayValue &flowArray = std::get<ArrayValue>(flow);
-            for (std::size_t flat = 0; flat < rateArray.values().size(); ++flat) {
-                const std::size_t flowFlat = alignment.direct ? flat : alignment.mapping[flat];
-                rateArray.values()[flat] += sign * flowArray.values()[flowFlat];
-            }
+            for (std::size_t flat = 0; flat < rateArray.values().size(); ++flat)
+                rateArray.values()[flat] += sign * flowArray.values()[flat];
             return std::nullopt;
         };
         for (const FlowRatePlan &flow : binding.flows) {
@@ -774,16 +754,16 @@ private:
     bool m_inMacro = false;
 };
 
-ArrayLayout::ArrayLayout(QVector<QString> dimensions, QVector<std::size_t> shape,
-    QVector<std::size_t> strides, std::size_t count)
+ArrayLayout::ArrayLayout(QVector<QString> dimensions, QVector<std::size_t> shape)
     : m_dimensions(std::move(dimensions))
     , m_shape(std::move(shape))
-    , m_strides(std::move(strides))
-    , m_count(count)
+    , m_strides(ArrayStorage::storageStrides(m_dimensions, m_shape, ArrayStorage::Order::Canonical))
+    , m_physicalIndices(ArrayStorage::logicalToPhysicalMapping(m_dimensions, m_shape, ArrayStorage::Order::Canonical))
+    , m_count(elementCount(m_shape))
 {
 }
 
-std::optional<std::size_t> ArrayLayout::flatIndex(const QVector<std::size_t> &indices) const
+std::optional<std::size_t> ArrayLayout::physicalIndex(const QVector<std::size_t> &indices) const
 {
     if (indices.size() != m_shape.size())
         return std::nullopt;
@@ -794,35 +774,6 @@ std::optional<std::size_t> ArrayLayout::flatIndex(const QVector<std::size_t> &in
         flat += indices[position] * m_strides[position];
     }
     return flat;
-}
-
-QVector<std::size_t> ArrayLayout::mappingFrom(const ArrayLayout &source) const
-{
-    if (m_dimensions.size() != source.m_dimensions.size())
-        return {};
-    QVector<std::size_t> sourcePositions;
-    sourcePositions.reserve(m_dimensions.size());
-    for (std::size_t position = 0; position < m_dimensions.size(); ++position) {
-        const auto found = std::find(source.m_dimensions.begin(), source.m_dimensions.end(), m_dimensions[position]);
-        if (found == source.m_dimensions.end()
-            || m_shape[position] != source.m_shape[found - source.m_dimensions.begin()])
-            return {};
-        sourcePositions.push_back(found - source.m_dimensions.begin());
-    }
-
-    QVector<std::size_t> mapping;
-    mapping.reserve(m_count);
-    for (std::size_t flat = 0; flat < m_count; ++flat) {
-        const QVector<std::size_t> targetIndices = coordinates(flat, m_shape);
-        QVector<std::size_t> sourceIndices(sourcePositions.size());
-        for (std::size_t position = 0; position < sourcePositions.size(); ++position)
-            sourceIndices[sourcePositions[position]] = targetIndices[position];
-        const auto sourceFlat = source.flatIndex(sourceIndices);
-        if (!sourceFlat)
-            return {};
-        mapping.push_back(*sourceFlat);
-    }
-    return mapping;
 }
 
 SimulationCompileResult compileSimulation(const Document &document)
@@ -918,9 +869,7 @@ SimulationCompileResult compileSimulation(const Document &document)
             addIssue(result, element.id(), "Array shape is invalid or too large", "invalid-simulation-array-shape");
             continue;
         }
-        const QVector<std::size_t> steps = strides(shape);
-        plan.m_arrayLayouts.insert(element.id(),
-            ArrayLayout(element.dimensions(), std::move(shape), steps, count));
+        plan.m_arrayLayouts.insert(element.id(), ArrayLayout(element.dimensions(), std::move(shape)));
     }
     for (EntityId stock : stocks) {
         StockFlows binding;
@@ -947,13 +896,8 @@ SimulationCompileResult compileSimulation(const Document &document)
             const bool stockArray = stockLayout != plan.m_arrayLayouts.constEnd();
             const bool flowArray = flowLayout != plan.m_arrayLayouts.constEnd();
             if (stockArray && flowArray) {
-                if (stockLayout->dimensions() == flowLayout->dimensions()
-                    && stockLayout->shape() == flowLayout->shape()) {
-                    rate.direct = true;
-                } else {
-                    rate.mapping = stockLayout->mappingFrom(*flowLayout);
-                    rate.compatible = rate.mapping.size() == stockLayout->count();
-                }
+                rate.compatible = ArrayStorage::sameLayout(stockLayout->dimensions(), stockLayout->shape(),
+                    flowLayout->dimensions(), flowLayout->shape(), ArrayStorage::Order::Canonical);
             } else if (!stockArray && flowArray) {
                 rate.compatible = false;
             }
@@ -1039,7 +983,16 @@ QVector<double> SimulationRun::series(EntityId id) const
 
 QVector<ArrayValue> SimulationRun::arraySeries(EntityId id) const
 {
-    return m_arraySeries.value(id);
+    QVector<ArrayValue> result = m_arraySeries.value(id);
+    if (m_canonicalArrayStorage) {
+        for (ArrayValue &array : result) {
+            if (std::is_sorted(array.dimensions().begin(), array.dimensions().end()))
+                continue;
+            array = ArrayValue {array.dimensions(), array.shape(), ArrayStorage::logicalValues(
+                array.values(), array.dimensions(), array.shape(), ArrayStorage::Order::Canonical)};
+        }
+    }
+    return result;
 }
 
 SimulationRunner::SimulationRunner(const Document &document, const SimulationPlan &plan)
@@ -1052,6 +1005,7 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
 {
     SimulationRun run;
     run.m_settings = m_plan.settings();
+    run.m_canonicalArrayStorage = true;
     for (const EntityId id : m_plan.m_outputOrder) {
         const auto *element = dynamic_cast<const ModelElement *>(m_document.find(id));
         if (element) {
@@ -1090,6 +1044,7 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
         return run;
     };
     EvaluationContext context;
+    context.arrayStorageOrder = ArrayStorage::Order::Canonical;
     context.executionStack.reserveValues(ExecutionStack::runValueStorageBytes / int(sizeof(Value)));
     context.randomStreams.setDefaultSeed(m_plan.m_noiseSeed);
     context.startTime = m_plan.settings().startTime();
@@ -1168,18 +1123,19 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
                     context.scope = {layout->dimensions(), QVector<std::size_t>(layout->shape().size(), 0),
                         element->nameKey()};
                     for (std::size_t flat = 0; flat < count; ++flat) {
-                        context.scope.elementIndex = flat;
+                        const std::size_t physical = layout->physicalIndex(flat);
+                        context.scope.elementIndex = physical;
                         const EvaluationResult evaluated = evaluateFormula(formula, context);
                         ModelIssue issue;
                         const auto value = evaluatedScalar(evaluated, element->dimensions(), context.scope.indices, id, issue);
                         if (!value)
                             return issue;
-                        output.values()[flat] = *value;
+                        output.values()[physical] = *value;
                         advanceIndices(context.scope.indices, layout->shape());
                     }
                 } else {
                     for (const CompiledArrayElementFormula &entry : compiled->second.elements) {
-                        const auto flat = layout->flatIndex(entry.indices);
+                        const auto flat = layout->physicalIndex(entry.indices);
                         if (!flat)
                             return ModelIssue {id, IssueSeverity::Error, "Array element index is invalid", "invalid-array-element-index", {}};
                         context.scope = {element->dimensions(), entry.indices, element->nameKey(), *flat};
@@ -1238,14 +1194,14 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
                 context.scope = {layout->dimensions(), QVector<std::size_t>(layout->shape().size(), 0),
                     element->nameKey()};
                 for (std::size_t flat = 0; flat < layout->count(); ++flat) {
-                    context.scope.elementIndex = flat;
+                    context.scope.elementIndex = layout->physicalIndex(flat);
                     if (const auto issue = initializeFormula(compiled->second.formula, id))
                         return *issue;
                     advanceIndices(context.scope.indices, layout->shape());
                 }
             } else {
                 for (const CompiledArrayElementFormula &entry : compiled->second.elements) {
-                    const auto flat = layout->flatIndex(entry.indices);
+                    const auto flat = layout->physicalIndex(entry.indices);
                     if (!flat) {
                         return ModelIssue {id, IssueSeverity::Error, "Array element index is invalid",
                             "invalid-array-element-index", {}};

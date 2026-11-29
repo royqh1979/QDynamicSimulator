@@ -126,6 +126,7 @@ private slots:
     void arrayElementEquationsAndBroadcast();
     void arrayRungeKutta4AndConservation();
     void arrayDimensionReordering();
+    void canonicalArrayStorageSemantics();
     void arrayDimensionFailures();
     void rungeKutta4();
     void rungeKutta4StageFailure();
@@ -431,6 +432,91 @@ void TestSimulation::arrayDimensionReordering()
     QCOMPARE(stocks.at(1).values(), (QVector<double> {1.0, 3.0, 2.0, 4.0}));
     QCOMPARE(flows.at(0).dimensions(), (QVector<QString> {"a", "b"}));
     QCOMPARE(flows.at(0).values(), (QVector<double> {1.0, 2.0, 3.0, 4.0}));
+}
+
+void TestSimulation::canonicalArrayStorageSemantics()
+{
+    Document document;
+    document.defineDimension("A", 2);
+    document.defineDimension("B", 2);
+    const auto add = [&document](const QString &name, const QVector<QString> &dimensions, const QString &equation) {
+        const EntityId id = document.createVariable(ElementKind::Variable);
+        document.rename(id, name);
+        document.setDimensions(id, dimensions);
+        document.setEquation(id, equation);
+    };
+    add("matrix", {"A", "B"}, "A + 10 * B");
+    add("reversed", {"B", "A"}, "matrix");
+    add("sum_output", {"A", "B"}, "matrix + reversed");
+    add("positional", {}, "reversed[1, 2]");
+    add("at_output", {"B", "A"}, "matrix[@2, @1]");
+    add("named_output", {"B", "A"}, "matrix[A, B]");
+    add("transposed", {"A", "B"}, "reversed'");
+    add("sliced", {"A"}, "reversed[1, *]");
+    add("ranged", {"B"}, "reversed[1:2, 1]");
+    const EntityId explicitOutput = document.createVariable(ElementKind::Variable);
+    document.rename(explicitOutput, "explicit_output");
+    document.setDimensions(explicitOutput, {"B", "A"});
+    for (std::size_t b = 0; b < 2; ++b) {
+        for (std::size_t a = 0; a < 2; ++a)
+            document.setElementEquation(explicitOutput, {b, a}, "10 * B + A");
+    }
+    add("literal", {"B", "A"}, "1, 2, 3, 4");
+    add("ranked", {"B", "A"}, "20, 10, 20, 10");
+    add("secondary", {"A", "B"}, "2, 2, 3, 1");
+    add("rank_output", {}, "RANK(ranked, 1)");
+    add("rank_secondary", {}, "RANK(ranked, 1, secondary)");
+    add("reduced", {"B", "A"}, "1e16, 1, -1e16, 1");
+    add("reduction", {}, "SUM(reduced)");
+    document.setSimulationSettings({0.0, 1.0, 1.0, 1.0});
+    const SimulationRun run = runModel(document);
+    QCOMPARE(run.status(), SimulationRunStatus::Completed);
+    const auto expectArrays = [&run](const QString &name, const QVector<QString> &dimensions,
+        const QVector<double> &expected) {
+        const QVector<ArrayValue> series = run.arraySeries(name);
+        QCOMPARE(series.size(), 2);
+        for (const ArrayValue &array : series) {
+            QCOMPARE(array.dimensions(), dimensions);
+            if (array.values() != expected)
+                qInfo() << name << "actual" << array.values() << "expected" << expected;
+            QVERIFY2(array.values() == expected, qPrintable(name));
+        }
+    };
+    expectArrays("matrix", {"a", "b"}, {11.0, 21.0, 12.0, 22.0});
+    expectArrays("reversed", {"b", "a"}, {11.0, 12.0, 21.0, 22.0});
+    expectArrays("sum_output", {"a", "b"}, {22.0, 42.0, 24.0, 44.0});
+    expectArrays("at_output", {"b", "a"}, {11.0, 12.0, 21.0, 22.0});
+    expectArrays("named_output", {"b", "a"}, {11.0, 12.0, 21.0, 22.0});
+    expectArrays("transposed", {"a", "b"}, {11.0, 21.0, 12.0, 22.0});
+    expectArrays("sliced", {"a"}, {11.0, 12.0});
+    expectArrays("ranged", {"b"}, {11.0, 21.0});
+    expectArrays("explicit_output", {"b", "a"}, {11.0, 12.0, 21.0, 22.0});
+    expectArrays("literal", {"b", "a"}, {1.0, 2.0, 3.0, 4.0});
+    QCOMPARE(run.series("positional"), (QVector<double> {12.0, 12.0}));
+    QCOMPARE(run.series("rank_output"), (QVector<double> {2.0, 2.0}));
+    QCOMPARE(run.series("rank_secondary"), (QVector<double> {4.0, 4.0}));
+    QCOMPARE(run.series("reduction"), (QVector<double> {1.0, 1.0}));
+
+    Document linear;
+    linear.defineDimension("N", 4);
+    const EntityId linearRandom = linear.createVariable(ElementKind::Variable);
+    linear.rename(linearRandom, "random_output");
+    linear.setDimensions(linearRandom, {"N"});
+    linear.setEquation(linearRandom, "RANDOM(0, 1)");
+    linear.setSimulationSettings({0.0, 0.0, 1.0, 1.0});
+    Document matrix;
+    matrix.defineDimension("A", 2);
+    matrix.defineDimension("B", 2);
+    const EntityId matrixRandom = matrix.createVariable(ElementKind::Variable);
+    matrix.rename(matrixRandom, "random_output");
+    matrix.setDimensions(matrixRandom, {"B", "A"});
+    matrix.setEquation(matrixRandom, "RANDOM(0, 1)");
+    matrix.setSimulationSettings({0.0, 0.0, 1.0, 1.0});
+    const SimulationRun linearRun = runModel(linear);
+    const SimulationRun matrixRun = runModel(matrix);
+    QCOMPARE(matrixRun.arraySeries("random_output").front().dimensions(), (QVector<QString> {"b", "a"}));
+    QCOMPARE(matrixRun.arraySeries("random_output").front().values(),
+        linearRun.arraySeries("random_output").front().values());
 }
 
 void TestSimulation::arrayDimensionFailures()

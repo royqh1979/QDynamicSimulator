@@ -8,6 +8,7 @@
 #include <atomic>
 #include <cmath>
 #include <cstdlib>
+#include <limits>
 #include <new>
 
 using namespace qds::core;
@@ -21,6 +22,9 @@ struct Scenario {
     QString name;
     QString equation;
     bool arrayResult = true;
+    double expected = std::numeric_limits<double>::quiet_NaN();
+    QVector<double> expectedValues;
+    bool canonical = false;
 };
 
 } // namespace
@@ -59,6 +63,7 @@ int main(int argc, char **argv)
 
     Document document;
     document.defineDimension("N", arraySize);
+    document.defineDimension("M", 3);
     for (int index = 1; index <= 16; ++index) {
         MacroDefinitionData definition;
         definition.displayName = "Identity" + QString::number(index);
@@ -73,26 +78,58 @@ int main(int argc, char **argv)
     for (int index = 0; index < arraySize; ++index)
         inputValues[index] = index + 1.0;
     const ArrayValue input {{"N"}, {static_cast<std::size_t>(arraySize)}, inputValues};
+    QVector<double> leftValues;
+    QVector<double> rightValues;
+    for (int m = 0; m < 3; ++m) {
+        for (int n = 0; n < arraySize; ++n) {
+            leftValues.push_back(leftValues.size() + 1.0);
+            rightValues.push_back(0.0);
+        }
+    }
+    for (int m = 0; m < 3; ++m) {
+        for (int n = 0; n < arraySize; ++n)
+            rightValues[n * 3 + m] = leftValues[m * arraySize + n];
+    }
+    const ArrayValue left {{"m", "n"}, {3, static_cast<std::size_t>(arraySize)}, leftValues};
+    const ArrayValue right {{"n", "m"}, {static_cast<std::size_t>(arraySize), 3}, rightValues};
+    const ArrayValue canonicalRight {{"n", "m"}, {static_cast<std::size_t>(arraySize), 3},
+        ArrayStorage::physicalValues(rightValues, {"n", "m"},
+            {static_cast<std::size_t>(arraySize), 3}, ArrayStorage::Order::Canonical)};
+    QVector<double> expectedMatrix;
+    for (const double value : leftValues)
+        expectedMatrix.push_back(value * 2.0);
     EvaluationContext context;
     context.readDimension = [&document](const QString &name) { return document.findDimension(name); };
-    context.readVariable = [&input](const QString &name) -> std::optional<Value> {
-        return name == "input" ? std::optional<Value>(input) : std::nullopt;
+    context.readVariable = [&context, &input, &left, &right, &canonicalRight](const QString &name) -> std::optional<Value> {
+        if (name == "input")
+            return input;
+        if (name == "left")
+            return left;
+        if (name == "right")
+            return context.arrayStorageOrder == ArrayStorage::Order::Canonical ? canonicalRight : right;
+        return std::nullopt;
     };
     context.readMacro = [&document](const QString &name, int arguments, int) -> std::optional<MacroEvaluation> {
         const MacroDefinition *definition = document.findMacro(name, arguments, 1);
         return definition ? std::optional<MacroEvaluation>({definition}) : std::nullopt;
     };
 
+    const double inputSum = arraySize * (arraySize + 1.0) / 2.0;
+    const double matrixSize = 3.0 * arraySize;
     const QVector<Scenario> scenarios {
-        {"array_identity", "input"},
-        {"array_macro_nested_16", "Identity16(input)"},
-        {"array_broadcast", "input + 1"},
-        {"array_binary_same", "input + input"},
-        {"array_subscript", "input[2]", false}
+        {"array_identity", "input", true, inputSum},
+        {"array_macro_nested_16", "Identity16(input)", true, inputSum},
+        {"array_broadcast", "input + 1", true, inputSum + arraySize},
+        {"array_binary_same", "input + input", true, 2.0 * inputSum},
+        {"array_subscript", "input[2]", false, 2.0},
+        {"array_binary_reordered", "left + right", true, matrixSize * (matrixSize + 1.0), expectedMatrix},
+        {"array_binary_reordered_canonical", "left + right", true, matrixSize * (matrixSize + 1.0),
+            expectedMatrix, true}
     };
     QTextStream out(stdout);
     out << "scenario,iterations,array_size,total_ms,ns_per_iteration,checksum,allocations,allocated_bytes\n";
     for (const Scenario &scenario : scenarios) {
+        context.arrayStorageOrder = scenario.canonical ? ArrayStorage::Order::Canonical : ArrayStorage::Order::Logical;
         const Formula formula = analyzeFormula(scenario.equation);
         if (!formula.root() || !formula.issues().isEmpty())
             return 4;
@@ -111,6 +148,8 @@ int main(int argc, char **argv)
                 const auto *array = std::get_if<ArrayValue>(&*result.value);
                 if (!array)
                     return 6;
+                if (!scenario.expectedValues.isEmpty() && array->values() != scenario.expectedValues)
+                    return 10;
                 for (const double value : array->values())
                     checksum += value;
             } else {
@@ -123,6 +162,9 @@ int main(int argc, char **argv)
         const qint64 elapsedNs = timer.nsecsElapsed();
         if (!std::isfinite(checksum))
             return 8;
+        if (std::isfinite(scenario.expected)
+            && std::abs(checksum / iterations - scenario.expected) > 1e-9 * scenario.expected)
+            return 9;
         out << scenario.name << ',' << iterations << ',' << arraySize << ','
             << QString::number(elapsedNs / 1e6, 'f', 6) << ','
             << QString::number(elapsedNs / double(iterations), 'f', 3) << ','
