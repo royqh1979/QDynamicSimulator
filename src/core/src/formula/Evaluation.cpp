@@ -132,6 +132,11 @@ EvaluationContext EvaluationContext::derive() const
     result.cachedValuePlans = cachedValuePlans;
     result.cachedValues = cachedValues;
     result.cachedValueInitialized = cachedValueInitialized;
+    result.integratedStatePlans = integratedStatePlans;
+    result.integratedStateValues = integratedStateValues;
+    result.integratedStateInputs = integratedStateInputs;
+    result.integratedStateAverageTimes = integratedStateAverageTimes;
+    result.integratedStateInitialized = integratedStateInitialized;
     result.scope = scope;
     result.randomStreams.setDefaultSeed(randomStreams.defaultSeed());
     return std::move(result);
@@ -1259,7 +1264,7 @@ private:
             case FunctionStateKind::CachedValue:
                 return cachedValue(static_cast<const CachedValueNode &>(node));
             case FunctionStateKind::IntegratedState:
-                return failure(&node, "Integrated state function is not bound");
+                return integratedState(static_cast<const IntegratedStateNode &>(node));
             }
             break;
         case CallTargetKind::Macro: {
@@ -1455,6 +1460,136 @@ private:
         for (std::size_t index = 0; index < plan.count; ++index)
             values.push_back(m_context.cachedValues->at(plan.base + index));
         return success(ArrayValue {plan.dimensions, plan.shape, std::move(values)});
+    }
+
+    EvaluationResult integratedState(const IntegratedStateNode &node)
+    {
+        if (!m_context.integratedStatePlans || !m_context.integratedStateValues
+            || !m_context.integratedStateInputs || !m_context.integratedStateAverageTimes
+            || !m_context.integratedStateInitialized
+            || node.state() >= m_context.integratedStatePlans->size())
+            return failure(&node, "Invalid integrated state binding");
+        const IntegratedStatePlan &plan = m_context.integratedStatePlans->at(node.state());
+        if (m_context.scope.elementIndex >= plan.count)
+            return failure(&node, "Invalid integrated state array element");
+        const bool currentElement = !m_context.scope.indices.isEmpty();
+        const std::size_t firstFlat = currentElement ? m_context.scope.elementIndex : 0;
+        const std::size_t count = currentElement ? 1 : plan.count;
+        bool initialize = false;
+        for (std::size_t offset = 0; offset < count; ++offset)
+            initialize = initialize || !m_context.integratedStateInitialized->at(plan.base + firstFlat + offset);
+        if (initialize && !m_context.initialization)
+            return failure(&node, "Integrated state was not initialized");
+
+        const IntegratedStateKind kind = node.integratedStateKind();
+        EvaluationResult initial;
+        EvaluationResult input;
+        EvaluationResult averageTime;
+        EvaluationResult parameter;
+        if (kind == IntegratedStateKind::Integral) {
+            if (initialize) {
+                initial = evaluate(node.argument(1));
+                if (!initial.value)
+                    return initial;
+            }
+        } else {
+            input = evaluate(node.argument(0));
+            if (!input.value)
+                return input;
+            averageTime = evaluate(node.argument(1));
+            if (!averageTime.value)
+                return averageTime;
+            if (kind == IntegratedStateKind::Forecast && !m_context.initialization) {
+                parameter = evaluate(node.argument(2));
+                if (!parameter.value)
+                    return parameter;
+            } else if (kind == IntegratedStateKind::Trend && initialize) {
+                parameter = evaluate(node.argument(2));
+                if (!parameter.value)
+                    return parameter;
+            }
+        }
+
+        std::optional<ArrayElementView> initialView;
+        std::optional<ArrayElementView> inputView;
+        std::optional<ArrayElementView> averageTimeView;
+        std::optional<ArrayElementView> parameterView;
+        if (initial.value)
+            initialView.emplace(m_context, *initial.value, plan.dimensions, plan.shape);
+        if (input.value)
+            inputView.emplace(m_context, *input.value, plan.dimensions, plan.shape);
+        if (averageTime.value)
+            averageTimeView.emplace(m_context, *averageTime.value, plan.dimensions, plan.shape);
+        if (parameter.value)
+            parameterView.emplace(m_context, *parameter.value, plan.dimensions, plan.shape);
+        if ((initialView && !initialView->valid()) || (inputView && !inputView->valid())
+            || (averageTimeView && !averageTimeView->valid()) || (parameterView && !parameterView->valid()))
+            return failure(&node, "Invalid integrated state array element");
+
+        const auto ratio = [](double numerator, double denominator) {
+            return denominator == 0.0 ? 0.0 : numerator / denominator;
+        };
+        const bool singleValue = currentElement || plan.dimensions.isEmpty();
+        double singleOutput = 0.0;
+        QVector<double> outputValues;
+        if (!singleValue)
+            outputValues.reserve(static_cast<int>(count));
+        for (std::size_t offset = 0; offset < count; ++offset) {
+            const std::size_t flat = firstFlat + offset;
+            const std::size_t slot = plan.base + flat;
+            double output = 0.0;
+            if (kind == IntegratedStateKind::Integral) {
+                if (!m_context.integratedStateInitialized->at(slot)) {
+                    const auto value = initialView->at(flat);
+                    if (!value)
+                        return failure(&node, "Invalid integrated state initial value");
+                    (*m_context.integratedStateValues)[slot] = *value;
+                    (*m_context.integratedStateInitialized)[slot] = true;
+                }
+                output = m_context.integratedStateValues->at(slot);
+            } else {
+                const auto inputItem = inputView->at(flat);
+                const auto averageItem = averageTimeView->at(flat);
+                if (!inputItem || !averageItem)
+                    return failure(&node, "Invalid integrated state parameters");
+                const double currentInput = *inputItem;
+                const double currentAverageTime = *averageItem;
+                (*m_context.integratedStateInputs)[slot] = currentInput;
+                (*m_context.integratedStateAverageTimes)[slot] = currentAverageTime;
+                if (!m_context.integratedStateInitialized->at(slot)) {
+                    double value = currentInput;
+                    if (kind == IntegratedStateKind::Trend) {
+                        const auto initialTrend = parameterView->at(flat);
+                        if (!initialTrend)
+                            return failure(&node, "Invalid initial trend");
+                        value = currentInput / (1.0 + *initialTrend * currentAverageTime);
+                    }
+                    (*m_context.integratedStateValues)[slot] = value;
+                    (*m_context.integratedStateInitialized)[slot] = true;
+                }
+                const double average = m_context.integratedStateValues->at(slot);
+                if (kind == IntegratedStateKind::Forecast) {
+                    if (m_context.initialization) {
+                        output = currentInput;
+                    } else {
+                        const auto horizon = parameterView->at(flat);
+                        if (!horizon)
+                            return failure(&node, "Invalid forecast horizon");
+                        output = currentInput * (1.0 + ratio(currentInput - average, currentAverageTime * average)
+                            * *horizon);
+                    }
+                } else {
+                    output = ratio(currentInput - average, currentAverageTime * std::abs(average));
+                }
+            }
+            if (singleValue)
+                singleOutput = output;
+            else
+                outputValues.push_back(output);
+        }
+        if (singleValue)
+            return success(singleOutput);
+        return success(ArrayValue {plan.dimensions, plan.shape, std::move(outputValues)});
     }
 
     EvaluationResult delay(const DelayNode &node)

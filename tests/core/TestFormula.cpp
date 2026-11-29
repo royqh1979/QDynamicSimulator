@@ -227,9 +227,13 @@ void TestFormula::functionIdentities()
     QCOMPARE(signature("delayn").stateKind, FunctionStateKind::Delay);
     QCOMPARE(signature("abs").stateKind, FunctionStateKind::None);
     QVERIFY(signature("abs").simulationSupported);
-    QVERIFY(!signature("integ").simulationSupported);
-    QVERIFY(!signature("forcst").simulationSupported);
-    QVERIFY(!signature("trend").simulationSupported);
+    QVERIFY(signature("integ").simulationSupported);
+    QVERIFY(signature("forcst").simulationSupported);
+    QVERIFY(signature("forecast").simulationSupported);
+    QCOMPARE(signature("forcst").id, FunctionId::Forecast);
+    QCOMPARE(signature("forecast").id, FunctionId::Forecast);
+    QVERIFY(signature("trend").simulationSupported);
+    QVERIFY(!signature("lookup").simulationSupported);
 }
 
 } // namespace

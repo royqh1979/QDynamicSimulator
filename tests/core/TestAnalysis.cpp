@@ -64,7 +64,7 @@ void TestAnalysis::functionSignatures()
         "DELAYN(Variable1, 1, 2, 3) + NORMAL(0, 1) + SMTHN(Variable1, 1, 2, 3) + RANK(Variable1, 1) + SIZE(Variable1) + SELF"
         " + LOG(Variable1) + INTEGR(Variable1, 1) + SMOOTH(Variable1, 1) + LOOKUP(Variable1)"
         " + RAMP(1, 2, 3) + STEP(1, 2) + PULSE(1, 2) + pulse_train(1, 2, 3, 4)"
-        " + FORCST(Variable1, 1, 2) + TREND(Variable1, 1)"
+        " + FORCST(Variable1, 1, 2) + TREND(Variable1, 1, 0)"
         " + RANDOM(0, 1) + POISSON(1) + EXPRND(1) + LOGNORMAL(1, 2) + SUM(Variable1) + MEAN(Variable1)"
         " + STDDEV(Variable1) + PREVIOUS(Variable1, 0) + INIT(Variable1) + if_then_else(1, 2, 3)"
         " + ARCCOS(1) + ARCSIN(1) + ARCTAN(1) + COS(1) + EXP(1) + INT(1) + LN(1) + LOG10(1)"

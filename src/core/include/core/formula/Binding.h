@@ -158,6 +158,32 @@ private:
     std::size_t m_state;
 };
 
+enum class IntegratedStateKind {
+    Integral,
+    Forecast,
+    Trend
+};
+
+class IntegratedStateNode final : public BoundCallNode
+{
+public:
+    IntegratedStateNode(QString nameKey, IntegratedStateKind kind, std::size_t state,
+        std::vector<std::unique_ptr<FormulaNode>> arguments, SourceSpan span)
+        : BoundCallNode(CallTargetKind::Builtin, FunctionStateKind::IntegratedState, std::move(nameKey),
+            std::move(arguments), span)
+        , m_kind(kind)
+        , m_state(state)
+    {
+    }
+
+    IntegratedStateKind integratedStateKind() const { return m_kind; }
+    std::size_t state() const { return m_state; }
+
+private:
+    IntegratedStateKind m_kind;
+    std::size_t m_state;
+};
+
 class CompiledFormula
 {
 public:
