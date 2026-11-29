@@ -83,6 +83,12 @@ target_compile_definitions(test-simulation-results PRIVATE
     QDS_SAFE_DIVISION_OUTPUT_PATH="${CMAKE_SOURCE_DIR}/tests/data/safe-division-output.csv"
     QDS_INITIAL_FUNCTION_MDL_PATH="${CMAKE_SOURCE_DIR}/tests/data/initial-function.mdl"
     QDS_INITIAL_FUNCTION_OUTPUT_PATH="${CMAKE_SOURCE_DIR}/tests/data/initial-function-output.csv"
+    QDS_SAMPLE_IF_TRUE_MDL_PATH="${CMAKE_SOURCE_DIR}/3rdparty/test-models/tests/sample_if_true/test_sample_if_true.mdl"
+    QDS_SAMPLE_IF_TRUE_OUTPUT_PATH="${CMAKE_SOURCE_DIR}/tests/data/sample-if-true-output.csv"
+    QDS_SAMPLE_IF_TRUE_SCALAR_MDL_PATH="${CMAKE_SOURCE_DIR}/tests/data/sample-if-true-scalar.mdl"
+    QDS_SAMPLE_IF_TRUE_SCALAR_OUTPUT_PATH="${CMAKE_SOURCE_DIR}/tests/data/sample-if-true-scalar-output.csv"
+    QDS_PREVIOUS_REINITIAL_MDL_PATH="${CMAKE_SOURCE_DIR}/tests/data/previous-reinitial.mdl"
+    QDS_PREVIOUS_REINITIAL_OUTPUT_PATH="${CMAKE_SOURCE_DIR}/tests/data/previous-reinitial-output.csv"
 )
 add_test(NAME io-simulation-results COMMAND test-simulation-results)
 add_dependencies(all-test-targets test-simulation-results)

@@ -119,8 +119,14 @@ private:
 enum class DelayKind {
     Fixed,
     Material,
-    Information,
-    Initial
+    Information
+};
+
+struct CachedValuePlan {
+    std::size_t count = 1;
+    std::size_t base = 0;
+    QVector<QString> dimensions;
+    QVector<std::size_t> shape;
 };
 
 struct DelayPlan {
@@ -179,6 +185,9 @@ struct EvaluationContext {
     QVector<bool> *delayInitialized = nullptr;
     QVector<bool> *delayTouched = nullptr;
     QVector<bool> *delayOutputValid = nullptr;
+    const QVector<CachedValuePlan> *cachedValuePlans = nullptr;
+    QVector<double> *cachedValues = nullptr;
+    QVector<bool> *cachedValueInitialized = nullptr;
     mutable EvaluationScope scope;
 };
 

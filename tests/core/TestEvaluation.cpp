@@ -186,32 +186,18 @@ void TestEvaluation::initialState()
     std::vector<std::unique_ptr<FormulaNode>> arguments;
     arguments.push_back(std::make_unique<BoundReferenceNode>(
         BoundReferenceKind::Variable, QStringLiteral("input"), 7, 0, SourceSpan {}));
-    const InitialNode formula(std::size_t {0}, std::move(arguments[0]), SourceSpan {});
-    const QVector<DelayPlan> plans {{DelayKind::Initial, 1, 0, 1, false, false, {}, {}}};
-    QVector<double> levels(1, 0.0);
-    QVector<double> inputs(1, 0.0);
-    QVector<double> times(1, 0.0);
-    QVector<double> currentTimes(1, 0.0);
-    QVector<double> outputs(1, 0.0);
-    QVector<int> orders(1, 1);
-    QVector<int> pointers(1, 0);
+    const CachedValueNode formula(QStringLiteral("initial"), CachedValueKind::Initial, std::size_t {0},
+        std::move(arguments), SourceSpan {});
+    QCOMPARE(formula.nameKey(), QStringLiteral("initial"));
+    const QVector<CachedValuePlan> plans {{1, 0, {}, {}}};
+    QVector<double> cachedValues(1, 0.0);
     QVector<bool> initialized(1, false);
-    QVector<bool> touched(1, false);
-    QVector<bool> outputValid(1, false);
     double input = 7.0;
     int reads = 0;
     EvaluationContext context;
-    context.delayPlans = &plans;
-    context.delayLevels = &levels;
-    context.delayInputs = &inputs;
-    context.delayTimes = &times;
-    context.delayCurrentTimes = &currentTimes;
-    context.delayOutputs = &outputs;
-    context.delayOrders = &orders;
-    context.delayPointers = &pointers;
-    context.delayInitialized = &initialized;
-    context.delayTouched = &touched;
-    context.delayOutputValid = &outputValid;
+    context.cachedValuePlans = &plans;
+    context.cachedValues = &cachedValues;
+    context.cachedValueInitialized = &initialized;
     context.readEntity = [&input, &reads](EntityId id) -> std::optional<Value> {
         ++reads;
         return id == 7 ? std::optional<Value>(input) : std::nullopt;
@@ -289,6 +275,7 @@ void TestEvaluation::errorsAndUnsupported()
     expectError("DELAY(1, 2)");
     expectError("INIT(1)");
     expectError("INITIAL(1)");
+    expectError("sample_if_true(1, 2, 3)");
     expectError("SELF");
     expectError("A[1]");
     expectError("A[*, 1:2, @1]");

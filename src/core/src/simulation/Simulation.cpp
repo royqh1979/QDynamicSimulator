@@ -26,7 +26,8 @@ bool supportedStatefulName(const QString &nameKey)
         || nameKey == "delay3" || nameKey == "delay3i" || nameKey == "delayn"
         || nameKey == "smooth" || nameKey == "smooth3" || nameKey == "smth1"
         || nameKey == "smth3" || nameKey == "smooth3i" || nameKey == "smthn" || nameKey == "smoothi"
-        || nameKey == "init" || nameKey == "initial";
+        || nameKey == "init" || nameKey == "initial" || nameKey == "reinitial"
+        || nameKey == "sample_if_true" || nameKey == "previous";
 }
 
 bool genericDelayName(const QString &nameKey)
@@ -34,38 +35,43 @@ bool genericDelayName(const QString &nameKey)
     return nameKey == "delayn" || nameKey == "smthn";
 }
 
-bool hasGenericDelay(const FormulaNode *node)
+bool hasCallNamed(const FormulaNode *node, const QString &nameKey)
 {
     if (!node)
         return false;
     if (const auto *call = dynamic_cast<const CallNode *>(node))
-        return genericDelayName(call->nameKey());
+        return call->nameKey() == nameKey;
     if (const auto *unary = dynamic_cast<const UnaryNode *>(node))
-        return hasGenericDelay(unary->operand());
+        return hasCallNamed(unary->operand(), nameKey);
     if (const auto *binary = dynamic_cast<const BinaryNode *>(node))
-        return hasGenericDelay(binary->left()) || hasGenericDelay(binary->right());
+        return hasCallNamed(binary->left(), nameKey) || hasCallNamed(binary->right(), nameKey);
     if (const auto *conditional = dynamic_cast<const ConditionalNode *>(node)) {
-        return hasGenericDelay(conditional->condition()) || hasGenericDelay(conditional->thenExpression())
-            || hasGenericDelay(conditional->elseExpression());
+        return hasCallNamed(conditional->condition(), nameKey) || hasCallNamed(conditional->thenExpression(), nameKey)
+            || hasCallNamed(conditional->elseExpression(), nameKey);
     }
     if (const auto *subscript = dynamic_cast<const SubscriptNode *>(node)) {
-        if (hasGenericDelay(subscript->target()))
+        if (hasCallNamed(subscript->target(), nameKey))
             return true;
         for (std::size_t index = 0; index < subscript->indexCount(); ++index) {
-            if (hasGenericDelay(subscript->index(index)))
+            if (hasCallNamed(subscript->index(index), nameKey))
                 return true;
         }
         return false;
     }
     if (const auto *range = dynamic_cast<const RangeNode *>(node))
-        return hasGenericDelay(range->begin()) || hasGenericDelay(range->end());
+        return hasCallNamed(range->begin(), nameKey) || hasCallNamed(range->end(), nameKey);
     if (const auto *literal = dynamic_cast<const ArrayLiteralNode *>(node)) {
         for (std::size_t index = 0; index < literal->valueCount(); ++index) {
-            if (hasGenericDelay(literal->value(index)))
+            if (hasCallNamed(literal->value(index), nameKey))
                 return true;
         }
     }
     return false;
+}
+
+bool hasGenericDelay(const FormulaNode *node)
+{
+    return hasCallNamed(node, QStringLiteral("delayn")) || hasCallNamed(node, QStringLiteral("smthn"));
 }
 
 bool supportedCall(const CallNode &call)
@@ -77,7 +83,8 @@ bool supportedCall(const CallNode &call)
         || signature->category == FunctionCategory::Array || signature->category == FunctionCategory::TestInput
         || signature->category == FunctionCategory::Statistical)
         return true;
-    if (signature->category == FunctionCategory::Delay || call.nameKey() == "init" || call.nameKey() == "initial")
+    if (signature->category == FunctionCategory::Delay || call.nameKey() == "init" || call.nameKey() == "initial"
+        || call.nameKey() == "reinitial" || call.nameKey() == "sample_if_true" || call.nameKey() == "previous")
         return supportedStatefulName(call.nameKey());
     return call.nameKey() == "log" || call.nameKey() == "if_then_else";
 }
@@ -315,6 +322,11 @@ struct DelayState {
     QVector<bool> outputValid;
 };
 
+struct CachedValueState {
+    QVector<double> values;
+    QVector<bool> initialized;
+};
+
 struct DelayRateResult {
     QVector<double> values;
     std::optional<ModelIssue> issue;
@@ -545,6 +557,14 @@ public:
                     return false;
                 }
             }
+            if (hasCallNamed(definition.root(), QStringLiteral("sample_if_true"))) {
+                const auto *call = dynamic_cast<const CallNode *>(definition.root());
+                if (!call || call->nameKey() != "sample_if_true") {
+                    addIssue(result, element.id(), "SAMPLE IF TRUE must be the whole equation",
+                        "invalid-sample-if-true-placement", definition.root()->span());
+                    return false;
+                }
+            }
             compiled.formula = compileFormula(definition);
             if (!checkFormula(definition, compiled.formula, element.id(), result))
                 return false;
@@ -554,6 +574,14 @@ public:
                     if (!call || !genericDelayName(call->nameKey())) {
                         addIssue(result, element.id(), "DELAY N and SMOOTH N must be the whole equation",
                             "invalid-delayn-placement", entry.formula().root()->span());
+                        return false;
+                    }
+                }
+                if (hasCallNamed(entry.formula().root(), QStringLiteral("sample_if_true"))) {
+                    const auto *call = dynamic_cast<const CallNode *>(entry.formula().root());
+                    if (!call || call->nameKey() != "sample_if_true") {
+                        addIssue(result, element.id(), "SAMPLE IF TRUE must be the whole equation",
+                            "invalid-sample-if-true-placement", entry.formula().root()->span());
                         return false;
                     }
                 }
@@ -567,16 +595,35 @@ public:
             m_plan.m_formulas.emplace(element.id(), std::move(compiled));
         }
         m_plan.m_delaySlots = m_delaySlots;
+        m_plan.m_cachedValueSlots = m_cachedValueSlots;
         return true;
     }
 
 private:
+    std::unique_ptr<CachedValueNode> cachedValue(QString nameKey, CachedValueKind kind,
+        std::vector<std::unique_ptr<FormulaNode>> arguments, SourceSpan span)
+    {
+        const std::size_t index = m_plan.m_cachedValues.size();
+        const std::size_t base = m_cachedValueSlots;
+        if (m_arrayCount > std::numeric_limits<std::size_t>::max() - base) {
+            addIssue(*m_result, 0, "Cached value state size overflows storage",
+                "simulation-state-overflow", span);
+            return nullptr;
+        }
+        m_cachedValueSlots += m_arrayCount;
+        m_plan.m_cachedValues.push_back({m_arrayCount, base, m_dimensions, m_shape});
+        return std::make_unique<CachedValueNode>(std::move(nameKey), kind, index, std::move(arguments), span);
+    }
+
     CompiledFormula compileFormula(const Formula &formula)
     {
         m_initialCalls.clear();
+        m_previousCalls.clear();
         CompiledFormula compiled(compileNode(formula.root()));
         compiled.m_initialCalls = std::move(m_initialCalls);
+        compiled.m_previousCalls = std::move(m_previousCalls);
         m_initialCalls.clear();
+        m_previousCalls.clear();
         return compiled;
     }
 
@@ -648,15 +695,36 @@ private:
                     node.span());
                 return nullptr;
             }
-            const bool initial = node.nameKey() == "init" || node.nameKey() == "initial";
+            const bool initial = node.nameKey() == "init" || node.nameKey() == "initial"
+                || node.nameKey() == "reinitial";
+            const bool sample = node.nameKey() == "sample_if_true";
+            const bool previous = node.nameKey() == "previous";
+            if (initial || sample || previous) {
+                const auto *previousReference = previous
+                    ? dynamic_cast<const BoundReferenceNode *>(arguments[0].get()) : nullptr;
+                if (previous && (!previousReference
+                        || previousReference->referenceKind() != BoundReferenceKind::Variable)) {
+                    addIssue(*m_result, 0, "PREVIOUS requires a variable as its first argument",
+                        "invalid-previous-variable", node.span());
+                    return nullptr;
+                }
+                const CachedValueKind kind = node.nameKey() == "reinitial" ? CachedValueKind::Reinitial
+                    : sample ? CachedValueKind::SampleIfTrue
+                    : initial ? CachedValueKind::Initial : CachedValueKind::Previous;
+                auto compiled = cachedValue(node.nameKey(), kind, std::move(arguments), node.span());
+                if (initial && compiled)
+                    m_initialCalls.push_back(compiled.get());
+                if (previous && compiled)
+                    m_previousCalls.push_back(compiled.get());
+                return compiled;
+            }
             const bool material = node.nameKey() == "delay" || node.nameKey() == "delay1"
                 || node.nameKey() == "delay1i" || node.nameKey() == "delay3" || node.nameKey() == "delay3i"
                 || node.nameKey() == "delayn";
             const bool generic = node.nameKey() == "delayn" || node.nameKey() == "smthn";
             const int order = node.nameKey() == "delay3" || node.nameKey() == "delay3i"
                 || node.nameKey() == "smooth3" || node.nameKey() == "smth3" || node.nameKey() == "smooth3i" ? 3 : 1;
-            const DelayKind kind = initial ? DelayKind::Initial
-                : node.nameKey() == "delay" ? DelayKind::Fixed
+            const DelayKind kind = node.nameKey() == "delay" ? DelayKind::Fixed
                 : material ? DelayKind::Material : DelayKind::Information;
             const std::size_t index = m_plan.m_delays.size();
             const std::size_t base = m_delaySlots;
@@ -674,26 +742,21 @@ private:
             m_delaySlots += slots;
             m_plan.m_delays.push_back({kind, m_arrayCount, base, order, generic, generic || kind == DelayKind::Fixed,
                 m_dimensions, m_shape});
-            if (initial) {
-                auto compiled = std::make_unique<InitialNode>(index, std::move(arguments[0]), node.span());
-                m_initialCalls.push_back(compiled.get());
-                return compiled;
-            }
-            return std::make_unique<BoundCallNode>(node.nameKey(), index, std::move(arguments), node.span());
+            return std::make_unique<DelayNode>(node.nameKey(), index, std::move(arguments), node.span());
         }
         if (const FunctionSignature *signature = findFunctionSignature(node.nameKey())) {
-            return std::make_unique<BoundCallNode>(node.nameKey(), *signature, std::move(arguments), node.span());
+            return std::make_unique<BuiltinCallNode>(node.nameKey(), *signature, std::move(arguments), node.span());
         }
         if (const MacroDefinition *macro = m_document.findMacro(node.nameKey(), int(node.argumentCount()), 1)) {
             const auto compiled = m_plan.m_macros.find(macro->signature());
             if (compiled == m_plan.m_macros.end())
                 return nullptr;
-            return std::make_unique<BoundCallNode>(node.nameKey(), compiled->second.get(), std::move(arguments),
+            return std::make_unique<MacroCallNode>(node.nameKey(), compiled->second.get(), std::move(arguments),
                 node.span());
         }
         if (const ModelElement *model = m_document.findByName(node.nameKey());
             model && model->kind() == ElementKind::Lookup && model->lookup() && node.argumentCount() == 1) {
-            return std::make_unique<BoundCallNode>(node.nameKey(), &*model->lookup(), std::move(arguments),
+            return std::make_unique<LookupCallNode>(node.nameKey(), &*model->lookup(), std::move(arguments),
                 node.span());
         }
         return nullptr;
@@ -750,7 +813,9 @@ private:
     QVector<std::size_t> m_shape;
     std::size_t m_arrayCount = 1;
     std::size_t m_delaySlots = 0;
-    QVector<const InitialNode *> m_initialCalls;
+    std::size_t m_cachedValueSlots = 0;
+    QVector<const CachedValueNode *> m_initialCalls;
+    QVector<const CachedValueNode *> m_previousCalls;
     bool m_inMacro = false;
 };
 
@@ -1017,6 +1082,9 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
 
     QHash<EntityId, Value> values;
     DelayState delayState;
+    CachedValueState cachedValueState;
+    cachedValueState.values.resize(m_plan.m_cachedValueSlots);
+    cachedValueState.initialized.fill(false, m_plan.m_cachedValueSlots);
     delayState.levels.resize(m_plan.m_delaySlots);
     delayState.inputs.resize(m_plan.m_delaySlots);
     delayState.times.resize(m_plan.m_delaySlots);
@@ -1068,6 +1136,9 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
     context.delayInitialized = &resolved.delays->initialized;
     context.delayTouched = &resolved.delays->touched;
     context.delayOutputValid = &resolved.delays->outputValid;
+    context.cachedValuePlans = &m_plan.m_cachedValues;
+    context.cachedValues = &cachedValueState.values;
+    context.cachedValueInitialized = &cachedValueState.initialized;
     context.readDimension = [&resolved](const QString &name) {
         return resolved.document.findDimension(name);
     };
@@ -1075,23 +1146,26 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
         const auto value = resolved.target->constFind(id);
         return value == resolved.target->constEnd() ? std::nullopt : std::optional<Value>(value.value());
     };
+    const auto selectState = [&](QHash<EntityId, Value> &target, DelayState &delays) {
+        resolved.target = &target;
+        resolved.delays = &delays;
+        context.delayLevels = &delays.levels;
+        context.delayInputs = &delays.inputs;
+        context.delayTimes = &delays.times;
+        context.delayCurrentTimes = &delays.currentTimes;
+        context.delayOutputs = &delays.outputs;
+        context.delayOrders = &delays.orders;
+        context.delayInitialized = &delays.initialized;
+        context.delayTouched = &delays.touched;
+        context.delayOutputValid = &delays.outputValid;
+    };
     const auto evaluate = [&](const QVector<EntityId> &order, double time, double dt,
                             QHash<EntityId, Value> &target, DelayState &delays) -> std::optional<ModelIssue> {
         evaluationTime = time;
         context.time = time;
         context.dt = dt;
-        resolved.target = &target;
-        resolved.delays = &delays;
+        selectState(target, delays);
         delays.touched.fill(false);
-        context.delayLevels = &resolved.delays->levels;
-        context.delayInputs = &resolved.delays->inputs;
-        context.delayTimes = &resolved.delays->times;
-        context.delayCurrentTimes = &resolved.delays->currentTimes;
-        context.delayOutputs = &resolved.delays->outputs;
-        context.delayOrders = &resolved.delays->orders;
-        context.delayInitialized = &resolved.delays->initialized;
-        context.delayTouched = &resolved.delays->touched;
-        context.delayOutputValid = &resolved.delays->outputValid;
         for (EntityId id : order) {
             const auto *element = dynamic_cast<const ModelElement *>(m_document.find(id));
             if (!element)
@@ -1157,32 +1231,33 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
         }
         return std::nullopt;
     };
-    const auto initializeRemainingInitialCalls = [&]() -> std::optional<ModelIssue> {
-        const auto initializeFormula = [&context](const CompiledFormula &compiled,
-            EntityId id) -> std::optional<ModelIssue> {
-            for (const InitialNode *call : compiled.initialCalls()) {
-                const EvaluationResult initialized = evaluateFormula(call, context);
-                if (!initialized.value) {
-                    return ModelIssue {id, IssueSeverity::Error, initialized.error,
-                        "simulation-evaluation", initialized.errorSpan};
-                }
-            }
-            return std::nullopt;
-        };
-        for (const EntityId id : m_plan.m_initializationOrder) {
+    const auto forEachCachedValueCall = [&](const QVector<EntityId> &order, CachedValueKind kind,
+        const auto &action) -> std::optional<ModelIssue> {
+        for (const EntityId id : order) {
             const auto compiled = m_plan.m_formulas.find(id);
             if (compiled == m_plan.m_formulas.end())
-                continue;
-            const bool elementInitial = std::any_of(compiled->second.elements.begin(), compiled->second.elements.end(),
-                [](const CompiledArrayElementFormula &entry) { return !entry.formula.initialCalls().isEmpty(); });
-            if (compiled->second.formula.initialCalls().isEmpty() && !elementInitial)
                 continue;
             const auto *element = dynamic_cast<const ModelElement *>(m_document.find(id));
             if (!element)
                 continue;
+            const auto &calls = kind == CachedValueKind::Previous
+                ? compiled->second.formula.previousCalls() : compiled->second.formula.initialCalls();
+            if (calls.isEmpty() && std::all_of(compiled->second.elements.begin(), compiled->second.elements.end(),
+                    [](const CompiledArrayElementFormula &entry) { return entry.formula.previousCalls().isEmpty()
+                        && entry.formula.initialCalls().isEmpty(); }))
+                continue;
+            const auto invoke = [&](const CompiledFormula &formula) -> std::optional<ModelIssue> {
+                const auto &formulaCalls = kind == CachedValueKind::Previous
+                    ? formula.previousCalls() : formula.initialCalls();
+                for (const CachedValueNode *call : formulaCalls) {
+                    if (const auto issue = action(call, element))
+                        return *issue;
+                }
+                return std::nullopt;
+            };
             context.scope = {};
             if (element->dimensions().isEmpty()) {
-                if (const auto issue = initializeFormula(compiled->second.formula, id))
+                if (const auto issue = invoke(compiled->second.formula))
                     return *issue;
                 continue;
             }
@@ -1194,7 +1269,7 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
                     element->nameKey()};
                 for (std::size_t flat = 0; flat < layout->count(); ++flat) {
                     context.scope.elementIndex = layout->physicalIndex(flat);
-                    if (const auto issue = initializeFormula(compiled->second.formula, id))
+                    if (const auto issue = invoke(compiled->second.formula))
                         return *issue;
                     advanceIndices(context.scope.indices, layout->shape());
                 }
@@ -1206,12 +1281,38 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
                             "invalid-array-element-index", {}};
                     }
                     context.scope = {element->dimensions(), entry.indices, element->nameKey(), *flat};
-                    if (const auto issue = initializeFormula(entry.formula, id))
+                    if (const auto issue = invoke(entry.formula))
                         return *issue;
                 }
             }
         }
         return std::nullopt;
+    };
+    const auto initializeRemainingInitialCalls = [&]() -> std::optional<ModelIssue> {
+        return forEachCachedValueCall(m_plan.m_initializationOrder, CachedValueKind::Initial,
+            [&context](const CachedValueNode *call, const ModelElement *element) -> std::optional<ModelIssue> {
+                const EvaluationResult initialized = evaluateFormula(call, context);
+                if (!initialized.value) {
+                    return ModelIssue {element->id(), IssueSeverity::Error, initialized.error,
+                        "simulation-evaluation", initialized.errorSpan};
+                }
+                return std::nullopt;
+            });
+    };
+    const auto advancePreviousValues = [&]() -> std::optional<ModelIssue> {
+        return forEachCachedValueCall(m_plan.m_evaluationOrder, CachedValueKind::Previous,
+            [&context](const CachedValueNode *call, const ModelElement *element) -> std::optional<ModelIssue> {
+                const EvaluationResult input = evaluateFormula(call->argument(0), context);
+                ModelIssue issue;
+                const auto value = evaluatedScalar(input, element->dimensions(), context.scope.indices, element->id(), issue);
+                if (!value)
+                    return issue;
+                const CachedValuePlan &plan = context.cachedValuePlans->at(call->state());
+                const std::size_t slot = plan.base + context.scope.elementIndex;
+                (*context.cachedValues)[slot] = *value;
+                (*context.cachedValueInitialized)[slot] = true;
+                return std::nullopt;
+            });
     };
     const auto failEvaluation = [&](const ModelIssue &issue) {
         run.m_status = SimulationRunStatus::Failed;
@@ -1367,6 +1468,12 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
                     "Delay integration produced a non-finite value", "non-finite-simulation-value");
         }
         advanceDelayOutputs(m_plan.m_delays, nextDelays);
+        evaluationTime = currentTime;
+        context.time = currentTime;
+        context.dt = dt;
+        selectState(values, delayState);
+        if (const auto issue = advancePreviousValues())
+            return failEvaluation(*issue);
         values = std::move(nextValues);
         delayState = std::move(nextDelays);
         const double previousTime = currentTime;

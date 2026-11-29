@@ -14,7 +14,7 @@
 - 起止时间、DT、结果保存间隔；
 - 独立运行结果、诊断、取消及性能 profile。
 
-基本数组执行已实现，支持 Apply-to-All、显式元素、Stock/Flow/Variable、Euler/RK4 和独立 arraySeries；数组结果 UI、Lookup、随机函数、DELAY/SMOOTH、显式 INTEG 状态、Data 外部输入分别作为后续明确阶段，不因公式可以解析就视为已经支持。
+基本数组执行已实现，支持 Apply-to-All、显式元素、Stock/Flow/Variable、Euler/RK4 和独立 arraySeries；Lookup、随机函数、DELAY/SMOOTH 和 CachedValue 状态函数由后续阶段补齐。数组结果 UI、显式 INTEG 状态、Data 外部输入等仍作为独立阶段，不因公式可以解析就视为已经支持。
 
 ## 2. 当前公式能力边界
 
@@ -31,7 +31,9 @@
 | RANDOM/NORMAL/LOGNORMAL/POISSON/EXPRND | 已实现 | Run 内随机流、固定种子、非零 Stream ID、标量/数组和 Euler/RK4；见 [随机函数设计](random-functions.md) |
 | LOOKUP | 独立/内联 LookupDefinition 已实现 | 支持 continuous/extrapolate/discrete、标量/数组和 QDS/XMILE；其它 Lookup 函数另行实现 |
 | XIDZ/ZIDZ | 安全除法已实现 | 标量/数组零分母回退、IEEE Inf/NaN 与维度广播；PySD 同模型逐时刻输出验证 |
-| INITIAL/INIT | 初始化常量已实现 | 独立 InitialNode、逐调用点/数组元素 Run 状态槽、条件短路节点初始化补齐；PySD 同模型逐时刻输出验证 |
+| INITIAL/INIT、REINITIAL | 初始化缓存已实现 | CachedValueNode、逐调用点/数组元素 Run 状态槽、条件短路节点初始化补齐；REINITIAL 当前无 resumed run 差异 |
+| SAMPLE IF TRUE | 条件采样缓存已实现 | 整个右端公式限制、逐元素独立状态、条件保持和 RK 阶段更新；SDXorg/PySD 同模型验证 |
+| PREVIOUS | 上一 DT 缓存已实现 | 完整 DT 提交一次、RK 中间阶段不推进、首 DT 初始值和数组；XMILE 协议黄金结果验证，SELF 暂不支持 |
 
 ## 3. 模型语义
 
@@ -180,9 +182,13 @@ SimulationRun                     一次运行的完整不可变记录
 
 Vensim 的 ACTIVE INITIAL 会使初始化阶段与正常运行阶段的 Auxiliary 值不同，并按阈值报告；首批不支持 ACTIVE INITIAL，因此不得伪造该比较。Reality Check 测试输入覆盖也不属于当前范围。后续实现这些能力时，必须保留上述阶段差异。
 
-Vensim `INITIAL(A)` 与 XMILE `INIT(A)` 使用相同的初始化常量语义：A 在初始时刻计算一次，运行期及 RK4 中间阶段只读取结果。编译器生成独立 InitialNode，节点持有参数 AST 和状态槽下标；CompiledFormula 登记这些节点，运行前按初始化依赖顺序执行正常经过的节点，再在首轮变量初始化结束后补算被条件短路的节点。补算仍使用初始时刻及首轮初始化值，全部完成后才进入运行期。运行期遇到未初始化槽属于执行错误，不得捕获后续时刻的值。
+Vensim `INITIAL(A)` 与 XMILE `INIT(A)` 使用相同的初始化常量语义：A 在初始时刻计算一次，运行期及 RK4 中间阶段只读取结果。编译器生成 CachedValueNode，节点持有参数 AST 和状态槽下标；CompiledFormula 登记 Initial 调用，运行前按初始化依赖顺序执行正常经过的节点，再在首轮变量初始化结束后补算被条件短路的节点。补算仍使用初始时刻及首轮初始化值，全部完成后才进入运行期。运行期遇到未初始化槽属于执行错误，不得捕获后续时刻的值。REINITIAL 共用该协议；当前没有 resumed run，因此与 INITIAL 没有行为差异。
 
-每个调用点和数组元素拥有独立的 Run 内结果槽；普通变量不增加初始值/当前值双份缓存。InitialNode 不写回自身或 Document/Plan AST，Plan 保持不可变且可安全移动，结果槽随 Run 状态释放。INITIAL 不参与 Delay 微分速率或历史推进，也不需要 Delay N 的历史缓冲；带状态宏仍明确拒绝。REINITIAL、ACTIVE INITIAL 和 PREVIOUS 不在当前实现范围内。
+每个调用点和数组元素拥有独立的 Run 内结果槽；普通变量不增加初始值/当前值双份缓存。CachedValueNode 不写回自身或 Document/Plan AST，Plan 保持不可变且可安全移动，结果槽随 Run 状态释放。INITIAL/REINITIAL 不参与 Delay 微分速率或历史推进，也不需要 Delay N 的历史缓冲；带状态宏仍明确拒绝。ACTIVE INITIAL 不在当前实现范围内。
+
+SAMPLE IF TRUE 每次求值先读条件：条件为真才读取并保存 input，条件为假且尚未采样时才读取 initial，其余情况只返回缓存。它必须作为整个右端公式，数组元素分别保存状态；RK 中间阶段允许更新，但 Run 只保存完整 DT 的报告值。
+
+PREVIOUS 首参数必须是绑定的模型变量，第二参数提供首个 DT 的初始值。CompiledFormula 登记 Previous 调用；每个完整 DT 的积分阶段全部结束后，Runner 重新选择本 DT 已完成的变量值表和 DelayState，再读取首参数并写入缓存，下一 DT 才可见。不得沿用 RK 最后一个阶段的 target/time，也不得在中间阶段推进。数组按当前元素槽提交，条件短路的调用同样参与整步推进。XMILE 的 SELF 自反馈和带状态宏仍待独立依赖断环设计。
 
 ### 6.3 每个求值点
 

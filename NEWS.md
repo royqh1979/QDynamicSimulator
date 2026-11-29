@@ -93,3 +93,5 @@
 - 新增 Vensim INITIAL 与 XMILE INIT：独立 InitialNode 在初始化阶段保存各调用点和数组元素结果，条件短路节点也会在运行前完成初始化；支持 Euler/RK4、随机初值和 PySD 逐时刻结果验证。
 - 仿真内部统一数组物理存储顺序，不同声明顺序的同维度数组不再逐步重排；逻辑下标、归约/RANK/随机顺序及 Run 输出保持不变，异序二元 profile 消除一次重复分配。
 - ExecutionStack 改为固定 4 MiB 连续存储和 SP，压栈显式检查容量，消除 QVector resize 开销；EvaluationContext 通过 derive() 创建独立配置和全新空栈，两个参数入栈/恢复 profile 提升约 22%。
+- 绑定调用 AST 拆分为 Builtin/Macro/Lookup/Delay/CachedValue 节点，移除平行 BoundCallKind；各状态协议独立持有计划和 Run 内状态。
+- 新增 SAMPLE IF TRUE、PREVIOUS 和 REINITIAL：支持标量/数组、Euler/RK4、条件采样保持、上一完整 DT 前值及初始化缓存；PREVIOUS 的 SELF 自反馈和带状态宏仍明确拒绝。

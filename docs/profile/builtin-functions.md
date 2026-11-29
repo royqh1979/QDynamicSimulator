@@ -30,16 +30,16 @@ cmake --build <RELEASE_BUILD_DIR> --target profile-builtins --parallel
 
 | 场景 | 迭代数 | 总耗时 ms | 每次迭代 ns | checksum |
 | --- | ---: | ---: | ---: | ---: |
-| scalar，16 维上下文 | 1000000 | 1354.8986 | 1354.899 | 11 |
-| array，16 元素 | 1000000 | 3866.6389 | 3866.639 | 248 |
-| scalar，4 维上下文 | 1000000 | 1380.1953 | 1380.195 | 11 |
-| array，4 元素 | 1000000 | 3807.1098 | 3807.110 | 38 |
+| scalar，16 维上下文 | 1000000 | 1262.0369 | 1262.037 | 11 |
+| array，16 元素 | 1000000 | 3206.6122 | 3206.612 | 248 |
+| scalar，4 维上下文 | 1000000 | 1262.9923 | 1262.992 | 11 |
+| array，4 元素 | 1000000 | 3101.1143 | 3101.114 | 38 |
 
 数组结果同时验证数值正确性和分配路径，不以标量结果代替数组校验。后续内置函数在同一工具中增加独立场景，避免只测总运行时间而忽略具体语义。
 
 ## INITIAL / INIT
 
-`INITIAL(A)`（Vensim）和 `INIT(A)`（XMILE）在初始化阶段计算 A，之后只读取 Run 内缓存。每个公式调用点和数组元素拥有独立状态槽；条件短路未执行的节点也在首轮变量初始化后、运行期开始前补算。编译器直接登记 InitialNode，不在初始化时再次扫描完整 AST，普通变量/数组运行循环不包含 INITIAL 检查。
+`INITIAL(A)`（Vensim）和 `INIT(A)`（XMILE）在初始化阶段计算 A，之后只读取 Run 内缓存。每个公式调用点和数组元素拥有独立状态槽；条件短路未执行的节点也在首轮变量初始化后、运行期开始前补算。编译器直接登记 CachedValueNode 的 Initial 调用，不在初始化时再次扫描完整 AST，普通变量/数组运行循环不包含 INITIAL 检查。REINITIAL 复用同一协议，当前没有 resumed run 差异。
 
 验证覆盖：
 
@@ -69,10 +69,14 @@ INITIAL 的计时只包含初始化后的缓存读取，不含一次性编译和
 
 | 场景 | 迭代数 | 总耗时 ms | 每轮 ns | checksum | input_reads |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| initial_scalar，16 维上下文 | 1000000 | 5.8580 | 5.858 | 3 | 1 |
-| initial_array，16 元素 | 1000000 | 83.1356 | 83.136 | 136 | 16 |
-| initial_scalar，4 维上下文 | 1000000 | 5.8053 | 5.805 | 3 | 1 |
-| initial_array，4 元素 | 1000000 | 23.1316 | 23.132 | 10 | 4 |
+| initial_scalar，16 维上下文 | 1000000 | 6.4715 | 6.472 | 3 | 1 |
+| initial_array，16 元素 | 1000000 | 108.2128 | 108.213 | 136 | 16 |
+| initial_scalar，4 维上下文 | 1000000 | 6.3759 | 6.376 | 3 | 1 |
+| initial_array，4 元素 | 1000000 | 26.0772 | 26.077 | 10 | 4 |
+| reinitial_scalar，16 维上下文 | 1000000 | 6.3895 | 6.390 | 3 | 1 |
+| reinitial_array，16 元素 | 1000000 | 107.7399 | 107.740 | 136 | 16 |
+| reinitial_scalar，4 维上下文 | 1000000 | 7.0547 | 7.055 | 3 | 1 |
+| reinitial_array，4 元素 | 1000000 | 26.1768 | 26.177 | 10 | 4 |
 
 ### 对原有执行路径的影响
 
@@ -102,4 +106,68 @@ Delay `profile-delay 100 1000 16` 对比：
 
 所有 Delay checksum 与运行期分配数保持不变。每 100 次编译的对象存储统计增加约 1600 字节，来自 CompiledFormula 的 INITIAL 指针列表对象；编译分配次数不增加，运行期分配字节数不增加。
 
-审查过程中消除了三类冗余：无 INITIAL 模型的完整 AST 预扫描、公共变量/数组循环中的初始化阶段检查，以及 Delay 求值入口的 INITIAL 类型分支。最终使用独立 InitialNode 和单独初始化收尾调度，不为普通变量保存双份初始/当前值。上表仍保留约 2–6% 的计时差异；现有点计数和分配数据未显示新的运行期重复求值或分配，尚不能把剩余差异全部归因于某项新增指令，因此不做无热点证据的进一步算法调整。
+审查过程中消除了三类冗余：无 INITIAL 模型的完整 AST 预扫描、公共变量/数组循环中的初始化阶段检查，以及 Delay 求值入口的 INITIAL 类型分支。最终使用 CachedValueNode 和单独初始化收尾调度，不为普通变量保存双份初始/当前值。上表仍保留约 2–6% 的计时差异；现有点计数和分配数据未显示新的运行期重复求值或分配，尚不能把剩余差异全部归因于某项新增指令，因此不做无热点证据的进一步算法调整。
+
+## SAMPLE IF TRUE
+
+`SAMPLE IF TRUE(condition,input,initial)` 必须作为整个右端公式。条件为真时读取并更新 input；条件为假且尚未采样时才读取 initial；其余保持路径只读取条件和缓存。数组元素分别保存状态，RK 中间阶段允许更新，Run 只保存完整 DT 的结果。
+
+验证覆盖 SDXorg `sample_if_true` 和自定义标量模型的 PySD 逐时刻输出，以及条件保持、初始化真假、Apply-to-All、显式元素、Euler/RK4、非法嵌套和带状态宏。参考生成脚本保留为：
+
+```bash
+python tests/reference/generate_sample_if_true.py
+python tests/reference/generate_sample_if_true_scalar.py
+```
+
+`profile-builtins` 的 `sample_hold` 和 `sample_update` 场景分别测量保持与持续更新；计时前先完成初始化，因此计时期间的 initial_reads 必须为 0。最终结果：
+
+| 场景 | 迭代数 | 每轮 ns | checksum | condition_reads | input_reads | initial_reads |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| sample_hold_scalar，16 维上下文 | 1000000 | 39.588 | -1 | 1000000 | 0 | 0 |
+| sample_update_scalar，16 维上下文 | 1000000 | 55.606 | 3 | 1000000 | 1000000 | 0 |
+| sample_hold_array，16 元素 | 1000000 | 600.628 | -16 | 16000000 | 0 | 0 |
+| sample_update_array，16 元素 | 1000000 | 1010.239 | 48 | 16000000 | 16000000 | 0 |
+| sample_hold_scalar，4 维上下文 | 1000000 | 39.794 | -1 | 1000000 | 0 | 0 |
+| sample_update_scalar，4 维上下文 | 1000000 | 57.202 | 3 | 1000000 | 1000000 | 0 |
+| sample_hold_array，4 元素 | 1000000 | 159.143 | -4 | 4000000 | 0 | 0 |
+| sample_update_array，4 元素 | 1000000 | 262.944 | 12 | 4000000 | 4000000 | 0 |
+
+初次实现即使返回标量或当前数组元素，也会创建并预留 `QVector<double>`。读取次数和热点时间表明这是不必要的每轮分配；现仅完整数组返回路径创建结果容器，单值路径直接返回缓存。修改前后同场景对比：
+
+| 场景 | 修改前 ns/轮 | 修改后 ns/轮 | 降幅 |
+| --- | ---: | ---: | ---: |
+| sample_hold_scalar，16 维上下文 | 67.584 | 39.588 | 41.4% |
+| sample_update_scalar，16 维上下文 | 83.760 | 55.606 | 33.6% |
+| sample_hold_array，16 元素 | 1076.620 | 600.628 | 44.2% |
+| sample_update_array，16 元素 | 1510.983 | 1010.239 | 33.1% |
+
+所有 checksum 和读取次数保持不变，SAMPLE/PREVIOUS 的专项及参考结果测试通过。
+
+## PREVIOUS / REINITIAL
+
+`PREVIOUS(variable,initial)` 在首个 DT 使用 initial，之后返回上一完整 DT 的变量值。每个完整 DT 只推进一次，RK 中间阶段不推进；整步推进前重新选择本 DT 已完成的值表，不能读取最后一个 RK 阶段的临时工作区。REINITIAL 与 INITIAL 共用初始化缓存，当前没有 resumed run 差异。
+
+PySD 3.14.2 对 PREVIOUS 和 DELAY 参考替代模型均抛出 `NotImplementedError`，REINITIAL 也没有可用参考实现，因此不伪造 PySD 输出。`tests/data/previous-reinitial.mdl` 与 `previous-reinitial-output.csv` 按 XMILE 第 3.5.6 节和 Vensim REINITIAL 协议编写，覆盖首 DT、后续 DT、条件短路、数组和 REINITIAL 常量性；核心测试另以 `input=TIME` 区分 RK 阶段值和完整 DT 值。
+
+`profile-builtins` 的 PREVIOUS 计时只包含初始化后的缓存读取，输入和初始表达式读取均为 0：
+
+| 场景 | 迭代数 | 每轮 ns | checksum | input_reads | initial_reads |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| previous_scalar，16 维上下文 | 1000000 | 7.377 | 3 | 0 | 0 |
+| previous_array，16 元素 | 1000000 | 106.369 | 136 | 0 | 0 |
+| previous_scalar，4 维上下文 | 1000000 | 7.039 | 3 | 0 | 0 |
+| previous_array，4 元素 | 1000000 | 26.446 | 10 | 0 | 0 |
+
+## 完整 DT 分阶段对照
+
+`profile-simulation 1000` 的 breakdown 使用相同的两变量框架和 1000 个 DT，分别记录 1000 次编译及运行。`cached_framework_2` 是 `input=TIME`、`output=input` 的对照；self-time 用场景总运行时间减去该对照，不把 inclusive 阶段相加。
+
+| 场景 | 1000 次编译 ms | 1000 次运行 ms | ns/Run | checksum |
+| --- | ---: | ---: | ---: | --- |
+| cached_framework_2 | 3.3475 | 179.6125 | 179612.500 | 20 |
+| sample_update | 4.6178 | 232.9499 | 232949.900 | 20 |
+| sample_hold | 4.9076 | 211.5817 | 211581.700 | 17 |
+| previous | 4.5030 | 206.8907 | 206890.700 | 19.99 |
+| reinitial | 3.9215 | 173.9045 | 173904.500 | 10 |
+
+去除 QVector 分配前，同口径对照/更新/保持分别为 177.6692、272.7899、246.8331 ms；分配优化后的 SAMPLE 增量由约 95.1/69.2 ns/DT 降为 53.3/32.0 ns/DT。PREVIOUS 相对对照约 27.3 ns/DT，包含缓存读取、一次首参数读取和整步提交；REINITIAL 与对照的差异处于计时噪声范围。读取计数未发现重复公式求值，代码审查未发现新的状态复制或历史序列分配，因此不增加额外索引或改写执行框架。

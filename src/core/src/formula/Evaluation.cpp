@@ -129,6 +129,9 @@ EvaluationContext EvaluationContext::derive() const
     result.delayInitialized = delayInitialized;
     result.delayTouched = delayTouched;
     result.delayOutputValid = delayOutputValid;
+    result.cachedValuePlans = cachedValuePlans;
+    result.cachedValues = cachedValues;
+    result.cachedValueInitialized = cachedValueInitialized;
     result.scope = scope;
     result.randomStreams.setDefaultSeed(randomStreams.defaultSeed());
     return std::move(result);
@@ -382,10 +385,26 @@ public:
             return binary(*static_cast<const BinaryNode *>(node));
         case FormulaNodeKind::Call:
             return call(*static_cast<const CallNode *>(node));
-        case FormulaNodeKind::BoundCall:
-            return boundCall(*static_cast<const BoundCallNode *>(node));
-        case FormulaNodeKind::Initial:
-            return initial(*static_cast<const InitialNode *>(node));
+        case FormulaNodeKind::BuiltinCall: {
+            const auto &call = *static_cast<const BuiltinCallNode *>(node);
+            return builtin(call, call.signature());
+        }
+        case FormulaNodeKind::MacroCall: {
+            const auto &call = *static_cast<const MacroCallNode *>(node);
+            return call.macro() ? invokeMacro(call, *call.macro()) : failure(node, "Invalid macro definition");
+        }
+        case FormulaNodeKind::LookupCall: {
+            const auto &call = *static_cast<const LookupCallNode *>(node);
+            if (!call.lookup())
+                return failure(node, "Invalid Lookup definition");
+            return lookup(call, [&call](double value) -> std::optional<double> {
+                return call.lookup()->evaluate(value);
+            });
+        }
+        case FormulaNodeKind::Delay:
+            return delay(*static_cast<const DelayNode *>(node));
+        case FormulaNodeKind::CachedValue:
+            return cachedValue(*static_cast<const CachedValueNode *>(node));
         case FormulaNodeKind::Conditional:
             return conditional(*static_cast<const ConditionalNode *>(node));
         case FormulaNodeKind::Subscript:
@@ -1224,12 +1243,142 @@ private:
         return failure(&node, "Unknown function: " + node.nameKey());
     }
 
-    EvaluationResult initial(const InitialNode &node)
+    EvaluationResult sampleIfTrue(const CachedValueNode &node)
     {
-        if (!m_context.delayPlans || !m_context.delayLevels || !m_context.delayInitialized
-            || node.state() >= m_context.delayPlans->size())
+        if (!m_context.cachedValuePlans || !m_context.cachedValues || !m_context.cachedValueInitialized
+            || node.state() >= m_context.cachedValuePlans->size())
+            return failure(&node, "Invalid SAMPLE IF TRUE state binding");
+        const CachedValuePlan &plan = m_context.cachedValuePlans->at(node.state());
+        if (m_context.scope.elementIndex >= plan.count)
+            return failure(&node, "Invalid SAMPLE IF TRUE array element");
+        EvaluationResult condition = evaluate(node.argument(0));
+        if (!condition.value)
+            return condition;
+        const ArrayElementView conditionView(m_context, *condition.value, plan.dimensions, plan.shape);
+        if (!conditionView.valid())
+            return failure(&node, "Invalid SAMPLE IF TRUE condition");
+
+        const bool currentElement = !m_context.scope.indices.isEmpty();
+        const std::size_t firstFlat = currentElement ? m_context.scope.elementIndex : 0;
+        const std::size_t count = currentElement ? 1 : plan.count;
+        bool needInput = false;
+        bool needInitial = false;
+        for (std::size_t offset = 0; offset < count; ++offset) {
+            const std::size_t flat = firstFlat + offset;
+            const auto selected = conditionView.at(flat);
+            if (!selected)
+                return failure(&node, "Invalid SAMPLE IF TRUE condition");
+            if (truth(*selected)) {
+                needInput = true;
+            } else if (!m_context.cachedValueInitialized->at(plan.base + flat)) {
+                needInitial = true;
+            }
+        }
+
+        EvaluationResult input;
+        std::optional<ArrayElementView> inputView;
+        if (needInput) {
+            input = evaluate(node.argument(1));
+            if (!input.value)
+                return input;
+            inputView.emplace(m_context, *input.value, plan.dimensions, plan.shape);
+            if (!inputView->valid())
+                return failure(&node, "Invalid SAMPLE IF TRUE input");
+        }
+        EvaluationResult initial;
+        std::optional<ArrayElementView> initialView;
+        if (needInitial) {
+            initial = evaluate(node.argument(2));
+            if (!initial.value)
+                return initial;
+            initialView.emplace(m_context, *initial.value, plan.dimensions, plan.shape);
+            if (!initialView->valid())
+                return failure(&node, "Invalid SAMPLE IF TRUE initial value");
+        }
+
+        const bool singleValue = currentElement || plan.dimensions.isEmpty();
+        QVector<double> outputValues;
+        if (!singleValue)
+            outputValues.reserve(static_cast<int>(count));
+        for (std::size_t offset = 0; offset < count; ++offset) {
+            const std::size_t flat = firstFlat + offset;
+            const std::size_t slot = plan.base + flat;
+            const auto selected = conditionView.at(flat);
+            if (truth(*selected)) {
+                const auto value = inputView->at(flat);
+                if (!value)
+                    return failure(&node, "Invalid SAMPLE IF TRUE input");
+                (*m_context.cachedValues)[slot] = *value;
+                (*m_context.cachedValueInitialized)[slot] = true;
+            } else if (!m_context.cachedValueInitialized->at(slot)) {
+                const auto value = initialView->at(flat);
+                if (!value)
+                    return failure(&node, "Invalid SAMPLE IF TRUE initial value");
+                (*m_context.cachedValues)[slot] = *value;
+                (*m_context.cachedValueInitialized)[slot] = true;
+            }
+            if (!singleValue)
+                outputValues.push_back(m_context.cachedValues->at(slot));
+        }
+        if (singleValue)
+            return success(m_context.cachedValues->at(plan.base + firstFlat));
+        return success(ArrayValue {plan.dimensions, plan.shape, std::move(outputValues)});
+    }
+
+    EvaluationResult previousValue(const CachedValueNode &node)
+    {
+        if (!m_context.cachedValuePlans || !m_context.cachedValues || !m_context.cachedValueInitialized
+            || node.state() >= m_context.cachedValuePlans->size())
+            return failure(&node, "Invalid PREVIOUS state binding");
+        const CachedValuePlan &plan = m_context.cachedValuePlans->at(node.state());
+        if (m_context.scope.elementIndex >= plan.count)
+            return failure(&node, "Invalid PREVIOUS array element");
+        const bool currentElement = !m_context.scope.indices.isEmpty();
+        const std::size_t firstFlat = currentElement ? m_context.scope.elementIndex : 0;
+        const std::size_t count = currentElement ? 1 : plan.count;
+        bool initialize = false;
+        for (std::size_t offset = 0; offset < count; ++offset)
+            initialize = initialize || !m_context.cachedValueInitialized->at(plan.base + firstFlat + offset);
+        if (initialize) {
+            EvaluationResult initial = evaluate(node.argument(1));
+            if (!initial.value)
+                return initial;
+            const ArrayElementView initialView(m_context, *initial.value, plan.dimensions, plan.shape);
+            if (!initialView.valid())
+                return failure(&node, "Invalid PREVIOUS initial value");
+            for (std::size_t offset = 0; offset < count; ++offset) {
+                const std::size_t flat = firstFlat + offset;
+                const std::size_t slot = plan.base + flat;
+                if (m_context.cachedValueInitialized->at(slot))
+                    continue;
+                const auto value = initialView.at(flat);
+                if (!value)
+                    return failure(&node, "Invalid PREVIOUS initial value");
+                (*m_context.cachedValues)[slot] = *value;
+                (*m_context.cachedValueInitialized)[slot] = true;
+            }
+        }
+        if (currentElement || plan.dimensions.isEmpty())
+            return success(m_context.cachedValues->at(plan.base + firstFlat));
+        QVector<double> values;
+        values.reserve(static_cast<int>(plan.count));
+        for (std::size_t index = 0; index < plan.count; ++index)
+            values.push_back(m_context.cachedValues->at(plan.base + index));
+        return success(ArrayValue {plan.dimensions, plan.shape, std::move(values)});
+    }
+
+    EvaluationResult cachedValue(const CachedValueNode &node)
+    {
+        if (node.kind() == CachedValueKind::Previous)
+            return previousValue(node);
+        if (node.kind() == CachedValueKind::SampleIfTrue)
+            return sampleIfTrue(node);
+        if (node.kind() != CachedValueKind::Initial && node.kind() != CachedValueKind::Reinitial)
+            return failure(&node, "Unsupported cached value function");
+        if (!m_context.cachedValuePlans || !m_context.cachedValues || !m_context.cachedValueInitialized
+            || node.state() >= m_context.cachedValuePlans->size())
             return failure(&node, "Invalid INITIAL state binding");
-        const DelayPlan &plan = m_context.delayPlans->at(node.state());
+        const CachedValuePlan &plan = m_context.cachedValuePlans->at(node.state());
         if (m_context.scope.elementIndex >= plan.count)
             return failure(&node, "Invalid INITIAL array element");
         const bool currentElement = !m_context.scope.indices.isEmpty();
@@ -1237,12 +1386,12 @@ private:
         const std::size_t count = currentElement ? 1 : plan.count;
         bool initialize = false;
         for (std::size_t offset = 0; offset < count; ++offset)
-            initialize = initialize || !m_context.delayInitialized->at(plan.base + firstFlat + offset);
+            initialize = initialize || !m_context.cachedValueInitialized->at(plan.base + firstFlat + offset);
 
         if (initialize) {
             if (!m_context.initialization)
                 return failure(&node, "INITIAL state was not initialized");
-            EvaluationResult input = evaluate(node.argument());
+            EvaluationResult input = evaluate(node.argument(0));
             if (!input.value)
                 return input;
             const ArrayElementView inputView(m_context, *input.value, plan.dimensions, plan.shape);
@@ -1251,33 +1400,33 @@ private:
             for (std::size_t offset = 0; offset < count; ++offset) {
                 const std::size_t flat = firstFlat + offset;
                 const std::size_t slot = plan.base + flat;
-                if (m_context.delayInitialized->at(slot))
+                if (m_context.cachedValueInitialized->at(slot))
                     continue;
                 const auto value = inputView.at(flat);
                 if (!value)
                     return failure(&node, "Invalid INITIAL array element");
-                (*m_context.delayLevels)[slot] = *value;
-                (*m_context.delayInitialized)[slot] = true;
+                (*m_context.cachedValues)[slot] = *value;
+                (*m_context.cachedValueInitialized)[slot] = true;
             }
         }
 
         if (currentElement || plan.dimensions.isEmpty())
-            return success(m_context.delayLevels->at(plan.base + firstFlat));
+            return success(m_context.cachedValues->at(plan.base + firstFlat));
         QVector<double> values;
         values.reserve(static_cast<int>(plan.count));
         for (std::size_t index = 0; index < plan.count; ++index)
-            values.push_back(m_context.delayLevels->at(plan.base + index));
+            values.push_back(m_context.cachedValues->at(plan.base + index));
         return success(ArrayValue {plan.dimensions, plan.shape, std::move(values)});
     }
 
-    EvaluationResult delay(const BoundCallNode &node)
+    EvaluationResult delay(const DelayNode &node)
     {
         if (!m_context.delayPlans || !m_context.delayLevels || !m_context.delayInputs || !m_context.delayTimes
             || !m_context.delayCurrentTimes || !m_context.delayOutputs || !m_context.delayOrders
             || !m_context.delayInitialized || !m_context.delayTouched || !m_context.delayOutputValid
-            || !m_context.delayPointers || node.delay() >= m_context.delayPlans->size())
+            || !m_context.delayPointers || node.state() >= m_context.delayPlans->size())
             return failure(&node, "Invalid delay state binding");
-        const DelayPlan &plan = m_context.delayPlans->at(node.delay());
+        const DelayPlan &plan = m_context.delayPlans->at(node.state());
         if (m_context.scope.elementIndex >= plan.count)
             return failure(&node, "Invalid delay array element");
 
@@ -1443,25 +1592,6 @@ private:
         }
         m_context.scope.elementIndex = previousElement;
         return success(ArrayValue {dimensions, shape, std::move(outputValues)});
-    }
-
-    EvaluationResult boundCall(const BoundCallNode &node)
-    {
-        switch (node.callKind()) {
-        case BoundCallKind::Builtin:
-            return builtin(node, node.signature());
-        case BoundCallKind::Macro:
-            return node.macro() ? invokeMacro(node, *node.macro()) : failure(&node, "Invalid macro definition");
-        case BoundCallKind::Lookup:
-            if (!node.lookup())
-                return failure(&node, "Invalid Lookup definition");
-            return lookup(node, [&node](double value) -> std::optional<double> {
-                return node.lookup()->evaluate(value);
-            });
-        case BoundCallKind::Delay:
-            return delay(node);
-        }
-        return failure(&node, "Unknown bound call");
     }
 
     template <typename Call>
