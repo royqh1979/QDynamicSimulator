@@ -1,4 +1,5 @@
 #include <core/formula/Formula.h>
+#include <core/formula/Function.h>
 
 #include <QtTest>
 
@@ -47,6 +48,7 @@ private slots:
     void identifiersCommentsAndSubscripts();
     void diagnostics();
     void spans();
+    void functionIdentities();
 };
 
 void TestFormula::emptyAndNumbers()
@@ -198,6 +200,36 @@ void TestFormula::spans()
     const auto *conditional = dynamic_cast<const ConditionalNode *>(conditionalSpanAnalysis.root());
     QVERIFY(conditional);
     QCOMPARE(conditional->span(), (SourceSpan {0, 18}));
+}
+
+void TestFormula::functionIdentities()
+{
+    const auto signature = [](const QString &name) {
+        const FunctionSignature *result = findFunctionSignature(name);
+        return result ? *result : FunctionSignature {};
+    };
+    QCOMPARE(signature("init").id, FunctionId::Initial);
+    QCOMPARE(signature("initial").id, FunctionId::Initial);
+    QCOMPARE(signature("delay1").id, FunctionId::Delay1);
+    QCOMPARE(signature("delay1i").id, FunctionId::Delay1);
+    QCOMPARE(signature("delay3").id, FunctionId::Delay3);
+    QCOMPARE(signature("delay3i").id, FunctionId::Delay3);
+    QCOMPARE(signature("smooth").id, FunctionId::Smooth);
+    QCOMPARE(signature("smth1").id, FunctionId::Smooth);
+    QCOMPARE(signature("smoothi").id, FunctionId::Smooth);
+    QCOMPARE(signature("smooth3").id, FunctionId::Smooth3);
+    QCOMPARE(signature("smth3").id, FunctionId::Smooth3);
+    QCOMPARE(signature("smooth3i").id, FunctionId::Smooth3);
+    QCOMPARE(signature("integ").id, FunctionId::Integ);
+    QCOMPARE(signature("integr").id, FunctionId::Integ);
+    QCOMPARE(signature("missing").id, FunctionId::Unknown);
+    QCOMPARE(signature("initial").stateKind, FunctionStateKind::CachedValue);
+    QCOMPARE(signature("delayn").stateKind, FunctionStateKind::Delay);
+    QCOMPARE(signature("abs").stateKind, FunctionStateKind::None);
+    QVERIFY(signature("abs").simulationSupported);
+    QVERIFY(!signature("integ").simulationSupported);
+    QVERIFY(!signature("forcst").simulationSupported);
+    QVERIFY(!signature("trend").simulationSupported);
 }
 
 } // namespace

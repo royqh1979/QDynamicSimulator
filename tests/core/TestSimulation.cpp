@@ -1,4 +1,5 @@
 #include <core/simulation/Simulation.h>
+#include <core/formula/Analysis.h>
 
 #include <QtTest>
 
@@ -28,6 +29,19 @@ bool hasIssue(const SimulationCompileResult &result, const QString &code)
     return std::any_of(result.issues.begin(), result.issues.end(), [&code](const ModelIssue &issue) {
         return issue.code == code;
     });
+}
+
+void expectMatchingAnalysisReferences(const Document &document, const SimulationPlan &plan)
+{
+    const AnalysisReport analysis = analyzeDocument(document);
+    for (const ModelElement &element : document.model().elements()) {
+        QVector<EntityId> expected;
+        const QSet<EntityId> references = analysis.references(element.id());
+        for (const EntityId id : references)
+            expected.push_back(id);
+        std::sort(expected.begin(), expected.end());
+        QCOMPARE(plan.references(element.id()), expected);
+    }
 }
 
 void expectNear(double actual, double expected, double tolerance)
@@ -290,9 +304,12 @@ void TestSimulation::macrosAndResultAccess()
     Document document;
     MacroDefinitionData scale;
     scale.displayName = "Scale";
-    scale.parameters = {{"x", {}}, {"factor", "2"}};
+    scale.parameters = {{"x", {}}, {"factor", "offset"}};
     scale.equation = "x * factor";
     QVERIFY(document.defineMacro(scale));
+    const EntityId offset = document.createVariable(ElementKind::Variable);
+    document.rename(offset, "offset");
+    document.setEquation(offset, "2");
     const EntityId stock = document.createVariable(ElementKind::Stock);
     const EntityId cloud = document.createCloud();
     const EntityId flow = document.createFlow(cloud, stock);
@@ -300,6 +317,9 @@ void TestSimulation::macrosAndResultAccess()
     document.setInitialEquation(stock, "1");
     document.setEquation(flow, "Scale(Stock)");
     document.setSimulationSettings({0.0, 1.0, 1.0, 1.0});
+    const SimulationCompileResult compiled = compileSimulation(document);
+    QVERIFY(compiled.plan);
+    expectMatchingAnalysisReferences(document, *compiled.plan);
     const SimulationRun run = runModel(document);
     QCOMPARE(run.status(), SimulationRunStatus::Completed);
     QCOMPARE(run.series("flow1"), (QVector<double> {2.0, 6.0}));
@@ -735,6 +755,7 @@ void TestSimulation::boundAstOwnershipAndMacroRecursion()
     const std::size_t sourceMacroNodes = formulaNodeCount(sourceMacroRoot);
     SimulationCompileResult compiled = compileSimulation(document);
     QVERIFY2(compiled.plan, "Compilation failed");
+    expectMatchingAnalysisReferences(document, *compiled.plan);
     QVERIFY(model->formula().root() == sourceRoot);
     QCOMPARE(formulaNodeCount(sourceRoot), sourceNodes);
     QCOMPARE(model->equation(), QString("Fact(5)"));
@@ -1124,6 +1145,8 @@ void TestSimulation::sampleIfTrueFunction()
     document.setEquation(output, "1 + sample_if_true(input > 0, input, 99)");
     document.setSimulationSettings({0.0, 2.0, 1.0, 1.0});
     QVERIFY(hasIssue(compileSimulation(document), "invalid-sample-if-true-placement"));
+    document.setEquation(output, "ABS(sample_if_true(input > 0, input, 99))");
+    QVERIFY(hasIssue(compileSimulation(document), "invalid-sample-if-true-placement"));
 
     Document macro;
     MacroDefinitionData definition;
@@ -1326,6 +1349,8 @@ void TestSimulation::delayFunctionBoundaries()
     const EntityId nestedOutput = nested.createVariable(ElementKind::Variable);
     nested.setEquation(nestedOutput, "1 + delayn(1, 2, 1, 2)");
     nested.setSimulationSettings({0.0, 0.0, 1.0, 1.0});
+    QVERIFY(hasIssue(compileSimulation(nested), "invalid-delayn-placement"));
+    nested.setEquation(nestedOutput, "ABS(delayn(1, 2, 1, 2))");
     QVERIFY(hasIssue(compileSimulation(nested), "invalid-delayn-placement"));
 }
 

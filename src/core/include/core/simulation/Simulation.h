@@ -8,6 +8,7 @@
 #include <core/formula/Evaluation.h>
 
 #include <QHash>
+#include <QSet>
 #include <QVector>
 
 #include <functional>
@@ -96,6 +97,7 @@ public:
 
     const SimulationSettings &settings() const { return m_settings; }
     const QVector<EntityId> &outputOrder() const { return m_outputOrder; }
+    QVector<EntityId> references(EntityId dependent) const;
 
 private:
     friend SimulationCompileResult compileSimulation(const Document &document);
@@ -108,6 +110,7 @@ private:
     QVector<EntityId> m_initializationOrder;
     QVector<EntityId> m_evaluationOrder;
     QVector<EntityId> m_outputOrder;
+    QHash<EntityId, QSet<EntityId>> m_references;
     QVector<StockFlows> m_stockFlows;
     QHash<EntityId, ArrayLayout> m_arrayLayouts;
     QVector<DelayPlan> m_delays;

@@ -63,16 +63,16 @@ Plan 以 `std::map<MacroSignature, unique_ptr<CompiledMacroDefinition>>` 等稳�
 
 显式 Bound 节点位于 `core/formula/Binding.h`：
 
-- `BoundReferenceNode`：绑定全局变量 EntityId、Dimension 当前元素、限定 DimensionElement、TIME/DT/STARTTIME/STOPTIME/PI/INF 等语义。
-- `LocalReferenceNode`：按宏内形参位置保存 slot，运行时按 `currentFrame.base+slot` 读取，不能绑定到同名全局实体或再做名称查表。
-- `BoundCallNode`：公共抽象基类，保存 nameKey、已绑定参数子树和 SourceSpan，不再以 BoundCallKind 区分类型。
-- `BuiltinCallNode` 保存函数签名；Builtin 本身没有公式 AST。
+- 所有 Reference 的 FormulaNodeKind 都是 Reference；`BoundReferenceNode` 以 ReferenceTargetKind 绑定全局变量 EntityId、Dimension、DimensionElement、TIME/DT/STARTTIME/STOPTIME/PI/INF 等语义。
+- `LocalReferenceNode` 的 target 为 MacroParameter，按宏内形参 slot 运行时读取 `currentFrame.base+slot`，不能绑定到同名全局实体或再做名称查表。
+- 所有 Call 的 FormulaNodeKind 都是 Call；`BoundCallNode` 以 CallTargetKind 区分 Builtin/Macro/Lookup，并以 FunctionStateKind 表示状态协议，不再以 FormulaNodeKind 或 BoundCallKind 重复分类。
+- `BuiltinCallNode` 保存 FunctionSignature；Builtin 本身没有公式 AST。Delay/CachedValue 的调用目标仍是 Builtin。
 - `MacroCallNode` 指向 Plan 拥有的 CompiledMacroDefinition；宏体和默认参数均在 Plan 中完成绑定。
 - `LookupCallNode` 指向运行 Document 副本中的 const LookupDefinition；Lookup 本身没有公式 AST。
 - `DelayNode` 保存 DelayPlan 下标；`CachedValueNode` 保存 CachedValueKind 和缓存槽下标，分别拥有独立运行状态协议。
 - 通用求值的 SELF 保留当前输出元素语义；仿真编译目前仍明确拒绝 SELF。
 
-编译器只遍历定义，不按宏调用次数展开 AST。预分配 Plan 内全部编译宏后再绑定宏体和调用，直接/间接递归都引用稳定的 Plan 内定义，不复制调用链。
+编译器只遍历定义，不按宏调用次数展开 AST。预分配 Plan 内全部编译宏后再绑定宏体和调用，直接/间接递归都引用稳定的 Plan 内定义，不复制调用链。绑定过程中同步收集模型引用、宏体及实际默认参数的传递依赖，Plan 保存该引用表供拓扑排序和 Causes 使用；compileSimulation 不再调用 analyzeDocument，通用 Analysis 继续服务编辑器校验。
 
 未知变量、未知函数、无匹配重载和错误参数个数在编译阶段诊断。`name + actualArgumentCount` 只用于编译过程中的调用选择，不形成 Document 或运行期查表结构。
 

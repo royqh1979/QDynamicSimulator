@@ -60,7 +60,7 @@ class NumberNode final : public FormulaNode {
 public:
     double value() const;
 };
-class ReferenceNode final : public FormulaNode {
+class ReferenceNode : public FormulaNode {
 public:
     const QString &nameKey() const;
 };
@@ -75,7 +75,7 @@ public:
     const FormulaNode *left() const;
     const FormulaNode *right() const;
 };
-class CallNode final : public FormulaNode {
+class CallNode : public FormulaNode {
 public:
     const QString &nameKey() const;
     std::size_t argumentCount() const;
@@ -84,6 +84,8 @@ public:
 ```
 
 Conditional、Subscript、Range 等节点采用相同的私有状态和 const 子节点访问。集合节点只提供数量及按位置的 const 元素访问，不公开 `unique_ptr` 容器。Formula 私有持有原始 QString、AST 和 issues，构建完成后只读；公式变化时替换整个 Formula。
+
+FormulaNodeKind 只表示 Number、Reference、Call、Unary/Binary 等表达式结构。引用解析结果由 ReferenceTargetKind 表示，调用解析对象由 CallTargetKind 表示；内置具体操作使用 FunctionId，状态协议使用 FunctionStateKind，支持性使用独立的 simulationSupported。四种语义不得互相代替，也不在 FormulaNodeKind 中复制 Bound/Delay/CachedValue/Unsupported 等值。AST 遍历先按结构 kind 分派，再按引用或调用 target kind 分派，不使用 dynamic_cast 失败链识别节点。
 
 上述代码块只表达 AST 的逻辑结构，不表示公开字段接口。正式类型必须通过私有状态和只读访问接口保证创建后不可变；可变构造仅属于 Parser 内部，外部不能取得可修改的子节点指针。AnalysisReport 也是完成后不可变的派生结果，构建期可变与完成后只读相互分离。FormulaIssue、ModelIssue、ArrayValue 和 EvaluationResult 同样按逻辑结果语义提供不可变边界；输入 DTO、EvaluationContext 和内部 Builder 不被迫采用同一接口。
 
@@ -193,7 +195,7 @@ DependencyGraph 的边统一为 **dependency → dependent**，表示必须先�
 
 ## 8. 标量求值与共享函数注册表
 
-函数签名集中在 `Function.h/.cpp`，Analysis 和 Evaluator 都通过 `findFunctionSignature()` 查询同一份名称、参数个数和分类。无参数内置函数也由签名派生，不再维护独立名称集合。注册表只描述语义，不保存求值状态。
+内置函数集中在 `Function.h/.cpp` 注册，Analysis、SimulationCompiler 和 Evaluator 都通过 `findFunctionSignature()` 查询同一份参数个数、FunctionId、FunctionStateKind 和 simulationSupported。无参数内置函数也由签名派生，不再维护独立名称集合或 FunctionCategory。别名可共享 FunctionId，但各自保留 nameKey 与 arity。注册表只描述固定语义和能力，不保存求值状态；编译和运行期不再通过 nameKey 字符串链识别具体操作。
 
 `Evaluation.h/.cpp` 提供不依赖 Document 或 Qt UI 的同步标量求值，可使用 QtCore 容器：
 

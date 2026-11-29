@@ -106,7 +106,9 @@ void resolveNode(const Document &document, AnalysisBuilder &result, ResolutionTa
 {
     if (!node)
         return;
-    if (const auto *reference = dynamic_cast<const ReferenceNode *>(node)) {
+    switch (node->kind()) {
+    case FormulaNodeKind::Reference: {
+        const auto *reference = static_cast<const ReferenceNode *>(node);
         if (target.locals.contains(reference->nameKey()))
             return;
         if (const FunctionSignature *signature = findFunctionSignature(reference->nameKey());
@@ -122,16 +124,17 @@ void resolveNode(const Document &document, AnalysisBuilder &result, ResolutionTa
         }
         return;
     }
-    if (const auto *unary = dynamic_cast<const UnaryNode *>(node)) {
-        resolveNode(document, result, target, unary->operand());
+    case FormulaNodeKind::Unary:
+        resolveNode(document, result, target, static_cast<const UnaryNode *>(node)->operand());
         return;
-    }
-    if (const auto *binary = dynamic_cast<const BinaryNode *>(node)) {
+    case FormulaNodeKind::Binary: {
+        const auto *binary = static_cast<const BinaryNode *>(node);
         resolveNode(document, result, target, binary->left());
         resolveNode(document, result, target, binary->right());
         return;
     }
-    if (const auto *call = dynamic_cast<const CallNode *>(node)) {
+    case FormulaNodeKind::Call: {
+        const auto *call = static_cast<const CallNode *>(node);
         const FunctionSignature *signature = findFunctionSignature(call->nameKey());
         if (signature) {
             if (call->argumentCount() < signature->minArguments || call->argumentCount() > signature->maxArguments) {
@@ -150,19 +153,23 @@ void resolveNode(const Document &document, AnalysisBuilder &result, ResolutionTa
             resolveNode(document, result, target, call->argument(position));
         return;
     }
-    if (const auto *conditional = dynamic_cast<const ConditionalNode *>(node)) {
+    case FormulaNodeKind::Conditional: {
+        const auto *conditional = static_cast<const ConditionalNode *>(node);
         resolveNode(document, result, target, conditional->condition());
         resolveNode(document, result, target, conditional->thenExpression());
         resolveNode(document, result, target, conditional->elseExpression());
         return;
     }
-    if (const auto *subscript = dynamic_cast<const SubscriptNode *>(node)) {
+    case FormulaNodeKind::Subscript: {
+        const auto *subscript = static_cast<const SubscriptNode *>(node);
         resolveNode(document, result, target, subscript->target());
-        const auto *reference = dynamic_cast<const ReferenceNode *>(subscript->target());
+        const auto *reference = subscript->target()->kind() == FormulaNodeKind::Reference
+            ? static_cast<const ReferenceNode *>(subscript->target()) : nullptr;
         const ModelElement *targetElement = reference ? document.model().findByName(reference->nameKey()) : nullptr;
         for (int position = 0; position < subscript->indexCount(); ++position) {
             const FormulaNode *index = subscript->index(position);
-            const auto *name = dynamic_cast<const ReferenceNode *>(index);
+            const auto *name = index->kind() == FormulaNodeKind::Reference
+                ? static_cast<const ReferenceNode *>(index) : nullptr;
             if (name && targetElement && position < targetElement->dimensions().size()
                 && !target.locals.contains(name->nameKey())) {
                 const Dimension *dimension = document.findDimension(targetElement->dimensions()[position]);
@@ -173,14 +180,22 @@ void resolveNode(const Document &document, AnalysisBuilder &result, ResolutionTa
         }
         return;
     }
-    if (const auto *range = dynamic_cast<const RangeNode *>(node)) {
+    case FormulaNodeKind::Range: {
+        const auto *range = static_cast<const RangeNode *>(node);
         resolveNode(document, result, target, range->begin());
         resolveNode(document, result, target, range->end());
         return;
     }
-    if (const auto *literal = dynamic_cast<const ArrayLiteralNode *>(node)) {
+    case FormulaNodeKind::ArrayLiteral: {
+        const auto *literal = static_cast<const ArrayLiteralNode *>(node);
         for (int position = 0; position < literal->valueCount(); ++position)
             resolveNode(document, result, target, literal->value(position));
+        return;
+    }
+    case FormulaNodeKind::Number:
+    case FormulaNodeKind::Wildcard:
+    case FormulaNodeKind::DimensionPosition:
+        return;
     }
 }
 

@@ -1,7 +1,7 @@
 #pragma once
 
 #include <core/Document.h>
-#include <core/formula/Analysis.h>
+#include <core/simulation/Simulation.h>
 
 QVector<qds::core::EntityId> directSimulationCauses(const qds::core::Document &document,
-    const qds::core::AnalysisReport &analysis, qds::core::EntityId dependent);
+    const qds::core::SimulationPlan &plan, qds::core::EntityId dependent);

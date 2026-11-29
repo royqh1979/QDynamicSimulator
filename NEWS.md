@@ -95,3 +95,5 @@
 - ExecutionStack 改为固定 4 MiB 连续存储和 SP，压栈显式检查容量，消除 QVector resize 开销；EvaluationContext 通过 derive() 创建独立配置和全新空栈，两个参数入栈/恢复 profile 提升约 22%。
 - 绑定调用 AST 拆分为 Builtin/Macro/Lookup/Delay/CachedValue 节点，移除平行 BoundCallKind；各状态协议独立持有计划和 Run 内状态。
 - 新增 SAMPLE IF TRUE、PREVIOUS 和 REINITIAL：支持标量/数组、Euler/RK4、条件采样保持、上一完整 DT 前值及初始化缓存；PREVIOUS 的 SELF 自反馈和带状态宏仍明确拒绝。
+- 公式节点按结构、引用目标、调用目标和状态协议正交分派；内置函数运行期不再比较名称字符串，Compiler 在绑定时直接生成依赖供拓扑和 Causes 使用。
+- 修复 SAMPLE IF TRUE 和 DELAY N/SMOOTH N 嵌套在其它函数参数中时漏掉整个右端公式检查的问题。

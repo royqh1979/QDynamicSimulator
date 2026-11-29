@@ -29,14 +29,29 @@ enum class FormulaNodeKind {
     Wildcard,
     Range,
     DimensionPosition,
-    ArrayLiteral,
-    BoundReference,
-    LocalReference,
-    BuiltinCall,
-    MacroCall,
-    LookupCall,
-    Delay,
-    CachedValue
+    ArrayLiteral
+};
+
+enum class ReferenceTargetKind {
+    Unresolved,
+    ModelVariable,
+    Dimension,
+    DimensionElement,
+    MacroParameter,
+    Time,
+    Dt,
+    StartTime,
+    StopTime,
+    Pi,
+    Infinity,
+    Self
+};
+
+enum class CallTargetKind {
+    Unresolved,
+    Builtin,
+    Macro,
+    Lookup
 };
 
 class FormulaNode
@@ -73,18 +88,27 @@ private:
     double m_value;
 };
 
-class ReferenceNode final : public FormulaNode
+class ReferenceNode : public FormulaNode
 {
 public:
     ReferenceNode(QString nameKey, SourceSpan span)
+        : ReferenceNode(ReferenceTargetKind::Unresolved, std::move(nameKey), span)
+    {
+    }
+
+    ReferenceTargetKind targetKind() const { return m_targetKind; }
+    const QString &nameKey() const { return m_nameKey; }
+
+protected:
+    ReferenceNode(ReferenceTargetKind targetKind, QString nameKey, SourceSpan span)
         : FormulaNode(FormulaNodeKind::Reference, span)
+        , m_targetKind(targetKind)
         , m_nameKey(std::move(nameKey))
     {
     }
 
-    const QString &nameKey() const { return m_nameKey; }
-
 private:
+    ReferenceTargetKind m_targetKind;
     QString m_nameKey;
 };
 
@@ -146,21 +170,31 @@ private:
     std::unique_ptr<FormulaNode> m_right;
 };
 
-class CallNode final : public FormulaNode
+class CallNode : public FormulaNode
 {
 public:
     CallNode(QString nameKey, std::vector<std::unique_ptr<FormulaNode>> arguments, SourceSpan span)
+        : CallNode(CallTargetKind::Unresolved, std::move(nameKey), std::move(arguments), span)
+    {
+    }
+
+    CallTargetKind targetKind() const { return m_targetKind; }
+    const QString &nameKey() const { return m_nameKey; }
+    std::size_t argumentCount() const { return m_arguments.size(); }
+    const FormulaNode *argument(std::size_t position) const { return m_arguments[position].get(); }
+
+protected:
+    CallNode(CallTargetKind targetKind, QString nameKey,
+        std::vector<std::unique_ptr<FormulaNode>> arguments, SourceSpan span)
         : FormulaNode(FormulaNodeKind::Call, span)
+        , m_targetKind(targetKind)
         , m_nameKey(std::move(nameKey))
         , m_arguments(std::move(arguments))
     {
     }
 
-    const QString &nameKey() const { return m_nameKey; }
-    std::size_t argumentCount() const { return m_arguments.size(); }
-    const FormulaNode *argument(std::size_t position) const { return m_arguments[position].get(); }
-
 private:
+    CallTargetKind m_targetKind;
     QString m_nameKey;
     std::vector<std::unique_ptr<FormulaNode>> m_arguments;
 };
@@ -236,7 +270,7 @@ private:
 class DimensionPositionNode final : public FormulaNode
 {
 public:
-    DimensionPositionNode(std::size_t position, SourceSpan span)
+    explicit DimensionPositionNode(std::size_t position, SourceSpan span)
         : FormulaNode(FormulaNodeKind::DimensionPosition, span)
         , m_position(position)
     {

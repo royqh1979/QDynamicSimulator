@@ -42,7 +42,7 @@ int profileInitial(int iterations, int arraySize, bool array, CachedValueKind ki
 
     std::vector<std::unique_ptr<FormulaNode>> arguments;
     arguments.push_back(std::make_unique<BoundReferenceNode>(
-        BoundReferenceKind::Variable, QStringLiteral("input"), 1, 0, SourceSpan {}));
+        ReferenceTargetKind::ModelVariable, QStringLiteral("input"), 1, 0, SourceSpan {}));
     const CachedValueNode formula(kind == CachedValueKind::Reinitial ? QStringLiteral("reinitial")
             : QStringLiteral("initial"), kind, std::size_t {0}, std::move(arguments), SourceSpan {});
     context.initialization = true;
@@ -122,7 +122,7 @@ int profileSample(int iterations, int arraySize, bool array, bool update, QTextS
     std::vector<std::unique_ptr<FormulaNode>> arguments;
     for (const EntityId id : {EntityId {1}, EntityId {2}, EntityId {3}}) {
         arguments.push_back(std::make_unique<BoundReferenceNode>(
-            BoundReferenceKind::Variable, QStringLiteral("input"), id, 0, SourceSpan {}));
+            ReferenceTargetKind::ModelVariable, QStringLiteral("input"), id, 0, SourceSpan {}));
     }
     const CachedValueNode formula(QStringLiteral("sample_if_true"), CachedValueKind::SampleIfTrue, std::size_t {0},
         std::move(arguments), SourceSpan {});
@@ -199,9 +199,9 @@ int profilePrevious(int iterations, int arraySize, bool array, QTextStream &out)
 
     std::vector<std::unique_ptr<FormulaNode>> arguments;
     arguments.push_back(std::make_unique<BoundReferenceNode>(
-        BoundReferenceKind::Variable, QStringLiteral("input"), 1, 0, SourceSpan {}));
+        ReferenceTargetKind::ModelVariable, QStringLiteral("input"), 1, 0, SourceSpan {}));
     arguments.push_back(std::make_unique<BoundReferenceNode>(
-        BoundReferenceKind::Variable, QStringLiteral("initial"), 2, 0, SourceSpan {}));
+        ReferenceTargetKind::ModelVariable, QStringLiteral("initial"), 2, 0, SourceSpan {}));
     const CachedValueNode formula(QStringLiteral("previous"), CachedValueKind::Previous, std::size_t {0},
         std::move(arguments), SourceSpan {});
     for (std::size_t flat = 0; flat < count; ++flat) {

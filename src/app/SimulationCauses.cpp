@@ -4,7 +4,7 @@
 
 using namespace qds::core;
 
-QVector<EntityId> directSimulationCauses(const Document &document, const AnalysisReport &analysis, EntityId dependent)
+QVector<EntityId> directSimulationCauses(const Document &document, const SimulationPlan &plan, EntityId dependent)
 {
     QSet<EntityId> unique;
     const DocumentElement *element = document.find(dependent);
@@ -19,7 +19,8 @@ QVector<EntityId> directSimulationCauses(const Document &document, const Analysi
                 unique.insert(candidate.id());
         }
     } else {
-        unique = analysis.references(dependent);
+        const QVector<EntityId> references = plan.references(dependent);
+        unique = QSet<EntityId>(references.begin(), references.end());
     }
     unique.remove(dependent);
     QVector<EntityId> result(unique.begin(), unique.end());

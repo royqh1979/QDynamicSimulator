@@ -185,10 +185,13 @@ void TestEvaluation::initialState()
 {
     std::vector<std::unique_ptr<FormulaNode>> arguments;
     arguments.push_back(std::make_unique<BoundReferenceNode>(
-        BoundReferenceKind::Variable, QStringLiteral("input"), 7, 0, SourceSpan {}));
+        ReferenceTargetKind::ModelVariable, QStringLiteral("input"), 7, 0, SourceSpan {}));
     const CachedValueNode formula(QStringLiteral("initial"), CachedValueKind::Initial, std::size_t {0},
         std::move(arguments), SourceSpan {});
     QCOMPARE(formula.nameKey(), QStringLiteral("initial"));
+    QCOMPARE(formula.kind(), FormulaNodeKind::Call);
+    QCOMPARE(formula.targetKind(), CallTargetKind::Builtin);
+    QCOMPARE(formula.stateKind(), FunctionStateKind::CachedValue);
     const QVector<CachedValuePlan> plans {{1, 0, {}, {}}};
     QVector<double> cachedValues(1, 0.0);
     QVector<bool> initialized(1, false);

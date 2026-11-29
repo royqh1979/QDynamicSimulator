@@ -6,7 +6,7 @@
 
 普通数学、时间、数组和 Lookup 函数由当前输入决定，分别使用 BuiltinCallNode、MacroCallNode、LookupCallNode，不进入以下状态类型。
 
-“一类一个 NodeType”只用于确实具有独立状态协议的类型，不是机械地为每个分类同时增加 FormulaNodeKind 和 BoundCallKind。BoundCallNode 是公共抽象基类，统一 nameKey、arguments、SourceSpan；BuiltinCallNode、MacroCallNode、LookupCallNode、DelayNode 和 CachedValueNode 分别持有自己的绑定信息，不再保留 BoundCallKind 平行分类。具体迁移见 [调用节点体系重构方案](../history/2026-11-29-call-node-hierarchy-done.md)。
+一类独立状态协议只对应一种节点职责，不为每个函数增加类型。FormulaNodeKind 只表示 Call 等表达式结构；CallTargetKind 表示 Builtin/Macro/Lookup，FunctionStateKind 表示 None/Delay/CachedValue 等状态协议，三者不得混用。BoundCallNode 统一 nameKey、arguments、SourceSpan 和状态协议；具体节点只持有自己的绑定信息，不再保留 BoundCallKind 平行分类。调用节点迁移见 [调用节点体系重构方案](../history/2026-11-29-call-node-hierarchy-done.md)，正交 Kind 体系见 [公式节点与函数分派重构](../history/2026-11-29-function-dispatch-done.md)。
 
 ## 2. CachedValue：轻量缓存值
 
@@ -17,7 +17,7 @@
 - SAMPLE IF TRUE：条件为真时更新采样值，否则保持；[SAMPLE IF TRUE](https://www.vensim.com/documentation/fn_sample_if_true.html)。
 - PREVIOUS：返回上一 DT 的值，首个 DT 使用 initial；XMILE 第 3.5.6 节。
 
-统一使用 `CachedValueNode(kind)`，kind 为 Initial/Reinitial/SampleIfTrue/Previous。每个调用点和数组元素只有 value 与 initialized，不保存历史序列、速率或延迟时间。
+统一使用 CachedValueNode，`cachedValueKind()` 为 Initial/Reinitial/SampleIfTrue/Previous。每个调用点和数组元素只有 value 与 initialized，不保存历史序列、速率或延迟时间。
 
 节点类型只表达协议，具体更新规则不同：
 

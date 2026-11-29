@@ -1,8 +1,8 @@
 #include <core/simulation/Simulation.h>
 
-#include <core/formula/Analysis.h>
 #include <core/formula/Function.h>
 
+#include <QMap>
 #include <QSet>
 
 #include <algorithm>
@@ -20,36 +20,77 @@ void addIssue(SimulationCompileResult &result, EntityId id, const QString &messa
     result.issues.push_back({id, IssueSeverity::Error, message, code, span});
 }
 
-bool supportedStatefulName(const QString &nameKey)
+struct SimulationMacroCall {
+    MacroSignature signature;
+    int argumentCount = 0;
+
+    bool operator==(const SimulationMacroCall &other) const
+    {
+        return signature == other.signature && argumentCount == other.argumentCount;
+    }
+};
+
+uint qHash(const SimulationMacroCall &call, uint seed = 0) noexcept
 {
-    return nameKey == "delay" || nameKey == "delay1" || nameKey == "delay1i"
-        || nameKey == "delay3" || nameKey == "delay3i" || nameKey == "delayn"
-        || nameKey == "smooth" || nameKey == "smooth3" || nameKey == "smth1"
-        || nameKey == "smth3" || nameKey == "smooth3i" || nameKey == "smthn" || nameKey == "smoothi"
-        || nameKey == "init" || nameKey == "initial" || nameKey == "reinitial"
-        || nameKey == "sample_if_true" || nameKey == "previous";
+    return ::qHash(call.signature.nameKey, seed) ^ ::qHash(call.signature.parameterCount, seed)
+        ^ ::qHash(call.signature.outputCount, seed) ^ ::qHash(call.argumentCount, seed);
+}
+
+struct SimulationMacroDependencies {
+    QSet<EntityId> references;
+    QSet<SimulationMacroCall> calls;
+    QVector<QSet<EntityId>> defaultReferences;
+    QVector<QSet<SimulationMacroCall>> defaultCalls;
+};
+
+using SimulationDependencyMap = QHash<EntityId, QSet<EntityId>>;
+
+void appendFormulaIssues(SimulationCompileResult &result, EntityId owner, const Formula &formula)
+{
+    for (const FormulaIssue &issue : formula.issues())
+        addIssue(result, owner, issue.message, "parse", issue.span);
+}
+
+bool genericDelayFunction(FunctionId id)
+{
+    return id == FunctionId::DelayN || id == FunctionId::SmoothN;
 }
 
 bool genericDelayName(const QString &nameKey)
 {
-    return nameKey == "delayn" || nameKey == "smthn";
+    const FunctionSignature *signature = findFunctionSignature(nameKey);
+    return signature && genericDelayFunction(signature->id);
 }
 
 bool hasCallNamed(const FormulaNode *node, const QString &nameKey)
 {
     if (!node)
         return false;
-    if (const auto *call = dynamic_cast<const CallNode *>(node))
-        return call->nameKey() == nameKey;
-    if (const auto *unary = dynamic_cast<const UnaryNode *>(node))
-        return hasCallNamed(unary->operand(), nameKey);
-    if (const auto *binary = dynamic_cast<const BinaryNode *>(node))
+    switch (node->kind()) {
+    case FormulaNodeKind::Call: {
+        const auto *call = static_cast<const CallNode *>(node);
+        if (call->nameKey() == nameKey)
+            return true;
+        for (std::size_t index = 0; index < call->argumentCount(); ++index) {
+            if (hasCallNamed(call->argument(index), nameKey))
+                return true;
+        }
+        return false;
+    }
+    case FormulaNodeKind::Unary:
+        return hasCallNamed(static_cast<const UnaryNode *>(node)->operand(), nameKey);
+    case FormulaNodeKind::Binary: {
+        const auto *binary = static_cast<const BinaryNode *>(node);
         return hasCallNamed(binary->left(), nameKey) || hasCallNamed(binary->right(), nameKey);
-    if (const auto *conditional = dynamic_cast<const ConditionalNode *>(node)) {
-        return hasCallNamed(conditional->condition(), nameKey) || hasCallNamed(conditional->thenExpression(), nameKey)
+    }
+    case FormulaNodeKind::Conditional: {
+        const auto *conditional = static_cast<const ConditionalNode *>(node);
+        return hasCallNamed(conditional->condition(), nameKey)
+            || hasCallNamed(conditional->thenExpression(), nameKey)
             || hasCallNamed(conditional->elseExpression(), nameKey);
     }
-    if (const auto *subscript = dynamic_cast<const SubscriptNode *>(node)) {
+    case FormulaNodeKind::Subscript: {
+        const auto *subscript = static_cast<const SubscriptNode *>(node);
         if (hasCallNamed(subscript->target(), nameKey))
             return true;
         for (std::size_t index = 0; index < subscript->indexCount(); ++index) {
@@ -58,13 +99,23 @@ bool hasCallNamed(const FormulaNode *node, const QString &nameKey)
         }
         return false;
     }
-    if (const auto *range = dynamic_cast<const RangeNode *>(node))
+    case FormulaNodeKind::Range: {
+        const auto *range = static_cast<const RangeNode *>(node);
         return hasCallNamed(range->begin(), nameKey) || hasCallNamed(range->end(), nameKey);
-    if (const auto *literal = dynamic_cast<const ArrayLiteralNode *>(node)) {
+    }
+    case FormulaNodeKind::ArrayLiteral: {
+        const auto *literal = static_cast<const ArrayLiteralNode *>(node);
         for (std::size_t index = 0; index < literal->valueCount(); ++index) {
             if (hasCallNamed(literal->value(index), nameKey))
                 return true;
         }
+        return false;
+    }
+    case FormulaNodeKind::Number:
+    case FormulaNodeKind::Reference:
+    case FormulaNodeKind::Wildcard:
+    case FormulaNodeKind::DimensionPosition:
+        return false;
     }
     return false;
 }
@@ -77,16 +128,7 @@ bool hasGenericDelay(const FormulaNode *node)
 bool supportedCall(const CallNode &call)
 {
     const FunctionSignature *signature = findFunctionSignature(call.nameKey());
-    if (!signature)
-        return true;
-    if (signature->category == FunctionCategory::Mathematical || signature->category == FunctionCategory::Time
-        || signature->category == FunctionCategory::Array || signature->category == FunctionCategory::TestInput
-        || signature->category == FunctionCategory::Statistical)
-        return true;
-    if (signature->category == FunctionCategory::Delay || call.nameKey() == "init" || call.nameKey() == "initial"
-        || call.nameKey() == "reinitial" || call.nameKey() == "sample_if_true" || call.nameKey() == "previous")
-        return supportedStatefulName(call.nameKey());
-    return call.nameKey() == "log" || call.nameKey() == "if_then_else";
+    return !signature || signature->simulationSupported;
 }
 
 void scanSupportedCalls(const Document &document, const FormulaNode *node, EntityId owner,
@@ -94,13 +136,18 @@ void scanSupportedCalls(const Document &document, const FormulaNode *node, Entit
 {
     if (!node)
         return;
-    if (const auto *reference = dynamic_cast<const ReferenceNode *>(node)) {
-        if (reference->nameKey() == "self")
+    switch (node->kind()) {
+    case FormulaNodeKind::Reference: {
+        const auto *reference = static_cast<const ReferenceNode *>(node);
+        const FunctionSignature *signature = findFunctionSignature(reference->nameKey());
+        if (signature && signature->id == FunctionId::Self) {
             addIssue(result, owner, "SELF is not supported by the simulator", "unsupported-simulation-function",
                 reference->span());
+        }
         return;
     }
-    if (const auto *call = dynamic_cast<const CallNode *>(node)) {
+    case FormulaNodeKind::Call: {
+        const auto *call = static_cast<const CallNode *>(node);
         if (!supportedCall(*call)) {
             addIssue(result, owner, "Function is not supported by the simulator: " + call->nameKey(),
                 "unsupported-simulation-function", call->span());
@@ -120,35 +167,45 @@ void scanSupportedCalls(const Document &document, const FormulaNode *node, Entit
             scanSupportedCalls(document, call->argument(index), owner, result, visitedMacros);
         return;
     }
-    if (const auto *unary = dynamic_cast<const UnaryNode *>(node)) {
-        scanSupportedCalls(document, unary->operand(), owner, result, visitedMacros);
+    case FormulaNodeKind::Unary:
+        scanSupportedCalls(document, static_cast<const UnaryNode *>(node)->operand(), owner, result, visitedMacros);
         return;
-    }
-    if (const auto *binary = dynamic_cast<const BinaryNode *>(node)) {
+    case FormulaNodeKind::Binary: {
+        const auto *binary = static_cast<const BinaryNode *>(node);
         scanSupportedCalls(document, binary->left(), owner, result, visitedMacros);
         scanSupportedCalls(document, binary->right(), owner, result, visitedMacros);
         return;
     }
-    if (const auto *conditional = dynamic_cast<const ConditionalNode *>(node)) {
+    case FormulaNodeKind::Conditional: {
+        const auto *conditional = static_cast<const ConditionalNode *>(node);
         scanSupportedCalls(document, conditional->condition(), owner, result, visitedMacros);
         scanSupportedCalls(document, conditional->thenExpression(), owner, result, visitedMacros);
         scanSupportedCalls(document, conditional->elseExpression(), owner, result, visitedMacros);
         return;
     }
-    if (const auto *subscript = dynamic_cast<const SubscriptNode *>(node)) {
+    case FormulaNodeKind::Subscript: {
+        const auto *subscript = static_cast<const SubscriptNode *>(node);
         scanSupportedCalls(document, subscript->target(), owner, result, visitedMacros);
         for (std::size_t index = 0; index < subscript->indexCount(); ++index)
             scanSupportedCalls(document, subscript->index(index), owner, result, visitedMacros);
         return;
     }
-    if (const auto *range = dynamic_cast<const RangeNode *>(node)) {
+    case FormulaNodeKind::Range: {
+        const auto *range = static_cast<const RangeNode *>(node);
         scanSupportedCalls(document, range->begin(), owner, result, visitedMacros);
         scanSupportedCalls(document, range->end(), owner, result, visitedMacros);
         return;
     }
-    if (const auto *literal = dynamic_cast<const ArrayLiteralNode *>(node)) {
+    case FormulaNodeKind::ArrayLiteral: {
+        const auto *literal = static_cast<const ArrayLiteralNode *>(node);
         for (std::size_t index = 0; index < literal->valueCount(); ++index)
             scanSupportedCalls(document, literal->value(index), owner, result, visitedMacros);
+        return;
+    }
+    case FormulaNodeKind::Number:
+    case FormulaNodeKind::Wildcard:
+    case FormulaNodeKind::DimensionPosition:
+        return;
     }
 }
 
@@ -166,13 +223,13 @@ QVector<EntityId> sortedIds(const QSet<EntityId> &ids)
     return result;
 }
 
-QVector<EntityId> dependencies(const AnalysisReport &analysis, EntityId id)
+QVector<EntityId> dependencies(const SimulationDependencyMap &analysis, EntityId id)
 {
-    return sortedIds(analysis.references(id));
+    return sortedIds(analysis.value(id));
 }
 
 QVector<EntityId> topologicalOrder(const QVector<EntityId> &roots, const Document &document,
-    const AnalysisReport &analysis, bool initialization, SimulationCompileResult &result)
+    const SimulationDependencyMap &analysis, bool initialization, SimulationCompileResult &result)
 {
     QVector<EntityId> order;
     QHash<EntityId, int> state;
@@ -504,14 +561,18 @@ public:
     {
     }
 
+    const SimulationDependencyMap &dependencies() const { return m_dependencies; }
+
     bool compile(SimulationCompileResult &result)
     {
         m_result = &result;
         for (const MacroDefinition &macro : m_document.macros())
             m_plan.m_macros.emplace(macro.signature(), std::make_unique<CompiledMacroDefinition>());
         m_inMacro = true;
+        m_owner = 0;
         for (const MacroDefinition &macro : m_document.macros()) {
             CompiledMacroDefinition *compiled = m_plan.m_macros.find(macro.signature())->second.get();
+            SimulationMacroDependencies dependencies;
             m_locals.clear();
             for (int index = 0; index < macro.parameters().size(); ++index)
                 m_locals.insert(macro.parameters()[index].nameKey(), index);
@@ -521,17 +582,23 @@ public:
                 compiledParameter.m_defaultFormula = compileFormula(parameter.defaultFormula());
                 if (!checkFormula(parameter.defaultFormula(), compiledParameter.m_defaultFormula, 0, result))
                     return false;
+                dependencies.defaultReferences.push_back(m_lastReferences);
+                dependencies.defaultCalls.push_back(m_lastMacroCalls);
                 compiled->m_parameters.push_back(std::move(compiledParameter));
             }
             compiled->m_formula = compileFormula(macro.formula());
             if (!checkFormula(macro.formula(), compiled->m_formula, 0, result))
                 return false;
+            dependencies.references = m_lastReferences;
+            dependencies.calls = m_lastMacroCalls;
+            m_macroDependencies.insert(macro.signature(), std::move(dependencies));
         }
         m_inMacro = false;
         m_locals.clear();
         for (const ModelElement &element : m_document.model().elements()) {
             if (element.kind() == ElementKind::Lookup)
                 continue;
+            m_owner = element.id();
             m_arrayCount = 1;
             m_dimensions = element.dimensions();
             m_shape.clear();
@@ -550,7 +617,8 @@ public:
             const Formula &definition = element.kind() == ElementKind::Stock
                 ? static_cast<const Stock &>(element).initialFormula() : element.formula();
             if (hasGenericDelay(definition.root())) {
-                const auto *call = dynamic_cast<const CallNode *>(definition.root());
+                const auto *call = definition.root()->kind() == FormulaNodeKind::Call
+                    ? static_cast<const CallNode *>(definition.root()) : nullptr;
                 if (!call || !genericDelayName(call->nameKey())) {
                     addIssue(result, element.id(), "DELAY N and SMOOTH N must be the whole equation",
                         "invalid-delayn-placement", definition.root()->span());
@@ -558,7 +626,8 @@ public:
                 }
             }
             if (hasCallNamed(definition.root(), QStringLiteral("sample_if_true"))) {
-                const auto *call = dynamic_cast<const CallNode *>(definition.root());
+                const auto *call = definition.root()->kind() == FormulaNodeKind::Call
+                    ? static_cast<const CallNode *>(definition.root()) : nullptr;
                 if (!call || call->nameKey() != "sample_if_true") {
                     addIssue(result, element.id(), "SAMPLE IF TRUE must be the whole equation",
                         "invalid-sample-if-true-placement", definition.root()->span());
@@ -568,9 +637,11 @@ public:
             compiled.formula = compileFormula(definition);
             if (!checkFormula(definition, compiled.formula, element.id(), result))
                 return false;
+            commitDependencies(element.id());
             for (const ArrayElementFormula &entry : element.elementEquations()) {
                 if (hasGenericDelay(entry.formula().root())) {
-                    const auto *call = dynamic_cast<const CallNode *>(entry.formula().root());
+                    const auto *call = entry.formula().root()->kind() == FormulaNodeKind::Call
+                        ? static_cast<const CallNode *>(entry.formula().root()) : nullptr;
                     if (!call || !genericDelayName(call->nameKey())) {
                         addIssue(result, element.id(), "DELAY N and SMOOTH N must be the whole equation",
                             "invalid-delayn-placement", entry.formula().root()->span());
@@ -578,7 +649,8 @@ public:
                     }
                 }
                 if (hasCallNamed(entry.formula().root(), QStringLiteral("sample_if_true"))) {
-                    const auto *call = dynamic_cast<const CallNode *>(entry.formula().root());
+                    const auto *call = entry.formula().root()->kind() == FormulaNodeKind::Call
+                        ? static_cast<const CallNode *>(entry.formula().root()) : nullptr;
                     if (!call || call->nameKey() != "sample_if_true") {
                         addIssue(result, element.id(), "SAMPLE IF TRUE must be the whole equation",
                             "invalid-sample-if-true-placement", entry.formula().root()->span());
@@ -590,6 +662,7 @@ public:
                 compiledEntry.formula = compileFormula(entry.formula());
                 if (!checkFormula(entry.formula(), compiledEntry.formula, element.id(), result))
                     return false;
+                commitDependencies(element.id());
                 compiled.elements.push_back(std::move(compiledEntry));
             }
             m_plan.m_formulas.emplace(element.id(), std::move(compiled));
@@ -600,6 +673,37 @@ public:
     }
 
 private:
+    void collectMacroDependencies(const SimulationMacroCall &call, QSet<SimulationMacroCall> &visited,
+        QSet<EntityId> &references) const
+    {
+        if (visited.contains(call))
+            return;
+        visited.insert(call);
+        const auto found = m_macroDependencies.constFind(call.signature);
+        if (found == m_macroDependencies.constEnd())
+            return;
+        const SimulationMacroDependencies &macro = found.value();
+        references.unite(macro.references);
+        for (const SimulationMacroCall &nested : macro.calls)
+            collectMacroDependencies(nested, visited, references);
+        for (int index = call.argumentCount; index < macro.defaultReferences.size(); ++index) {
+            references.unite(macro.defaultReferences[index]);
+            for (const SimulationMacroCall &nested : macro.defaultCalls[index])
+                collectMacroDependencies(nested, visited, references);
+        }
+    }
+
+    void commitDependencies(EntityId owner)
+    {
+        m_dependencies[owner].unite(m_lastReferences);
+        for (const SimulationMacroCall &call : m_lastMacroCalls) {
+            QSet<SimulationMacroCall> visited;
+            QSet<EntityId> references;
+            collectMacroDependencies(call, visited, references);
+            m_dependencies[owner].unite(references);
+        }
+    }
+
     std::unique_ptr<CachedValueNode> cachedValue(QString nameKey, CachedValueKind kind,
         std::vector<std::unique_ptr<FormulaNode>> arguments, SourceSpan span)
     {
@@ -619,11 +723,15 @@ private:
     {
         m_initialCalls.clear();
         m_previousCalls.clear();
+        m_currentReferences.clear();
+        m_currentMacroCalls.clear();
         CompiledFormula compiled(compileNode(formula.root()));
         compiled.m_initialCalls = std::move(m_initialCalls);
         compiled.m_previousCalls = std::move(m_previousCalls);
         m_initialCalls.clear();
         m_previousCalls.clear();
+        m_lastReferences = std::move(m_currentReferences);
+        m_lastMacroCalls = std::move(m_currentMacroCalls);
         return compiled;
     }
 
@@ -642,19 +750,22 @@ private:
             return std::make_unique<LocalReferenceNode>(node.nameKey(), m_locals.value(node.nameKey()), node.span());
         if (const FunctionSignature *signature = findFunctionSignature(node.nameKey());
             signature && signature->minArguments == 0 && signature->maxArguments == 0) {
-            if (node.nameKey() == "time")
-                return bound(node, BoundReferenceKind::Time);
-            if (node.nameKey() == "dt")
-                return bound(node, BoundReferenceKind::Dt);
-            if (node.nameKey() == "starttime")
-                return bound(node, BoundReferenceKind::StartTime);
-            if (node.nameKey() == "stoptime")
-                return bound(node, BoundReferenceKind::StopTime);
-            if (node.nameKey() == "pi")
-                return bound(node, BoundReferenceKind::Pi);
-            if (node.nameKey() == "inf")
-                return bound(node, BoundReferenceKind::Infinity);
-            return nullptr;
+            switch (signature->id) {
+            case FunctionId::Time:
+                return bound(node, ReferenceTargetKind::Time);
+            case FunctionId::Dt:
+                return bound(node, ReferenceTargetKind::Dt);
+            case FunctionId::StartTime:
+                return bound(node, ReferenceTargetKind::StartTime);
+            case FunctionId::StopTime:
+                return bound(node, ReferenceTargetKind::StopTime);
+            case FunctionId::Pi:
+                return bound(node, ReferenceTargetKind::Pi);
+            case FunctionId::Infinity:
+                return bound(node, ReferenceTargetKind::Infinity);
+            default:
+                return nullptr;
+            }
         }
         const int separator = node.nameKey().indexOf('.');
         if (separator >= 0) {
@@ -662,18 +773,21 @@ private:
             const DimensionElement *element = dimension
                 ? dimension->findElement(node.nameKey().mid(separator + 1)) : nullptr;
             if (dimension && element) {
-                return std::make_unique<BoundReferenceNode>(BoundReferenceKind::DimensionElement, node.nameKey(), 0,
+                return std::make_unique<BoundReferenceNode>(ReferenceTargetKind::DimensionElement, node.nameKey(), 0,
                     static_cast<std::size_t>(element - dimension->elements.data() + 1), node.span());
             }
         }
         if (m_document.findDimension(node.nameKey()))
-            return bound(node, BoundReferenceKind::Dimension);
-        if (const ModelElement *model = m_document.findByName(node.nameKey()))
-            return bound(node, BoundReferenceKind::Variable, model->id());
+            return bound(node, ReferenceTargetKind::Dimension);
+        if (const ModelElement *model = m_document.findByName(node.nameKey())) {
+            m_currentReferences.insert(model->id());
+            return bound(node, ReferenceTargetKind::ModelVariable, model->id());
+        }
+        addIssue(*m_result, m_owner, "Undefined variable: " + node.nameKey(), "undefined-variable", node.span());
         return nullptr;
     }
 
-    std::unique_ptr<FormulaNode> bound(const ReferenceNode &node, BoundReferenceKind kind, EntityId variable = 0,
+    std::unique_ptr<FormulaNode> bound(const ReferenceNode &node, ReferenceTargetKind kind, EntityId variable = 0,
         std::size_t element = 0)
     {
         return std::make_unique<BoundReferenceNode>(kind, node.nameKey(), variable, element, node.span());
@@ -681,6 +795,13 @@ private:
 
     std::unique_ptr<FormulaNode> call(const CallNode &node)
     {
+        const FunctionSignature *signature = findFunctionSignature(node.nameKey());
+        if (signature && (node.argumentCount() < signature->minArguments
+                || node.argumentCount() > signature->maxArguments)) {
+            addIssue(*m_result, m_owner, "Invalid argument count for function: " + node.nameKey(),
+                "invalid-arity", node.span());
+            return nullptr;
+        }
         std::vector<std::unique_ptr<FormulaNode>> arguments;
         arguments.reserve(node.argumentCount());
         for (std::size_t position = 0; position < node.argumentCount(); ++position) {
@@ -689,26 +810,28 @@ private:
                 return nullptr;
             arguments.push_back(std::move(argument));
         }
-        if (supportedStatefulName(node.nameKey())) {
+        if (signature && (signature->stateKind == FunctionStateKind::Delay
+                || signature->stateKind == FunctionStateKind::CachedValue)) {
             if (m_inMacro) {
                 addIssue(*m_result, 0, "Stateful functions inside macros are not supported", "unsupported-stateful-macro",
                     node.span());
                 return nullptr;
             }
-            const bool initial = node.nameKey() == "init" || node.nameKey() == "initial"
-                || node.nameKey() == "reinitial";
-            const bool sample = node.nameKey() == "sample_if_true";
-            const bool previous = node.nameKey() == "previous";
-            if (initial || sample || previous) {
-                const auto *previousReference = previous
-                    ? dynamic_cast<const BoundReferenceNode *>(arguments[0].get()) : nullptr;
+            const FunctionId id = signature->id;
+            const bool initial = id == FunctionId::Initial || id == FunctionId::Reinitial;
+            const bool sample = id == FunctionId::SampleIfTrue;
+            const bool previous = id == FunctionId::Previous;
+            if (signature->stateKind == FunctionStateKind::CachedValue) {
+                const auto *previousReference = previous && !arguments.empty()
+                    && arguments[0]->kind() == FormulaNodeKind::Reference
+                    ? static_cast<const ReferenceNode *>(arguments[0].get()) : nullptr;
                 if (previous && (!previousReference
-                        || previousReference->referenceKind() != BoundReferenceKind::Variable)) {
+                        || previousReference->targetKind() != ReferenceTargetKind::ModelVariable)) {
                     addIssue(*m_result, 0, "PREVIOUS requires a variable as its first argument",
                         "invalid-previous-variable", node.span());
                     return nullptr;
                 }
-                const CachedValueKind kind = node.nameKey() == "reinitial" ? CachedValueKind::Reinitial
+                const CachedValueKind kind = id == FunctionId::Reinitial ? CachedValueKind::Reinitial
                     : sample ? CachedValueKind::SampleIfTrue
                     : initial ? CachedValueKind::Initial : CachedValueKind::Previous;
                 auto compiled = cachedValue(node.nameKey(), kind, std::move(arguments), node.span());
@@ -718,14 +841,30 @@ private:
                     m_previousCalls.push_back(compiled.get());
                 return compiled;
             }
-            const bool material = node.nameKey() == "delay" || node.nameKey() == "delay1"
-                || node.nameKey() == "delay1i" || node.nameKey() == "delay3" || node.nameKey() == "delay3i"
-                || node.nameKey() == "delayn";
-            const bool generic = node.nameKey() == "delayn" || node.nameKey() == "smthn";
-            const int order = node.nameKey() == "delay3" || node.nameKey() == "delay3i"
-                || node.nameKey() == "smooth3" || node.nameKey() == "smth3" || node.nameKey() == "smooth3i" ? 3 : 1;
-            const DelayKind kind = node.nameKey() == "delay" ? DelayKind::Fixed
-                : material ? DelayKind::Material : DelayKind::Information;
+            const bool generic = genericDelayFunction(id);
+            int order = 1;
+            DelayKind kind = DelayKind::Information;
+            switch (id) {
+            case FunctionId::Delay:
+                kind = DelayKind::Fixed;
+                break;
+            case FunctionId::Delay1:
+            case FunctionId::DelayN:
+                kind = DelayKind::Material;
+                break;
+            case FunctionId::Delay3:
+                kind = DelayKind::Material;
+                order = 3;
+                break;
+            case FunctionId::Smooth3:
+                order = 3;
+                break;
+            case FunctionId::Smooth:
+            case FunctionId::SmoothN:
+                break;
+            default:
+                return nullptr;
+            }
             const std::size_t index = m_plan.m_delays.size();
             const std::size_t base = m_delaySlots;
             const std::size_t capacity = generic || kind == DelayKind::Fixed
@@ -744,21 +883,23 @@ private:
                 m_dimensions, m_shape});
             return std::make_unique<DelayNode>(node.nameKey(), index, std::move(arguments), node.span());
         }
-        if (const FunctionSignature *signature = findFunctionSignature(node.nameKey())) {
+        if (signature)
             return std::make_unique<BuiltinCallNode>(node.nameKey(), *signature, std::move(arguments), node.span());
-        }
         if (const MacroDefinition *macro = m_document.findMacro(node.nameKey(), int(node.argumentCount()), 1)) {
             const auto compiled = m_plan.m_macros.find(macro->signature());
             if (compiled == m_plan.m_macros.end())
                 return nullptr;
+            m_currentMacroCalls.insert({macro->signature(), int(node.argumentCount())});
             return std::make_unique<MacroCallNode>(node.nameKey(), compiled->second.get(), std::move(arguments),
                 node.span());
         }
         if (const ModelElement *model = m_document.findByName(node.nameKey());
             model && model->kind() == ElementKind::Lookup && model->lookup() && node.argumentCount() == 1) {
+            m_currentReferences.insert(model->id());
             return std::make_unique<LookupCallNode>(node.nameKey(), &*model->lookup(), std::move(arguments),
                 node.span());
         }
+        addIssue(*m_result, m_owner, "Unknown function: " + node.nameKey(), "unknown-function", node.span());
         return nullptr;
     }
 
@@ -766,41 +907,55 @@ private:
     {
         if (!node)
             return nullptr;
-        if (const auto *number = dynamic_cast<const NumberNode *>(node))
+        switch (node->kind()) {
+        case FormulaNodeKind::Number: {
+            const auto *number = static_cast<const NumberNode *>(node);
             return std::make_unique<NumberNode>(number->value(), node->span());
-        if (const auto *referenceNode = dynamic_cast<const ReferenceNode *>(node))
-            return reference(*referenceNode);
-        if (const auto *unary = dynamic_cast<const UnaryNode *>(node))
+        }
+        case FormulaNodeKind::Reference:
+            return reference(*static_cast<const ReferenceNode *>(node));
+        case FormulaNodeKind::Unary: {
+            const auto *unary = static_cast<const UnaryNode *>(node);
             return std::make_unique<UnaryNode>(unary->op(), compileNode(unary->operand()), node->span());
-        if (const auto *binary = dynamic_cast<const BinaryNode *>(node)) {
+        }
+        case FormulaNodeKind::Binary: {
+            const auto *binary = static_cast<const BinaryNode *>(node);
             return std::make_unique<BinaryNode>(binary->op(), compileNode(binary->left()), compileNode(binary->right()),
                 node->span());
         }
-        if (const auto *callNode = dynamic_cast<const CallNode *>(node))
-            return call(*callNode);
-        if (const auto *conditional = dynamic_cast<const ConditionalNode *>(node)) {
+        case FormulaNodeKind::Call:
+            return call(*static_cast<const CallNode *>(node));
+        case FormulaNodeKind::Conditional: {
+            const auto *conditional = static_cast<const ConditionalNode *>(node);
             return std::make_unique<ConditionalNode>(compileNode(conditional->condition()),
                 compileNode(conditional->thenExpression()), compileNode(conditional->elseExpression()), node->span());
         }
-        if (const auto *subscript = dynamic_cast<const SubscriptNode *>(node)) {
+        case FormulaNodeKind::Subscript: {
+            const auto *subscript = static_cast<const SubscriptNode *>(node);
             std::vector<std::unique_ptr<FormulaNode>> indices;
             indices.reserve(subscript->indexCount());
             for (std::size_t position = 0; position < subscript->indexCount(); ++position)
                 indices.push_back(compileNode(subscript->index(position)));
             return std::make_unique<SubscriptNode>(compileNode(subscript->target()), std::move(indices), node->span());
         }
-        if (dynamic_cast<const WildcardNode *>(node))
+        case FormulaNodeKind::Wildcard:
             return std::make_unique<WildcardNode>(node->span());
-        if (const auto *range = dynamic_cast<const RangeNode *>(node))
+        case FormulaNodeKind::Range: {
+            const auto *range = static_cast<const RangeNode *>(node);
             return std::make_unique<RangeNode>(compileNode(range->begin()), compileNode(range->end()), node->span());
-        if (const auto *position = dynamic_cast<const DimensionPositionNode *>(node))
+        }
+        case FormulaNodeKind::DimensionPosition: {
+            const auto *position = static_cast<const DimensionPositionNode *>(node);
             return std::make_unique<DimensionPositionNode>(position->position(), node->span());
-        if (const auto *literal = dynamic_cast<const ArrayLiteralNode *>(node)) {
+        }
+        case FormulaNodeKind::ArrayLiteral: {
+            const auto *literal = static_cast<const ArrayLiteralNode *>(node);
             std::vector<std::unique_ptr<FormulaNode>> values;
             values.reserve(literal->valueCount());
             for (std::size_t position = 0; position < literal->valueCount(); ++position)
                 values.push_back(compileNode(literal->value(position)));
             return std::make_unique<ArrayLiteralNode>(std::move(values), node->span());
+        }
         }
         return nullptr;
     }
@@ -808,6 +963,13 @@ private:
     const Document &m_document;
     SimulationPlan &m_plan;
     SimulationCompileResult *m_result = nullptr;
+    EntityId m_owner = 0;
+    SimulationDependencyMap m_dependencies;
+    QSet<EntityId> m_currentReferences;
+    QSet<EntityId> m_lastReferences;
+    QSet<SimulationMacroCall> m_currentMacroCalls;
+    QSet<SimulationMacroCall> m_lastMacroCalls;
+    QMap<MacroSignature, SimulationMacroDependencies> m_macroDependencies;
     QHash<QString, int> m_locals;
     QVector<QString> m_dimensions;
     QVector<std::size_t> m_shape;
@@ -841,16 +1003,21 @@ std::optional<std::size_t> ArrayLayout::physicalIndex(const QVector<std::size_t>
     return flat;
 }
 
+QVector<EntityId> SimulationPlan::references(EntityId dependent) const
+{
+    return sortedIds(m_references.value(dependent));
+}
+
 SimulationCompileResult compileSimulation(const Document &document)
 {
     SimulationCompileResult result;
     const SimulationSettings &settings = document.simulationSettings();
     if (!settings.isValid())
         addIssue(result, 0, "Simulation settings are invalid", "invalid-simulation-settings");
-    const AnalysisReport analysis = analyzeDocument(document);
-    for (const ModelIssue &issue : analysis.issues()) {
-        if (issue.severity == IssueSeverity::Error && issue.code != "algebraic-cycle")
-            result.issues.push_back(issue);
+    for (const MacroDefinition &macro : document.macros()) {
+        appendFormulaIssues(result, 0, macro.formula());
+        for (const MacroParameter &parameter : macro.parameters())
+            appendFormulaIssues(result, 0, parameter.defaultFormula());
     }
     if (const ModelElement *noiseRng = document.findByName("noise_rng"))
         addIssue(result, noiseRng->id(), "NOISE RNG is not supported", "unsupported-noise-rng");
@@ -884,10 +1051,25 @@ SimulationCompileResult compileSimulation(const Document &document)
                 "missing-simulation-equation");
             continue;
         }
-        if (definition.root())
+        if (definition.root()) {
+            appendFormulaIssues(result, id, definition);
             scanSupportedCalls(document, definition, id, result);
-        for (const ArrayElementFormula &entry : element.elementEquations())
+        }
+        for (const ArrayElementFormula &entry : element.elementEquations()) {
+            appendFormulaIssues(result, id, entry.formula());
             scanSupportedCalls(document, entry.formula(), id, result);
+        }
+        if (!element.elementEquations().empty()) {
+            std::size_t expected = 1;
+            for (const QString &name : element.dimensions()) {
+                const Dimension *dimension = document.findDimension(name);
+                if (dimension)
+                    expected *= dimension->elements.size();
+            }
+            if (element.elementEquations().size() != expected) {
+                addIssue(result, id, "Array element equations are incomplete", "incomplete-array-elements", {});
+            }
+        }
         outputs.push_back(id);
         if (element.kind() == ElementKind::Stock) {
             stocks.push_back(id);
@@ -910,13 +1092,14 @@ SimulationCompileResult compileSimulation(const Document &document)
     plan.m_settings = settings;
     plan.m_noiseSeed = noiseSeed;
     plan.m_outputOrder = outputs;
-    plan.m_initializationOrder = topologicalOrder(initializationRoots, document, analysis, true, result);
-    const QVector<EntityId> stockInitialization = topologicalOrder(stocks, document, analysis, true, result);
+    plan.m_references = compiler.dependencies();
+    plan.m_initializationOrder = topologicalOrder(initializationRoots, document, compiler.dependencies(), true, result);
+    const QVector<EntityId> stockInitialization = topologicalOrder(stocks, document, compiler.dependencies(), true, result);
     for (EntityId id : stockInitialization) {
         if (!plan.m_initializationOrder.contains(id))
             plan.m_initializationOrder.push_back(id);
     }
-    plan.m_evaluationOrder = topologicalOrder(runtimeRoots, document, analysis, false, result);
+    plan.m_evaluationOrder = topologicalOrder(runtimeRoots, document, compiler.dependencies(), false, result);
     for (const ModelElement &element : document.model().elements()) {
         if (element.dimensions().isEmpty())
             continue;
