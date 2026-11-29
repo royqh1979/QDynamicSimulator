@@ -131,6 +131,7 @@ int main(int argc, char **argv)
         {"material_n_rk4", "delayn(input, 8, 0, 8)", IntegrationMethod::RungeKutta4, false, 8},
         {"random_initial", "delayn(input, 8, RANDOM(0, 1), 8)", IntegrationMethod::Euler, false, 8},
         {"fixed", "delay(input, 0.5, 0)", IntegrationMethod::Euler, false, 50},
+        {"fixed_vensim", "delay_fixed(input, 0.5, 0)", IntegrationMethod::Euler, false, 50},
         {"continuous_delay3_rk4", "delay3(input, 8, 0)", IntegrationMethod::RungeKutta4, false, 3},
         {"material_n_array", "delayn(input, 8, 0, 8)", IntegrationMethod::Euler, true, 8},
         {"information_n_array", "smthn(input, 8, 0, 8)", IntegrationMethod::Euler, true, 8}

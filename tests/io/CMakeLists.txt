@@ -95,6 +95,10 @@ target_compile_definitions(test-simulation-results PRIVATE
     QDS_TREND_OUTPUT_PATH="${CMAKE_SOURCE_DIR}/3rdparty/test-models/tests/trend/output.csv"
     QDS_SUBSCRIPTED_TREND_MDL_PATH="${CMAKE_SOURCE_DIR}/3rdparty/test-models/tests/subscripted_trend/test_subscripted_trend.mdl"
     QDS_SUBSCRIPTED_TREND_OUTPUT_PATH="${CMAKE_SOURCE_DIR}/3rdparty/test-models/tests/subscripted_trend/output.tab"
+    QDS_DELAY_FIXED_MDL_PATH="${CMAKE_SOURCE_DIR}/3rdparty/test-models/tests/delay_fixed/test_delay_fixed.mdl"
+    QDS_DELAY_FIXED_OUTPUT_PATH="${CMAKE_SOURCE_DIR}/3rdparty/test-models/tests/delay_fixed/output.tab"
+    QDS_PIPELINE_MDL_PATH="${CMAKE_SOURCE_DIR}/3rdparty/test-models/tests/delay_pipeline/test_pipeline_delays.mdl"
+    QDS_PIPELINE_OUTPUT_PATH="${CMAKE_SOURCE_DIR}/3rdparty/test-models/tests/delay_pipeline/output.tab"
 )
 add_test(NAME io-simulation-results COMMAND test-simulation-results)
 add_dependencies(all-test-targets test-simulation-results)

@@ -210,6 +210,7 @@ void TestFormula::functionIdentities()
     };
     QCOMPARE(signature("init").id, FunctionId::Initial);
     QCOMPARE(signature("initial").id, FunctionId::Initial);
+    QCOMPARE(signature("delay_fixed").id, FunctionId::Delay);
     QCOMPARE(signature("delay1").id, FunctionId::Delay1);
     QCOMPARE(signature("delay1i").id, FunctionId::Delay1);
     QCOMPARE(signature("delay3").id, FunctionId::Delay3);

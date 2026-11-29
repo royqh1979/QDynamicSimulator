@@ -99,3 +99,4 @@
 - 修复 SAMPLE IF TRUE 和 DELAY N/SMOOTH N 嵌套在其它函数参数中时漏掉整个右端公式检查的问题。
 - 新增 INTEG/INTEGR、FORCST/FORECAST 和 TREND：支持独立标量/数组状态、分阶段依赖及 Euler/RK4；Stock 与显式 INTEG 共用积分内核，并通过 PySD/Vensim 参考序列验证。
 - SDXorg/test-models 改为随项目完整保存的固定快照，保留上游提交和 MIT 许可证；全新环境无需初始化 submodule，上游更新不会静默改变测试输入。
+- 新增 Vensim DELAY FIXED 导入与执行：MDL 中规范为 delay_fixed，与 XMILE Fixed DELAY 共用状态机，支持最短 DT 截断、可变延迟表达式及完整 Vensim 参考验证。

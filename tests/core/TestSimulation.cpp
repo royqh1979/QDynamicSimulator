@@ -1488,6 +1488,11 @@ void TestSimulation::delayFunctionBoundaries()
     QVERIFY(hasIssue(compileSimulation(nested), "invalid-delayn-placement"));
     nested.setEquation(nestedOutput, "ABS(delayn(1, 2, 1, 2))");
     QVERIFY(hasIssue(compileSimulation(nested), "invalid-delayn-placement"));
+
+    Document fixedPlacement;
+    const EntityId fixedPlacementOutput = fixedPlacement.createVariable(ElementKind::Variable);
+    fixedPlacement.setEquation(fixedPlacementOutput, "ABS(delay_fixed(1, 1, 0))");
+    QVERIFY(hasIssue(compileSimulation(fixedPlacement), "invalid-delay-fixed-placement"));
 }
 
 void TestSimulation::delayIntegrationBenchmarks()
