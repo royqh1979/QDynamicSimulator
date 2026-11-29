@@ -1,0 +1,62 @@
+{UTF-8}
+Input=
+	STEP(5, 1) - 1
+	~
+	~	|
+
+Previous Output=
+	PREVIOUS(Input, 99)
+	~
+	~	|
+
+Reinitial Output=
+	REINITIAL(Input)
+	~
+	~	|
+
+Conditional Previous=
+	IF THEN ELSE(TIME >= 1, PREVIOUS(Input, 88), 0)
+	~
+	~	|
+
+Array Input[N]=
+	N * 10
+	~
+	~	|
+
+Previous Array[N]=
+	PREVIOUS(Array Input, -1)
+	~
+	~	|
+
+N:
+	N1, N2, N3
+	~
+	~	|
+
+********************************************************
+	.Control
+********************************************************~
+		Simulation Control Parameters
+	|
+
+FINAL TIME = 2
+	~	Month
+	~	The final time for the simulation.
+	|
+
+INITIAL TIME = 0
+	~	Month
+	~	The time at which the simulation begins.
+	|
+
+SAVEPER =
+	TIME STEP
+	~	Month [0,?]
+	~	The frequency with which output is stored.
+	|
+
+TIME STEP = 1
+	~	Month [0,?]
+	~	The integration solution interval.
+	|

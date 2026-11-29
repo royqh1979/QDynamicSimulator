@@ -210,7 +210,7 @@ QDS 只保存当前 Document，不包含 SimulationRun。当前 Run 只存在于
 
 ### 4.3 原因与 Run 比较（后续分析工具）
 
-- Causes Strip 使用 Workbench Variable 在对应运行副本中的直接原因，显示该变量及 births/deaths 等原因；不能仅凭画面上的 Connector 猜测公式依赖。Variable/Flow 使用 AnalysisReport 的直接公式引用，Stock 使用与其端点相连的全部 Flow，不把 Stock 初值公式误当作运行期净流量。
+- Causes Strip 使用 Workbench Variable 在对应运行副本中的直接原因，显示该变量及 births/deaths 等原因；不能仅凭画面上的 Connector 猜测公式依赖。Variable/Flow 使用 SimulationPlan 在绑定时保存的公式引用（含宏传递依赖），Stock 使用与其端点相连的全部 Flow，不把 Stock 初值公式误当作运行期净流量；运行前不再重复调用 analyzeDocument。
 - 运行副本发布 SimulationRun 时同时保存 `EntityId → 直接原因 EntityId`，与 RunVariableInfo 一样不可变。不同历史 Run 的原因集合取并集，根变量固定为第一条，其余按当时 displayName 排序；某 Run 缺少对应原因序列时跳过该 Run，不用当前 Document 补齐或改写历史原因。数值常量原因也显示为水平线，即使它不在普通变量下拉框中。
 - `CausesStripWidget` 在结果 Dock 的 Causes 标签中按变量纵向组织独立 `TimeSeriesChartWidget`。每条使用自己的 Y 轴并叠加该变量的全部已加载 Run；X 轴范围、滚轮缩放和拖动平移在各条之间同步，双击任一条恢复全部条带的完整时间范围。Chart/Data/Causes 标签行为相互独立，不修改模型、命名结果、画布选择或加载状态。
 - Runs Compare 默认比较加载列表的前两个 Run。较新的 Run 作为新值列，次新的作为旧值列；按 nameKey 对齐数值 Constant，显示变量、单位、旧值、新值和 `new-old` 差值。仅比较 `RunVariableInfo.isConstant()` 的 Variable，Stock 初值和非数值公式不混入 Constant 表。

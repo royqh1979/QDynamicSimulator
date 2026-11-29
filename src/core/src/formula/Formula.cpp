@@ -549,7 +549,8 @@ bool isConstantFormula(QString source)
     if (!formula.issues().isEmpty() || !formula.root())
         return false;
     const FormulaNode *node = formula.root();
-    while (const auto *unary = dynamic_cast<const UnaryNode *>(node)) {
+    while (node->kind() == FormulaNodeKind::Unary) {
+        const auto *unary = static_cast<const UnaryNode *>(node);
         if (unary->op() != UnaryOperator::Positive && unary->op() != UnaryOperator::Negative)
             return false;
         node = unary->operand();
@@ -562,31 +563,53 @@ std::size_t formulaNodeCount(const FormulaNode *node)
     if (!node)
         return 0;
     std::size_t count = 1;
-    if (const auto *unary = dynamic_cast<const UnaryNode *>(node)) {
+    switch (node->kind()) {
+    case FormulaNodeKind::Unary: {
+        const auto *unary = static_cast<const UnaryNode *>(node);
         count += formulaNodeCount(unary->operand());
-    } else if (const auto *binary = dynamic_cast<const BinaryNode *>(node)) {
+        break;
+    }
+    case FormulaNodeKind::Binary: {
+        const auto *binary = static_cast<const BinaryNode *>(node);
         count += formulaNodeCount(binary->left()) + formulaNodeCount(binary->right());
-    } else if (const auto *call = dynamic_cast<const CallNode *>(node)) {
+        break;
+    }
+    case FormulaNodeKind::Call: {
+        const auto *call = static_cast<const CallNode *>(node);
         for (std::size_t index = 0; index < call->argumentCount(); ++index)
             count += formulaNodeCount(call->argument(index));
-    } else if (const auto *call = dynamic_cast<const BoundCallNode *>(node)) {
-        for (std::size_t index = 0; index < call->argumentCount(); ++index)
-            count += formulaNodeCount(call->argument(index));
-    } else if (const auto *initial = dynamic_cast<const InitialNode *>(node)) {
-        count += formulaNodeCount(initial->argument());
-    } else if (const auto *conditional = dynamic_cast<const ConditionalNode *>(node)) {
+        break;
+    }
+    case FormulaNodeKind::Conditional: {
+        const auto *conditional = static_cast<const ConditionalNode *>(node);
         count += formulaNodeCount(conditional->condition())
             + formulaNodeCount(conditional->thenExpression())
             + formulaNodeCount(conditional->elseExpression());
-    } else if (const auto *subscript = dynamic_cast<const SubscriptNode *>(node)) {
+        break;
+    }
+    case FormulaNodeKind::Subscript: {
+        const auto *subscript = static_cast<const SubscriptNode *>(node);
         count += formulaNodeCount(subscript->target());
         for (std::size_t position = 0; position < subscript->indexCount(); ++position)
             count += formulaNodeCount(subscript->index(position));
-    } else if (const auto *range = dynamic_cast<const RangeNode *>(node)) {
+        break;
+    }
+    case FormulaNodeKind::Range: {
+        const auto *range = static_cast<const RangeNode *>(node);
         count += formulaNodeCount(range->begin()) + formulaNodeCount(range->end());
-    } else if (const auto *literal = dynamic_cast<const ArrayLiteralNode *>(node)) {
+        break;
+    }
+    case FormulaNodeKind::ArrayLiteral: {
+        const auto *literal = static_cast<const ArrayLiteralNode *>(node);
         for (std::size_t position = 0; position < literal->valueCount(); ++position)
             count += formulaNodeCount(literal->value(position));
+        break;
+    }
+    case FormulaNodeKind::Number:
+    case FormulaNodeKind::Reference:
+    case FormulaNodeKind::Wildcard:
+    case FormulaNodeKind::DimensionPosition:
+        break;
     }
     return count;
 }

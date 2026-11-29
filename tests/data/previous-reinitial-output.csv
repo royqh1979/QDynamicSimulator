@@ -1,0 +1,4 @@
+Time	Input	Previous Output	Reinitial Output	Conditional Previous	Array Input[N1]	Array Input[N2]	Array Input[N3]	Previous Array[N1]	Previous Array[N2]	Previous Array[N3]
+0	-1	99	-1	0	10	20	30	-1	-1	-1
+1	4	-1	-1	-1	10	20	30	10	20	30
+2	4	4	-1	4	10	20	30	10	20	30

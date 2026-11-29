@@ -129,6 +129,9 @@ EvaluationContext EvaluationContext::derive() const
     result.delayInitialized = delayInitialized;
     result.delayTouched = delayTouched;
     result.delayOutputValid = delayOutputValid;
+    result.cachedValuePlans = cachedValuePlans;
+    result.cachedValues = cachedValues;
+    result.cachedValueInitialized = cachedValueInitialized;
     result.scope = scope;
     result.randomStreams.setDefaultSeed(randomStreams.defaultSeed());
     return std::move(result);
@@ -370,22 +373,25 @@ public:
         switch (node->kind()) {
         case FormulaNodeKind::Number:
             return success(static_cast<const NumberNode *>(node)->value());
-        case FormulaNodeKind::Reference:
-            return reference(*static_cast<const ReferenceNode *>(node));
-        case FormulaNodeKind::BoundReference:
-            return boundReference(*static_cast<const BoundReferenceNode *>(node));
-        case FormulaNodeKind::LocalReference:
-            return localReference(*static_cast<const LocalReferenceNode *>(node));
+        case FormulaNodeKind::Reference: {
+            const auto &reference = *static_cast<const ReferenceNode *>(node);
+            switch (reference.targetKind()) {
+            case ReferenceTargetKind::Unresolved:
+                return this->reference(reference);
+            case ReferenceTargetKind::MacroParameter:
+                return localReference(*static_cast<const LocalReferenceNode *>(node));
+            case ReferenceTargetKind::Self:
+                return readVariable(m_context.scope.self, reference);
+            default:
+                return boundReference(*static_cast<const BoundReferenceNode *>(node));
+            }
+        }
         case FormulaNodeKind::Unary:
             return unary(*static_cast<const UnaryNode *>(node));
         case FormulaNodeKind::Binary:
             return binary(*static_cast<const BinaryNode *>(node));
         case FormulaNodeKind::Call:
             return call(*static_cast<const CallNode *>(node));
-        case FormulaNodeKind::BoundCall:
-            return boundCall(*static_cast<const BoundCallNode *>(node));
-        case FormulaNodeKind::Initial:
-            return initial(*static_cast<const InitialNode *>(node));
         case FormulaNodeKind::Conditional:
             return conditional(*static_cast<const ConditionalNode *>(node));
         case FormulaNodeKind::Subscript:
@@ -401,21 +407,24 @@ public:
     }
 
 private:
-    EvaluationResult constant(const FormulaNode &node, const QString &nameKey)
+    EvaluationResult constant(const FormulaNode &node, FunctionId id, const QString &nameKey)
     {
-        if (nameKey == "time")
+        switch (id) {
+        case FunctionId::Time:
             return success(m_context.time);
-        if (nameKey == "dt")
+        case FunctionId::Dt:
             return success(m_context.dt);
-        if (nameKey == "starttime")
+        case FunctionId::StartTime:
             return success(m_context.startTime);
-        if (nameKey == "stoptime")
+        case FunctionId::StopTime:
             return success(m_context.stopTime);
-        if (nameKey == "pi")
+        case FunctionId::Pi:
             return success(3.14159265358979323846);
-        if (nameKey == "inf")
+        case FunctionId::Infinity:
             return success(std::numeric_limits<double>::infinity());
-        return failure(&node, "Constant is not supported: " + nameKey);
+        default:
+            return failure(&node, "Constant is not supported: " + nameKey);
+        }
     }
 
     EvaluationResult checkedValue(std::optional<Value> value, const QString &nameKey, const FormulaNode &node)
@@ -463,31 +472,31 @@ private:
 
     EvaluationResult boundReference(const BoundReferenceNode &node)
     {
-        switch (node.referenceKind()) {
-        case BoundReferenceKind::Variable:
+        switch (node.targetKind()) {
+        case ReferenceTargetKind::ModelVariable:
             if (!m_context.readEntity)
                 return failure(&node, "No variable reader for: " + node.nameKey());
             return checkedValue(m_context.readEntity(node.variable()), node.nameKey(), node);
-        case BoundReferenceKind::Dimension:
+        case ReferenceTargetKind::Dimension:
             for (std::size_t index = 0; index < m_context.scope.dimensions.size(); ++index) {
                 if (m_context.scope.dimensions[index] == node.nameKey()
                     && index < m_context.scope.indices.size())
                     return success(static_cast<double>(m_context.scope.indices[index] + 1));
             }
             return failure(&node, "Dimension requires a current array element: " + node.nameKey());
-        case BoundReferenceKind::DimensionElement:
+        case ReferenceTargetKind::DimensionElement:
             return success(static_cast<double>(node.element()));
-        case BoundReferenceKind::Time:
+        case ReferenceTargetKind::Time:
             return success(m_context.time);
-        case BoundReferenceKind::Dt:
+        case ReferenceTargetKind::Dt:
             return success(m_context.dt);
-        case BoundReferenceKind::StartTime:
+        case ReferenceTargetKind::StartTime:
             return success(m_context.startTime);
-        case BoundReferenceKind::StopTime:
+        case ReferenceTargetKind::StopTime:
             return success(m_context.stopTime);
-        case BoundReferenceKind::Pi:
+        case ReferenceTargetKind::Pi:
             return success(3.14159265358979323846);
-        case BoundReferenceKind::Infinity:
+        case ReferenceTargetKind::Infinity:
             return success(std::numeric_limits<double>::infinity());
         }
         return failure(&node, "Unknown bound reference");
@@ -510,9 +519,9 @@ private:
         }
         if (const FunctionSignature *signature = findFunctionSignature(node.nameKey());
             signature && signature->minArguments == 0 && signature->maxArguments == 0) {
-            if (node.nameKey() == "self")
+            if (signature->id == FunctionId::Self)
                 return readVariable(m_context.scope.self, node);
-            return constant(node, node.nameKey());
+            return constant(node, signature->id, node.nameKey());
         }
         const int separator = node.nameKey().indexOf('.');
         if (separator >= 0) {
@@ -805,9 +814,10 @@ private:
         for (std::size_t position = 0; position < node.indexCount(); ++position) {
             Selection selection {0, input->shape()[position] - 1, false};
             const FormulaNode *indexNode = node.index(position);
-            if (dynamic_cast<const WildcardNode *>(indexNode)) {
+            if (indexNode->kind() == FormulaNodeKind::Wildcard) {
                 selection.preserve = true;
-            } else if (const auto *range = dynamic_cast<const RangeNode *>(indexNode)) {
+            } else if (indexNode->kind() == FormulaNodeKind::Range) {
+                const auto *range = static_cast<const RangeNode *>(indexNode);
                 EvaluationResult first = evaluate(range->begin());
                 EvaluationResult last = evaluate(range->end());
                 if (!first.value)
@@ -825,48 +835,51 @@ private:
                 bool resolved = false;
                 bool preserve = false;
                 QString dimensionName;
-                if (const auto *dimensionPosition = dynamic_cast<const DimensionPositionNode *>(indexNode)) {
+                if (indexNode->kind() == FormulaNodeKind::DimensionPosition) {
+                    const auto *dimensionPosition = static_cast<const DimensionPositionNode *>(indexNode);
                     if (dimensionPosition->position() == 0
                         || dimensionPosition->position() > m_context.scope.dimensions.size())
                         return success(0.0);
                     dimensionName = m_context.scope.dimensions[dimensionPosition->position() - 1];
                     resolved = true;
-                } else if (const auto *referenceNode = dynamic_cast<const ReferenceNode *>(indexNode)) {
-                    if (hasLocal(referenceNode->nameKey())) {
-                        EvaluationResult value = reference(*referenceNode);
-                        if (!value.value)
-                            return value;
-                        const auto *number = std::get_if<double>(&*value.value);
-                        if (!number || !subscriptIndex(*number, input->shape()[position], selection.begin))
-                            return success(0.0);
-                        selection.end = selection.begin;
+                } else if (indexNode->kind() == FormulaNodeKind::Reference) {
+                    const auto *referenceNode = static_cast<const ReferenceNode *>(indexNode);
+                    if (referenceNode->targetKind() == ReferenceTargetKind::Dimension) {
+                        dimensionName = referenceNode->nameKey();
                         resolved = true;
-                    } else {
-                        const Dimension *dimension = m_context.readDimension
-                            ? m_context.readDimension(input->dimensions()[position]) : nullptr;
-                        if (!dimension)
-                            return failure(indexNode, "Unknown array dimension: " + input->dimensions()[position]);
-                        if (referenceNode->nameKey() == dimension->nameKey) {
-                            dimensionName = dimension->nameKey;
-                            resolved = true;
-                        } else if (const DimensionElement *element = dimension->findElement(referenceNode->nameKey())) {
-                            selection.begin = selection.end = static_cast<std::size_t>(element - dimension->elements.data());
-                            resolved = true;
-                        } else if (referenceNode->nameKey().contains(QChar('.'))) {
+                    } else if (referenceNode->targetKind() == ReferenceTargetKind::Unresolved) {
+                        if (hasLocal(referenceNode->nameKey())) {
                             EvaluationResult value = reference(*referenceNode);
                             if (!value.value)
                                 return value;
-                            const double number = *std::get_if<double>(&*value.value);
-                            if (!subscriptIndex(number, input->shape()[position], selection.begin))
+                            const auto *number = std::get_if<double>(&*value.value);
+                            if (!number || !subscriptIndex(*number, input->shape()[position], selection.begin))
                                 return success(0.0);
                             selection.end = selection.begin;
                             resolved = true;
+                        } else {
+                            const Dimension *dimension = m_context.readDimension
+                                ? m_context.readDimension(input->dimensions()[position]) : nullptr;
+                            if (!dimension)
+                                return failure(indexNode, "Unknown array dimension: " + input->dimensions()[position]);
+                            if (referenceNode->nameKey() == dimension->nameKey) {
+                                dimensionName = dimension->nameKey;
+                                resolved = true;
+                            } else if (const DimensionElement *element = dimension->findElement(referenceNode->nameKey())) {
+                                selection.begin = selection.end = static_cast<std::size_t>(element - dimension->elements.data());
+                                resolved = true;
+                            } else if (referenceNode->nameKey().contains(QChar('.'))) {
+                                EvaluationResult value = reference(*referenceNode);
+                                if (!value.value)
+                                    return value;
+                                const double number = *std::get_if<double>(&*value.value);
+                                if (!subscriptIndex(number, input->shape()[position], selection.begin))
+                                    return success(0.0);
+                                selection.end = selection.begin;
+                                resolved = true;
+                            }
                         }
                     }
-                } else if (const auto *bound = dynamic_cast<const BoundReferenceNode *>(indexNode);
-                    bound && bound->referenceKind() == BoundReferenceKind::Dimension) {
-                    dimensionName = bound->nameKey();
-                    resolved = true;
                 }
                 if (resolved && !dimensionName.isEmpty()) {
                     const auto scope = std::find(m_context.scope.dimensions.begin(), m_context.scope.dimensions.end(), dimensionName);
@@ -980,37 +993,40 @@ private:
     }
 
     template <typename Call>
-    EvaluationResult reduce(const Call &node, const Value &input)
+    EvaluationResult reduce(const Call &node, const Value &input, FunctionId id)
     {
         const ArrayValue *array = arrayOf(input);
         if (!array) {
             const double scalar = *std::get_if<double>(&input);
-            if (node.nameKey() == "size")
+            if (id == FunctionId::Size)
                 return success(1.0);
-            if (node.nameKey() == "stddev")
+            if (id == FunctionId::Stddev)
                 return success(0.0);
             return success(scalar);
         }
-        if (node.nameKey() == "size")
+        if (id == FunctionId::Size)
             return success(static_cast<double>(array->values().size()));
         const QVector<double> values = ArrayStorage::logicalValues(
             array->values(), array->dimensions(), array->shape(), m_context.arrayStorageOrder);
-        if (node.nameKey() == "sum")
+        switch (id) {
+        case FunctionId::Sum:
             return success(std::accumulate(values.begin(), values.end(), 0.0));
-        if (node.nameKey() == "mean")
+        case FunctionId::Mean:
             return success(std::accumulate(values.begin(), values.end(), 0.0) / values.size());
-        if (node.nameKey() == "stddev") {
+        case FunctionId::Stddev: {
             const double mean = std::accumulate(values.begin(), values.end(), 0.0) / values.size();
             double sum = 0.0;
             for (double value : values)
                 sum += (value - mean) * (value - mean);
             return success(std::sqrt(sum / values.size()));
         }
-        if (node.nameKey() == "max")
+        case FunctionId::Max:
             return success(*std::max_element(values.begin(), values.end()));
-        if (node.nameKey() == "min")
+        case FunctionId::Min:
             return success(*std::min_element(values.begin(), values.end()));
-        return failure(&node, "Unknown array reduction: " + node.nameKey());
+        default:
+            return failure(&node, "Unknown array reduction: " + node.nameKey());
+        }
     }
 
     EvaluationResult rank(const FormulaNode &node, const QVector<Value> &arguments)
@@ -1116,7 +1132,7 @@ private:
     }
 
     template <typename Call, typename Operation>
-    EvaluationResult mappedFunction(const Call &node, Operation operation)
+    EvaluationResult mappedFunction(const Call &node, FunctionId id, Operation operation)
     {
         ExecutionStack &stack = m_context.executionStack;
         const ExecutionStackGuard guard(stack);
@@ -1166,8 +1182,8 @@ private:
             outputValues[outputFlat] = std::get<double>(*mapped.value);
             return success(0.0);
         };
-        const bool ordered = node.nameKey() == "random" || node.nameKey() == "normal"
-            || node.nameKey() == "lognormal" || node.nameKey() == "poisson" || node.nameKey() == "exprnd";
+        const bool ordered = id == FunctionId::Random || id == FunctionId::Normal
+            || id == FunctionId::Lognormal || id == FunctionId::Poisson || id == FunctionId::Exprnd;
         if (ordered) {
             const QVector<std::size_t> mapping = m_context.arrayStorageOrder == ArrayStorage::Order::Canonical
                     && !std::is_sorted(dimensions.begin(), dimensions.end())
@@ -1198,38 +1214,209 @@ private:
     }
 
     template <typename Call>
-    std::optional<quint32> streamId(const Call &node, const std::array<double, ExecutionStack::maximumTimeFunctionArguments> &values) const
+    std::optional<quint32> streamId(const Call &node,
+        const std::array<double, ExecutionStack::maximumTimeFunctionArguments> &values, FunctionId id) const
     {
-        const int position = node.nameKey() == "poisson" || node.nameKey() == "exprnd" ? 1 : 2;
+        const int position = id == FunctionId::Poisson || id == FunctionId::Exprnd ? 1 : 2;
         return node.argumentCount() > position ? streamId(values[position]) : std::optional<quint32>(0);
     }
 
     EvaluationResult call(const CallNode &node)
     {
-        if (const FunctionSignature *signature = findFunctionSignature(node.nameKey()))
-            return builtin(node, *signature);
-        if (m_context.readMacro) {
-            const auto macro = m_context.readMacro(node.nameKey(), node.argumentCount(), 1);
-            if (macro) {
-                if (!macro->definition)
-                    return failure(&node, "Invalid macro definition");
-                return invokeMacro(node, *macro->definition);
+        if (node.targetKind() == CallTargetKind::Unresolved) {
+            if (const FunctionSignature *signature = findFunctionSignature(node.nameKey())) {
+                if (signature->stateKind == FunctionStateKind::None && signature->id != FunctionId::Self
+                    && signature->id != FunctionId::Lookup)
+                    return builtin(node, *signature);
+                return failure(&node, "Function is not supported: " + node.nameKey());
             }
+            if (m_context.readMacro) {
+                const auto macro = m_context.readMacro(node.nameKey(), node.argumentCount(), 1);
+                if (macro) {
+                    if (!macro->definition)
+                        return failure(&node, "Invalid macro definition");
+                    return invokeMacro(node, *macro->definition);
+                }
+            }
+            if (m_context.readLookup && node.argumentCount() == 1) {
+                return lookup(node, [this, &node](double value) -> std::optional<double> {
+                    return m_context.readLookup(node.nameKey(), value);
+                });
+            }
+            return failure(&node, "Unknown function: " + node.nameKey());
         }
-        if (m_context.readLookup && node.argumentCount() == 1) {
-            return lookup(node, [this, &node](double value) -> std::optional<double> {
-                return m_context.readLookup(node.nameKey(), value);
+
+        const auto &bound = static_cast<const BoundCallNode &>(node);
+        switch (node.targetKind()) {
+        case CallTargetKind::Builtin:
+            switch (bound.stateKind()) {
+            case FunctionStateKind::None: {
+                const auto &builtinCall = static_cast<const BuiltinCallNode &>(node);
+                return builtin(builtinCall, builtinCall.signature());
+            }
+            case FunctionStateKind::Delay:
+                return delay(static_cast<const DelayNode &>(node));
+            case FunctionStateKind::CachedValue:
+                return cachedValue(static_cast<const CachedValueNode &>(node));
+            case FunctionStateKind::IntegratedState:
+                return failure(&node, "Integrated state function is not bound");
+            }
+            break;
+        case CallTargetKind::Macro: {
+            const auto &macro = static_cast<const MacroCallNode &>(node);
+            return macro.macro() ? invokeMacro(macro, *macro.macro()) : failure(&node, "Invalid macro definition");
+        }
+        case CallTargetKind::Lookup: {
+            const auto &lookupCall = static_cast<const LookupCallNode &>(node);
+            if (!lookupCall.lookup())
+                return failure(&node, "Invalid Lookup definition");
+            return lookup(lookupCall, [&lookupCall](double value) -> std::optional<double> {
+                return lookupCall.lookup()->evaluate(value);
             });
         }
-        return failure(&node, "Unknown function: " + node.nameKey());
+        case CallTargetKind::Unresolved:
+            break;
+        }
+        return failure(&node, "Unknown bound call");
     }
 
-    EvaluationResult initial(const InitialNode &node)
+    EvaluationResult sampleIfTrue(const CachedValueNode &node)
     {
-        if (!m_context.delayPlans || !m_context.delayLevels || !m_context.delayInitialized
-            || node.state() >= m_context.delayPlans->size())
+        if (!m_context.cachedValuePlans || !m_context.cachedValues || !m_context.cachedValueInitialized
+            || node.state() >= m_context.cachedValuePlans->size())
+            return failure(&node, "Invalid SAMPLE IF TRUE state binding");
+        const CachedValuePlan &plan = m_context.cachedValuePlans->at(node.state());
+        if (m_context.scope.elementIndex >= plan.count)
+            return failure(&node, "Invalid SAMPLE IF TRUE array element");
+        EvaluationResult condition = evaluate(node.argument(0));
+        if (!condition.value)
+            return condition;
+        const ArrayElementView conditionView(m_context, *condition.value, plan.dimensions, plan.shape);
+        if (!conditionView.valid())
+            return failure(&node, "Invalid SAMPLE IF TRUE condition");
+
+        const bool currentElement = !m_context.scope.indices.isEmpty();
+        const std::size_t firstFlat = currentElement ? m_context.scope.elementIndex : 0;
+        const std::size_t count = currentElement ? 1 : plan.count;
+        bool needInput = false;
+        bool needInitial = false;
+        for (std::size_t offset = 0; offset < count; ++offset) {
+            const std::size_t flat = firstFlat + offset;
+            const auto selected = conditionView.at(flat);
+            if (!selected)
+                return failure(&node, "Invalid SAMPLE IF TRUE condition");
+            if (truth(*selected)) {
+                needInput = true;
+            } else if (!m_context.cachedValueInitialized->at(plan.base + flat)) {
+                needInitial = true;
+            }
+        }
+
+        EvaluationResult input;
+        std::optional<ArrayElementView> inputView;
+        if (needInput) {
+            input = evaluate(node.argument(1));
+            if (!input.value)
+                return input;
+            inputView.emplace(m_context, *input.value, plan.dimensions, plan.shape);
+            if (!inputView->valid())
+                return failure(&node, "Invalid SAMPLE IF TRUE input");
+        }
+        EvaluationResult initial;
+        std::optional<ArrayElementView> initialView;
+        if (needInitial) {
+            initial = evaluate(node.argument(2));
+            if (!initial.value)
+                return initial;
+            initialView.emplace(m_context, *initial.value, plan.dimensions, plan.shape);
+            if (!initialView->valid())
+                return failure(&node, "Invalid SAMPLE IF TRUE initial value");
+        }
+
+        const bool singleValue = currentElement || plan.dimensions.isEmpty();
+        QVector<double> outputValues;
+        if (!singleValue)
+            outputValues.reserve(static_cast<int>(count));
+        for (std::size_t offset = 0; offset < count; ++offset) {
+            const std::size_t flat = firstFlat + offset;
+            const std::size_t slot = plan.base + flat;
+            const auto selected = conditionView.at(flat);
+            if (truth(*selected)) {
+                const auto value = inputView->at(flat);
+                if (!value)
+                    return failure(&node, "Invalid SAMPLE IF TRUE input");
+                (*m_context.cachedValues)[slot] = *value;
+                (*m_context.cachedValueInitialized)[slot] = true;
+            } else if (!m_context.cachedValueInitialized->at(slot)) {
+                const auto value = initialView->at(flat);
+                if (!value)
+                    return failure(&node, "Invalid SAMPLE IF TRUE initial value");
+                (*m_context.cachedValues)[slot] = *value;
+                (*m_context.cachedValueInitialized)[slot] = true;
+            }
+            if (!singleValue)
+                outputValues.push_back(m_context.cachedValues->at(slot));
+        }
+        if (singleValue)
+            return success(m_context.cachedValues->at(plan.base + firstFlat));
+        return success(ArrayValue {plan.dimensions, plan.shape, std::move(outputValues)});
+    }
+
+    EvaluationResult previousValue(const CachedValueNode &node)
+    {
+        if (!m_context.cachedValuePlans || !m_context.cachedValues || !m_context.cachedValueInitialized
+            || node.state() >= m_context.cachedValuePlans->size())
+            return failure(&node, "Invalid PREVIOUS state binding");
+        const CachedValuePlan &plan = m_context.cachedValuePlans->at(node.state());
+        if (m_context.scope.elementIndex >= plan.count)
+            return failure(&node, "Invalid PREVIOUS array element");
+        const bool currentElement = !m_context.scope.indices.isEmpty();
+        const std::size_t firstFlat = currentElement ? m_context.scope.elementIndex : 0;
+        const std::size_t count = currentElement ? 1 : plan.count;
+        bool initialize = false;
+        for (std::size_t offset = 0; offset < count; ++offset)
+            initialize = initialize || !m_context.cachedValueInitialized->at(plan.base + firstFlat + offset);
+        if (initialize) {
+            EvaluationResult initial = evaluate(node.argument(1));
+            if (!initial.value)
+                return initial;
+            const ArrayElementView initialView(m_context, *initial.value, plan.dimensions, plan.shape);
+            if (!initialView.valid())
+                return failure(&node, "Invalid PREVIOUS initial value");
+            for (std::size_t offset = 0; offset < count; ++offset) {
+                const std::size_t flat = firstFlat + offset;
+                const std::size_t slot = plan.base + flat;
+                if (m_context.cachedValueInitialized->at(slot))
+                    continue;
+                const auto value = initialView.at(flat);
+                if (!value)
+                    return failure(&node, "Invalid PREVIOUS initial value");
+                (*m_context.cachedValues)[slot] = *value;
+                (*m_context.cachedValueInitialized)[slot] = true;
+            }
+        }
+        if (currentElement || plan.dimensions.isEmpty())
+            return success(m_context.cachedValues->at(plan.base + firstFlat));
+        QVector<double> values;
+        values.reserve(static_cast<int>(plan.count));
+        for (std::size_t index = 0; index < plan.count; ++index)
+            values.push_back(m_context.cachedValues->at(plan.base + index));
+        return success(ArrayValue {plan.dimensions, plan.shape, std::move(values)});
+    }
+
+    EvaluationResult cachedValue(const CachedValueNode &node)
+    {
+        if (node.cachedValueKind() == CachedValueKind::Previous)
+            return previousValue(node);
+        if (node.cachedValueKind() == CachedValueKind::SampleIfTrue)
+            return sampleIfTrue(node);
+        if (node.cachedValueKind() != CachedValueKind::Initial
+            && node.cachedValueKind() != CachedValueKind::Reinitial)
+            return failure(&node, "Unsupported cached value function");
+        if (!m_context.cachedValuePlans || !m_context.cachedValues || !m_context.cachedValueInitialized
+            || node.state() >= m_context.cachedValuePlans->size())
             return failure(&node, "Invalid INITIAL state binding");
-        const DelayPlan &plan = m_context.delayPlans->at(node.state());
+        const CachedValuePlan &plan = m_context.cachedValuePlans->at(node.state());
         if (m_context.scope.elementIndex >= plan.count)
             return failure(&node, "Invalid INITIAL array element");
         const bool currentElement = !m_context.scope.indices.isEmpty();
@@ -1237,12 +1424,12 @@ private:
         const std::size_t count = currentElement ? 1 : plan.count;
         bool initialize = false;
         for (std::size_t offset = 0; offset < count; ++offset)
-            initialize = initialize || !m_context.delayInitialized->at(plan.base + firstFlat + offset);
+            initialize = initialize || !m_context.cachedValueInitialized->at(plan.base + firstFlat + offset);
 
         if (initialize) {
             if (!m_context.initialization)
                 return failure(&node, "INITIAL state was not initialized");
-            EvaluationResult input = evaluate(node.argument());
+            EvaluationResult input = evaluate(node.argument(0));
             if (!input.value)
                 return input;
             const ArrayElementView inputView(m_context, *input.value, plan.dimensions, plan.shape);
@@ -1251,33 +1438,33 @@ private:
             for (std::size_t offset = 0; offset < count; ++offset) {
                 const std::size_t flat = firstFlat + offset;
                 const std::size_t slot = plan.base + flat;
-                if (m_context.delayInitialized->at(slot))
+                if (m_context.cachedValueInitialized->at(slot))
                     continue;
                 const auto value = inputView.at(flat);
                 if (!value)
                     return failure(&node, "Invalid INITIAL array element");
-                (*m_context.delayLevels)[slot] = *value;
-                (*m_context.delayInitialized)[slot] = true;
+                (*m_context.cachedValues)[slot] = *value;
+                (*m_context.cachedValueInitialized)[slot] = true;
             }
         }
 
         if (currentElement || plan.dimensions.isEmpty())
-            return success(m_context.delayLevels->at(plan.base + firstFlat));
+            return success(m_context.cachedValues->at(plan.base + firstFlat));
         QVector<double> values;
         values.reserve(static_cast<int>(plan.count));
         for (std::size_t index = 0; index < plan.count; ++index)
-            values.push_back(m_context.delayLevels->at(plan.base + index));
+            values.push_back(m_context.cachedValues->at(plan.base + index));
         return success(ArrayValue {plan.dimensions, plan.shape, std::move(values)});
     }
 
-    EvaluationResult delay(const BoundCallNode &node)
+    EvaluationResult delay(const DelayNode &node)
     {
         if (!m_context.delayPlans || !m_context.delayLevels || !m_context.delayInputs || !m_context.delayTimes
             || !m_context.delayCurrentTimes || !m_context.delayOutputs || !m_context.delayOrders
             || !m_context.delayInitialized || !m_context.delayTouched || !m_context.delayOutputValid
-            || !m_context.delayPointers || node.delay() >= m_context.delayPlans->size())
+            || !m_context.delayPointers || node.state() >= m_context.delayPlans->size())
             return failure(&node, "Invalid delay state binding");
-        const DelayPlan &plan = m_context.delayPlans->at(node.delay());
+        const DelayPlan &plan = m_context.delayPlans->at(node.state());
         if (m_context.scope.elementIndex >= plan.count)
             return failure(&node, "Invalid delay array element");
 
@@ -1445,52 +1632,43 @@ private:
         return success(ArrayValue {dimensions, shape, std::move(outputValues)});
     }
 
-    EvaluationResult boundCall(const BoundCallNode &node)
-    {
-        switch (node.callKind()) {
-        case BoundCallKind::Builtin:
-            return builtin(node, node.signature());
-        case BoundCallKind::Macro:
-            return node.macro() ? invokeMacro(node, *node.macro()) : failure(&node, "Invalid macro definition");
-        case BoundCallKind::Lookup:
-            if (!node.lookup())
-                return failure(&node, "Invalid Lookup definition");
-            return lookup(node, [&node](double value) -> std::optional<double> {
-                return node.lookup()->evaluate(value);
-            });
-        case BoundCallKind::Delay:
-            return delay(node);
-        }
-        return failure(&node, "Unknown bound call");
-    }
-
     template <typename Call>
     EvaluationResult builtin(const Call &node, const FunctionSignature &signature)
     {
         if (node.argumentCount() < signature.minArguments || node.argumentCount() > signature.maxArguments)
             return failure(&node, "Invalid argument count for function: " + node.nameKey());
-        if (signature.category == FunctionCategory::Time || node.nameKey() == "pi" || node.nameKey() == "inf")
-            return constant(node, node.nameKey());
-        if (node.nameKey() == "if_then_else") {
+        const FunctionId id = signature.id;
+        switch (id) {
+        case FunctionId::Time:
+        case FunctionId::Dt:
+        case FunctionId::StartTime:
+        case FunctionId::StopTime:
+        case FunctionId::Pi:
+        case FunctionId::Infinity:
+            return constant(node, id, node.nameKey());
+        default:
+            break;
+        }
+        if (id == FunctionId::IfThenElse) {
             EvaluationResult condition = evaluate(node.argument(0));
             if (!condition.value)
                 return condition;
             return select(*condition.value, node.argument(1), node.argument(2), node);
         }
-        if (node.nameKey() == "step") {
-            return mappedFunction(node, [this](const std::array<double, ExecutionStack::maximumTimeFunctionArguments> &values) {
+        if (id == FunctionId::Step) {
+            return mappedFunction(node, id, [this](const std::array<double, ExecutionStack::maximumTimeFunctionArguments> &values) {
                 return m_context.inputTime + m_context.inputDt / 2.0 > values[1] ? values[0] : 0.0;
             });
         }
-        if (node.nameKey() == "pulse") {
-            return mappedFunction(node, [this](const std::array<double, ExecutionStack::maximumTimeFunctionArguments> &values) {
+        if (id == FunctionId::Pulse) {
+            return mappedFunction(node, id, [this](const std::array<double, ExecutionStack::maximumTimeFunctionArguments> &values) {
                 const double width = values[1] == 0.0 ? m_context.inputDt : values[1];
                 const double time = m_context.inputTime + m_context.inputDt / 2.0;
                 return time > values[0] && time < values[0] + width ? 1.0 : 0.0;
             });
         }
-        if (node.nameKey() == "pulse_train") {
-            return mappedFunction(node, [this](const std::array<double, ExecutionStack::maximumTimeFunctionArguments> &values) {
+        if (id == FunctionId::PulseTrain) {
+            return mappedFunction(node, id, [this](const std::array<double, ExecutionStack::maximumTimeFunctionArguments> &values) {
                 const double time = m_context.inputTime + m_context.inputDt / 2.0;
                 const double width = values[1] <= m_context.inputDt ? m_context.inputDt : values[1];
                 if (time <= values[0] || time > values[3])
@@ -1503,8 +1681,8 @@ private:
                 return phase >= 0.0 && phase < width ? 1.0 : 0.0;
             });
         }
-        if (node.nameKey() == "ramp") {
-            return mappedFunction(node, [this](const std::array<double, ExecutionStack::maximumTimeFunctionArguments> &values) {
+        if (id == FunctionId::Ramp) {
+            return mappedFunction(node, id, [this](const std::array<double, ExecutionStack::maximumTimeFunctionArguments> &values) {
                 if (m_context.inputTime <= values[1])
                     return 0.0;
                 if (m_context.inputTime < values[2])
@@ -1512,15 +1690,15 @@ private:
                 return values[0] * (values[2] - values[1]);
             });
         }
-        if (node.nameKey() == "random") {
-            return mappedFunction(node, [this, &node](const std::array<double, ExecutionStack::maximumTimeFunctionArguments> &values)
+        if (id == FunctionId::Random) {
+            return mappedFunction(node, id, [this, &node, id](const std::array<double, ExecutionStack::maximumTimeFunctionArguments> &values)
                 -> std::optional<double> {
                 if (!std::isfinite(values[0]) || !std::isfinite(values[1]) || values[0] >= values[1])
                     return std::nullopt;
-                const auto id = streamId(node, values);
-                if (!id)
+                const auto stream = streamId(node, values, id);
+                if (!stream)
                     return std::nullopt;
-                auto &random = m_context.randomStreams.stream(*id);
+                auto &random = m_context.randomStreams.stream(*stream);
                 std::uniform_real_distribution<double> distribution(0.0, 1.0);
                 for (int attempt = 0; attempt < maximumRandomAttempts; ++attempt) {
                     const double unit = distribution(random);
@@ -1533,27 +1711,27 @@ private:
                 return std::nullopt;
             });
         }
-        if (node.nameKey() == "normal") {
-            return mappedFunction(node, [this, &node](const std::array<double, ExecutionStack::maximumTimeFunctionArguments> &values)
+        if (id == FunctionId::Normal) {
+            return mappedFunction(node, id, [this, &node, id](const std::array<double, ExecutionStack::maximumTimeFunctionArguments> &values)
                 -> std::optional<double> {
                 if (!std::isfinite(values[0]) || !std::isfinite(values[1]) || values[1] < 0.0)
                     return std::nullopt;
-                const auto id = streamId(node, values);
-                if (!id)
+                const auto stream = streamId(node, values, id);
+                if (!stream)
                     return std::nullopt;
                 if (values[1] == 0.0)
                     return values[0];
-                return std::normal_distribution<double>(values[0], values[1])(m_context.randomStreams.stream(*id));
+                return std::normal_distribution<double>(values[0], values[1])(m_context.randomStreams.stream(*stream));
             });
         }
-        if (node.nameKey() == "lognormal") {
-            return mappedFunction(node, [this, &node](const std::array<double, ExecutionStack::maximumTimeFunctionArguments> &values)
+        if (id == FunctionId::Lognormal) {
+            return mappedFunction(node, id, [this, &node, id](const std::array<double, ExecutionStack::maximumTimeFunctionArguments> &values)
                 -> std::optional<double> {
                 if (!std::isfinite(values[0]) || !std::isfinite(values[1]) || values[1] < 0.0
                     || values[0] < 0.0 || (values[0] == 0.0 && values[1] != 0.0))
                     return std::nullopt;
-                const auto id = streamId(node, values);
-                if (!id)
+                const auto stream = streamId(node, values, id);
+                if (!stream)
                     return std::nullopt;
                 if (values[0] == 0.0 || values[1] == 0.0)
                     return values[0];
@@ -1561,41 +1739,38 @@ private:
                 const double sigmaSquared = std::log1p(ratio * ratio);
                 const double mu = std::log(values[0]) - sigmaSquared / 2.0;
                 const double transformed = std::normal_distribution<double>(mu, std::sqrt(sigmaSquared))(
-                    m_context.randomStreams.stream(*id));
+                    m_context.randomStreams.stream(*stream));
                 return std::exp(transformed);
             });
         }
-        if (node.nameKey() == "poisson") {
-            return mappedFunction(node, [this, &node](const std::array<double, ExecutionStack::maximumTimeFunctionArguments> &values)
+        if (id == FunctionId::Poisson) {
+            return mappedFunction(node, id, [this, &node, id](const std::array<double, ExecutionStack::maximumTimeFunctionArguments> &values)
                 -> std::optional<double> {
                 if (!std::isfinite(values[0]) || values[0] < 0.0)
                     return std::nullopt;
-                const auto id = streamId(node, values);
-                if (!id)
+                const auto stream = streamId(node, values, id);
+                if (!stream)
                     return std::nullopt;
                 if (values[0] == 0.0)
                     return 0.0;
                 return static_cast<double>(std::poisson_distribution<int>(values[0])(
-                    m_context.randomStreams.stream(*id)));
+                    m_context.randomStreams.stream(*stream)));
             });
         }
-        if (node.nameKey() == "exprnd") {
-            return mappedFunction(node, [this, &node](const std::array<double, ExecutionStack::maximumTimeFunctionArguments> &values)
+        if (id == FunctionId::Exprnd) {
+            return mappedFunction(node, id, [this, &node, id](const std::array<double, ExecutionStack::maximumTimeFunctionArguments> &values)
                 -> std::optional<double> {
                 if (!std::isfinite(values[0]) || values[0] <= 0.0)
                     return std::nullopt;
-                const auto id = streamId(node, values);
-                if (!id)
+                const auto stream = streamId(node, values, id);
+                if (!stream)
                     return std::nullopt;
                 return std::exponential_distribution<double>(1.0 / values[0])(
-                    m_context.randomStreams.stream(*id));
+                    m_context.randomStreams.stream(*stream));
             });
         }
-        const bool arrayReduction = node.nameKey() == "sum" || node.nameKey() == "mean" || node.nameKey() == "stddev"
-            || node.nameKey() == "size";
-        if (signature.category != FunctionCategory::Mathematical && node.nameKey() != "log"
-            && !arrayReduction && node.nameKey() != "rank")
-            return failure(&node, "Function is not supported: " + node.nameKey());
+        const bool arrayReduction = id == FunctionId::Sum || id == FunctionId::Mean || id == FunctionId::Stddev
+            || id == FunctionId::Size;
 
         QVector<Value> arguments;
         arguments.reserve(node.argumentCount());
@@ -1606,15 +1781,15 @@ private:
             arguments.push_back(std::move(*value.value));
         }
         if (arrayReduction)
-            return reduce(node, arguments[0]);
-        if (node.nameKey() == "xidz" || node.nameKey() == "zidz") {
+            return reduce(node, arguments[0], id);
+        if (id == FunctionId::Xidz || id == FunctionId::Zidz) {
             EvaluationResult quotient = elementwise(arguments[0], arguments[1], node,
                 [](double numerator, double denominator) { return numerator / denominator; });
             if (!quotient.value)
                 return quotient;
             if (const auto *denominator = std::get_if<double>(&arguments[1])) {
                 if (*denominator == 0.0)
-                    return node.nameKey() == "zidz" ? success(0.0) : success(arguments[2]);
+                    return id == FunctionId::Zidz ? success(0.0) : success(arguments[2]);
                 return quotient;
             }
             Value zero = 0.0;
@@ -1622,32 +1797,35 @@ private:
                 [](double denominator, double zeroValue) { return denominator == zeroValue ? 1.0 : 0.0; });
             if (!missing.value)
                 return missing;
-            return elementwise(*missing.value, node.nameKey() == "zidz" ? zero : arguments[2], *quotient.value, node);
+            return elementwise(*missing.value, id == FunctionId::Zidz ? zero : arguments[2], *quotient.value, node);
         }
-        if (node.nameKey() == "rank")
+        if (id == FunctionId::Rank)
             return rank(node, arguments);
-        if ((node.nameKey() == "max" || node.nameKey() == "min") && arguments.size() == 1 && arrayOf(arguments[0]))
-            return reduce(node, arguments[0]);
+        if ((id == FunctionId::Max || id == FunctionId::Min) && arguments.size() == 1 && arrayOf(arguments[0]))
+            return reduce(node, arguments[0], id);
         const double first = std::get_if<double>(&arguments[0]) ? *std::get_if<double>(&arguments[0]) : 0.0;
-        if (node.nameKey() == "max" || node.nameKey() == "min") {
-            const bool maximum = node.nameKey() == "max";
+        if (id == FunctionId::Max || id == FunctionId::Min) {
+            const bool maximum = id == FunctionId::Max;
             return elementwise(arguments[0], arguments.size() == 1 ? arguments[0] : arguments[1], node,
                 [maximum](double left, double right) { return maximum ? std::max(left, right) : std::min(left, right); });
         }
-        return elementwise(arguments[0], node, [&node, first](double value) {
-            if (node.nameKey() == "abs") return std::abs(value);
-            if (node.nameKey() == "arccos") return std::acos(value);
-            if (node.nameKey() == "arcsin") return std::asin(value);
-            if (node.nameKey() == "arctan") return std::atan(value);
-            if (node.nameKey() == "cos") return std::cos(value);
-            if (node.nameKey() == "exp") return std::exp(value);
-            if (node.nameKey() == "int") return std::floor(value);
-            if (node.nameKey() == "ln" || node.nameKey() == "log") return std::log(value);
-            if (node.nameKey() == "log10") return std::log10(value);
-            if (node.nameKey() == "sin") return std::sin(value);
-            if (node.nameKey() == "sqrt") return std::sqrt(value);
-            if (node.nameKey() == "tan") return std::tan(value);
-            return first;
+        return elementwise(arguments[0], node, [id, first](double value) {
+            switch (id) {
+            case FunctionId::Abs: return std::abs(value);
+            case FunctionId::Arccos: return std::acos(value);
+            case FunctionId::Arcsin: return std::asin(value);
+            case FunctionId::Arctan: return std::atan(value);
+            case FunctionId::Cos: return std::cos(value);
+            case FunctionId::Exp: return std::exp(value);
+            case FunctionId::Int: return std::floor(value);
+            case FunctionId::Ln:
+            case FunctionId::Log: return std::log(value);
+            case FunctionId::Log10: return std::log10(value);
+            case FunctionId::Sin: return std::sin(value);
+            case FunctionId::Sqrt: return std::sqrt(value);
+            case FunctionId::Tan: return std::tan(value);
+            default: return first;
+            }
         });
     }
 

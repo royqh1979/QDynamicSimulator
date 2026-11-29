@@ -393,6 +393,7 @@ QString normalizeExpression(const QString &expression, const QVector<Symbol> &sy
             static const Symbol pulseTrain {QStringLiteral("PULSE TRAIN"), QStringLiteral("pulse_train")};
             static const Symbol delayN {QStringLiteral("DELAY N"), QStringLiteral("delayn")};
             static const Symbol smoothN {QStringLiteral("SMOOTH N"), QStringLiteral("smthn")};
+            static const Symbol sampleIfTrue {QStringLiteral("SAMPLE IF TRUE"), QStringLiteral("sample_if_true")};
             int end = index;
             if (matchSymbolAt(expression, index, ifThenElse.displayName, end)) {
                 result += ifThenElse.nameKey;
@@ -411,6 +412,11 @@ QString normalizeExpression(const QString &expression, const QVector<Symbol> &sy
             }
             if (matchSymbolAt(expression, index, smoothN.displayName, end)) {
                 result += smoothN.nameKey;
+                index = end;
+                continue;
+            }
+            if (matchSymbolAt(expression, index, sampleIfTrue.displayName, end)) {
+                result += sampleIfTrue.nameKey;
                 index = end;
                 continue;
             }

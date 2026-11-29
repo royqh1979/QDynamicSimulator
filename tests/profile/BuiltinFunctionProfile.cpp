@@ -12,7 +12,7 @@ using namespace qds::core;
 
 namespace {
 
-int profileInitial(int iterations, int arraySize, bool array, QTextStream &out)
+int profileInitial(int iterations, int arraySize, bool array, CachedValueKind kind, QTextStream &out)
 {
     Document document;
     document.defineDimension("N", arraySize);
@@ -24,17 +24,9 @@ int profileInitial(int iterations, int arraySize, bool array, QTextStream &out)
                               : Value(3.0);
     const QVector<QString> dimensions = array ? QVector<QString> {"n"} : QVector<QString> {};
     const QVector<std::size_t> shape = array ? QVector<std::size_t> {count} : QVector<std::size_t> {};
-    const QVector<DelayPlan> plans {{DelayKind::Initial, count, 0, 1, false, false, dimensions, shape}};
-    QVector<double> levels(static_cast<int>(count), 0.0);
-    QVector<double> inputs(static_cast<int>(count), 0.0);
-    QVector<double> times(static_cast<int>(count), 0.0);
-    QVector<double> currentTimes(static_cast<int>(count), 0.0);
-    QVector<double> outputs(static_cast<int>(count), 0.0);
-    QVector<int> orders(static_cast<int>(count), 1);
-    QVector<int> pointers(static_cast<int>(count), 0);
+    const QVector<CachedValuePlan> plans {{count, 0, dimensions, shape}};
+    QVector<double> cachedValues(static_cast<int>(count), 0.0);
     QVector<bool> initialized(static_cast<int>(count), false);
-    QVector<bool> touched(static_cast<int>(count), false);
-    QVector<bool> outputValid(static_cast<int>(count), false);
     int inputReads = 0;
     EvaluationContext context;
     context.readDimension = [&document](const QString &name) { return document.findDimension(name); };
@@ -42,24 +34,17 @@ int profileInitial(int iterations, int arraySize, bool array, QTextStream &out)
         ++inputReads;
         return id == 1 ? std::optional<Value>(input) : std::nullopt;
     };
-    context.delayPlans = &plans;
-    context.delayLevels = &levels;
-    context.delayInputs = &inputs;
-    context.delayTimes = &times;
-    context.delayCurrentTimes = &currentTimes;
-    context.delayOutputs = &outputs;
-    context.delayOrders = &orders;
-    context.delayPointers = &pointers;
-    context.delayInitialized = &initialized;
-    context.delayTouched = &touched;
-    context.delayOutputValid = &outputValid;
+    context.cachedValuePlans = &plans;
+    context.cachedValues = &cachedValues;
+    context.cachedValueInitialized = &initialized;
     if (array)
         context.scope = {dimensions, {0}, QStringLiteral("output"), 0};
 
     std::vector<std::unique_ptr<FormulaNode>> arguments;
     arguments.push_back(std::make_unique<BoundReferenceNode>(
-        BoundReferenceKind::Variable, QStringLiteral("input"), 1, 0, SourceSpan {}));
-    const InitialNode formula(std::size_t {0}, std::move(arguments[0]), SourceSpan {});
+        ReferenceTargetKind::ModelVariable, QStringLiteral("input"), 1, 0, SourceSpan {}));
+    const CachedValueNode formula(kind == CachedValueKind::Reinitial ? QStringLiteral("reinitial")
+            : QStringLiteral("initial"), kind, std::size_t {0}, std::move(arguments), SourceSpan {});
     context.initialization = true;
     for (std::size_t flat = 0; flat < count; ++flat) {
         context.scope.elementIndex = flat;
@@ -88,10 +73,168 @@ int profileInitial(int iterations, int arraySize, bool array, QTextStream &out)
     const double expected = array ? count * (count + 1.0) / 2.0 : 3.0;
     if (std::abs(checksum / iterations - expected) > 1e-9)
         return 9;
-    out << (array ? "initial_array" : "initial_scalar") << ',' << iterations << ',' << arraySize << ','
+    out << (kind == CachedValueKind::Reinitial ? (array ? "reinitial_array" : "reinitial_scalar")
+            : (array ? "initial_array" : "initial_scalar"))
+        << ',' << iterations << ',' << arraySize << ','
         << QString::number(elapsedNs / 1e6, 'f', 6) << ','
         << QString::number(elapsedNs / double(iterations), 'f', 3) << ','
         << QString::number(checksum / iterations, 'g', 17) << ',' << initializationReads << '\n';
+    return 0;
+}
+
+int profileSample(int iterations, int arraySize, bool array, bool update, QTextStream &out)
+{
+    const std::size_t count = array ? static_cast<std::size_t>(arraySize) : 1;
+    const QVector<QString> dimensions = array ? QVector<QString> {"n"} : QVector<QString> {};
+    const QVector<std::size_t> shape = array ? QVector<std::size_t> {count} : QVector<std::size_t> {};
+    QVector<double> inputValues(arraySize, 3.0);
+    QVector<double> initialValues(arraySize, -1.0);
+    const Value input = array ? Value(ArrayValue {dimensions, shape, inputValues}) : Value(3.0);
+    const Value initial = array ? Value(ArrayValue {dimensions, shape, initialValues}) : Value(-1.0);
+    const QVector<CachedValuePlan> plans {{count, 0, dimensions, shape}};
+    QVector<double> cachedValues(static_cast<int>(count), 0.0);
+    QVector<bool> initialized(static_cast<int>(count), false);
+    int conditionReads = 0;
+    int inputReads = 0;
+    int initialReads = 0;
+    EvaluationContext context;
+    context.readEntity = [&](EntityId id) -> std::optional<Value> {
+        if (id == 1) {
+            ++conditionReads;
+            return update ? 1.0 : 0.0;
+        }
+        if (id == 2) {
+            ++inputReads;
+            return input;
+        }
+        if (id == 3) {
+            ++initialReads;
+            return initial;
+        }
+        return std::nullopt;
+    };
+    context.cachedValuePlans = &plans;
+    context.cachedValues = &cachedValues;
+    context.cachedValueInitialized = &initialized;
+    if (array)
+        context.scope = {dimensions, {0}, QStringLiteral("output"), 0};
+
+    std::vector<std::unique_ptr<FormulaNode>> arguments;
+    for (const EntityId id : {EntityId {1}, EntityId {2}, EntityId {3}}) {
+        arguments.push_back(std::make_unique<BoundReferenceNode>(
+            ReferenceTargetKind::ModelVariable, QStringLiteral("input"), id, 0, SourceSpan {}));
+    }
+    const CachedValueNode formula(QStringLiteral("sample_if_true"), CachedValueKind::SampleIfTrue, std::size_t {0},
+        std::move(arguments), SourceSpan {});
+    for (std::size_t flat = 0; flat < count; ++flat) {
+        context.scope.elementIndex = flat;
+        if (!evaluateFormula(&formula, context).value)
+            return 40;
+    }
+    const int initialConditionReads = conditionReads;
+    const int initialInputReads = inputReads;
+    const int initialInitialReads = initialReads;
+
+    QElapsedTimer timer;
+    timer.start();
+    double checksum = 0.0;
+    for (int iteration = 0; iteration < iterations; ++iteration) {
+        for (std::size_t flat = 0; flat < count; ++flat) {
+            context.scope.elementIndex = flat;
+            const EvaluationResult result = evaluateFormula(&formula, context);
+            if (!result.value)
+                return 41;
+            checksum += *std::get_if<double>(&*result.value);
+        }
+    }
+    const qint64 elapsedNs = timer.nsecsElapsed();
+    const qint64 expectedReads = static_cast<qint64>(iterations) * count;
+    if (conditionReads - initialConditionReads != expectedReads
+        || inputReads - initialInputReads != (update ? expectedReads : 0)
+        || initialReads != initialInitialReads)
+        return 42;
+    const double expected = update ? (array ? 3.0 * count : 3.0) : (array ? -1.0 * count : -1.0);
+    if (std::abs(checksum / iterations - expected) > 1e-9)
+        return 43;
+    out << (array ? (update ? "sample_update_array" : "sample_hold_array")
+            : (update ? "sample_update_scalar" : "sample_hold_scalar"))
+        << ',' << iterations << ',' << arraySize << ',' << QString::number(elapsedNs / 1e6, 'f', 6) << ','
+        << QString::number(elapsedNs / double(iterations), 'f', 3) << ','
+        << QString::number(checksum / iterations, 'g', 17) << ',' << conditionReads - initialConditionReads << ','
+        << inputReads - initialInputReads << ',' << initialReads - initialInitialReads << '\n';
+    return 0;
+}
+
+int profilePrevious(int iterations, int arraySize, bool array, QTextStream &out)
+{
+    const std::size_t count = array ? static_cast<std::size_t>(arraySize) : 1;
+    const QVector<QString> dimensions = array ? QVector<QString> {"n"} : QVector<QString> {};
+    const QVector<std::size_t> shape = array ? QVector<std::size_t> {count} : QVector<std::size_t> {};
+    QVector<double> initialValues(arraySize);
+    for (int index = 0; index < arraySize; ++index)
+        initialValues[index] = index + 1.0;
+    const Value initial = array ? Value(ArrayValue {dimensions, shape, initialValues}) : Value(3.0);
+    const QVector<CachedValuePlan> plans {{count, 0, dimensions, shape}};
+    QVector<double> cachedValues(static_cast<int>(count), 0.0);
+    QVector<bool> initialized(static_cast<int>(count), false);
+    int inputReads = 0;
+    int initialReads = 0;
+    EvaluationContext context;
+    context.readEntity = [&](EntityId id) -> std::optional<Value> {
+        if (id == 1) {
+            ++inputReads;
+            return 9.0;
+        }
+        if (id == 2) {
+            ++initialReads;
+            return initial;
+        }
+        return std::nullopt;
+    };
+    context.cachedValuePlans = &plans;
+    context.cachedValues = &cachedValues;
+    context.cachedValueInitialized = &initialized;
+    if (array)
+        context.scope = {dimensions, {0}, QStringLiteral("output"), 0};
+
+    std::vector<std::unique_ptr<FormulaNode>> arguments;
+    arguments.push_back(std::make_unique<BoundReferenceNode>(
+        ReferenceTargetKind::ModelVariable, QStringLiteral("input"), 1, 0, SourceSpan {}));
+    arguments.push_back(std::make_unique<BoundReferenceNode>(
+        ReferenceTargetKind::ModelVariable, QStringLiteral("initial"), 2, 0, SourceSpan {}));
+    const CachedValueNode formula(QStringLiteral("previous"), CachedValueKind::Previous, std::size_t {0},
+        std::move(arguments), SourceSpan {});
+    for (std::size_t flat = 0; flat < count; ++flat) {
+        context.scope.elementIndex = flat;
+        if (!evaluateFormula(&formula, context).value)
+            return 44;
+    }
+    const int initialInputReads = inputReads;
+    const int initialInitialReads = initialReads;
+
+    QElapsedTimer timer;
+    timer.start();
+    double checksum = 0.0;
+    for (int iteration = 0; iteration < iterations; ++iteration) {
+        for (std::size_t flat = 0; flat < count; ++flat) {
+            context.scope.elementIndex = flat;
+            const EvaluationResult result = evaluateFormula(&formula, context);
+            if (!result.value)
+                return 45;
+            checksum += *std::get_if<double>(&*result.value);
+        }
+    }
+    const qint64 elapsedNs = timer.nsecsElapsed();
+    if (inputReads != initialInputReads || initialReads != initialInitialReads)
+        return 46;
+    const double expected = array ? count * (count + 1.0) / 2.0 : 3.0;
+    if (std::abs(checksum / iterations - expected) > 1e-9)
+        return 47;
+    out << (array ? "previous_array" : "previous_scalar") << ',' << iterations << ',' << arraySize << ','
+        << QString::number(elapsedNs / 1e6, 'f', 6) << ','
+        << QString::number(elapsedNs / double(iterations), 'f', 3) << ','
+        << QString::number(checksum / iterations, 'g', 17) << ",0," << inputReads - initialInputReads << ','
+        << initialReads - initialInitialReads << '\n';
     return 0;
 }
 
@@ -150,7 +293,20 @@ int main(int argc, char **argv)
             << QString::number(elapsedNs / double(iterations), 'f', 3) << ','
             << QString::number(checksum / iterations, 'g', 17) << ",\n";
     }
-    if (const int status = profileInitial(iterations, arraySize, false, out))
-        return status;
-    return profileInitial(iterations, arraySize, true, out);
+    for (const CachedValueKind kind : {CachedValueKind::Initial, CachedValueKind::Reinitial}) {
+        for (const bool array : {false, true}) {
+            if (const int status = profileInitial(iterations, arraySize, array, kind, out))
+                return status;
+        }
+    }
+    out << "stateful_scenario,iterations,array_size,total_ms,ns_per_iteration,checksum,condition_reads,input_reads,initial_reads\n";
+    for (const bool array : {false, true}) {
+        for (const bool update : {false, true}) {
+            if (const int status = profileSample(iterations, arraySize, array, update, out))
+                return status;
+        }
+        if (const int status = profilePrevious(iterations, arraySize, array, out))
+            return status;
+    }
+    return 0;
 }

@@ -1,0 +1,4 @@
+Time	FINAL TIME	INITIAL TIME	SAVEPER	TIME STEP	Input	Scalar Output	Array Condition[N1]	Array Condition[N2]	Array Condition[N3]	Array Input[N1]	Array Input[N2]	Array Input[N3]	Array Output[N1]	Array Output[N2]	Array Output[N3]
+0	2	0	1	1	-1	99	0.0	1.0	1.0	10.0	20.0	30.0	-1.0	20.0	30.0
+1	2	0	1	1	4	4	1.0	1.0	1.0	10.0	20.0	30.0	10.0	20.0	30.0
+2	2	0	1	1	4	4	1.0	1.0	1.0	10.0	20.0	30.0	10.0	20.0	30.0

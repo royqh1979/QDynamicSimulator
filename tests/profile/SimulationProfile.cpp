@@ -364,6 +364,11 @@ int main(int argc, char **argv)
         {"framework_1", {{"output", "1"}}, steps},
         {"framework_5", {{"uniform_output", "1"}, {"normal_output", "1"}, {"lognormal_output", "1"},
             {"poisson_output", "1"}, {"exponential_output", "1"}}, steps},
+        {"cached_framework_2", {{"input", "TIME"}, {"output", "input"}}, steps},
+        {"sample_update", {{"input", "TIME"}, {"output", "sample_if_true(1, input, 0)"}}, steps},
+        {"sample_hold", {{"input", "TIME"}, {"output", "sample_if_true(0, input, 7)"}}, steps},
+        {"previous", {{"input", "TIME"}, {"output", "PREVIOUS(input, 0)"}}, steps},
+        {"reinitial", {{"input", "TIME"}, {"output", "REINITIAL(input)"}}, steps},
         {"uniform", {{"uniform_output", "RANDOM(0, 10)"}}, steps},
         {"normal", {{"normal_output", "NORMAL(2, 1)"}}, steps},
         {"lognormal", {{"lognormal_output", "LOGNORMAL(10, 1)"}}, steps},
@@ -408,7 +413,7 @@ int main(int argc, char **argv)
         std::vector<std::unique_ptr<FormulaNode>> arguments;
         arguments.push_back(std::make_unique<NumberNode>(first, SourceSpan {}));
         arguments.push_back(std::make_unique<NumberNode>(second, SourceSpan {}));
-        return BoundCallNode(name, *findFunctionSignature(name), std::move(arguments), SourceSpan {});
+        return BuiltinCallNode(name, *findFunctionSignature(name), std::move(arguments), SourceSpan {});
     };
     const BoundCallNode microStep = makeCall(QStringLiteral("step"), 0.0, 1.0);
     const BoundCallNode microRandom = makeCall(QStringLiteral("random"), 0.0, 10.0);
@@ -442,7 +447,7 @@ int main(int argc, char **argv)
                << QString::number(elapsedNs / double(microIterations), 'f', 3) << ','
                << QString::number(checksum, 'g', 17) << '\n';
     }
-    output << "breakdown_scenario,runs,steps,total_ms,ns_per_run,ns_per_evaluation,checksum\n";
+    output << "breakdown_scenario,runs,steps,compile_total_ms,run_total_ms,ns_per_run,ns_per_evaluation,checksum\n";
     for (const BreakdownScenario &scenario : breakdownScenarios) {
         Document document;
         for (const auto &entry : scenario.equations) {
@@ -451,6 +456,12 @@ int main(int argc, char **argv)
             document.setEquation(id, entry.second);
         }
         document.setSimulationSettings({0.0, scenario.steps * 0.01, 0.01, 0.01});
+        timer.restart();
+        for (int runIndex = 0; runIndex < count; ++runIndex) {
+            if (!compileSimulation(document).plan)
+                return 36;
+        }
+        const qint64 compileNs = timer.nsecsElapsed();
         const SimulationCompileResult compiled = compileSimulation(document);
         if (!compiled.plan)
             return 36;
@@ -466,6 +477,7 @@ int main(int argc, char **argv)
         const qint64 elapsedNs = timer.nsecsElapsed();
         const int evaluations = qMax(1, scenario.steps) * scenario.equations.size();
         output << scenario.name << ',' << count << ',' << scenario.steps << ','
+               << QString::number(compileNs / 1e6, 'f', 6) << ','
                << QString::number(elapsedNs / 1e6, 'f', 6) << ','
                << QString::number(elapsedNs / double(count), 'f', 3) << ','
                << QString::number(elapsedNs / double(count * evaluations), 'f', 3) << ','

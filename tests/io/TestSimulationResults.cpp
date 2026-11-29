@@ -69,8 +69,41 @@ void compareReference(const Document &document, const SimulationRun &run, const 
     for (auto column = reference.columns.constBegin(); column != reference.columns.constEnd(); ++column) {
         if (ignored.contains(column.key()))
             continue;
+        QStringList selectors;
         const ModelElement *element = document.model().findByName(column.key());
+        if (!element) {
+            const int open = column.key().indexOf('[');
+            const int close = column.key().indexOf(']');
+            if (open > 0 && close > open) {
+                element = document.model().findByName(column.key().left(open));
+                selectors = column.key().mid(open + 1, close - open - 1).split(',');
+            }
+        }
         QVERIFY2(element, qPrintable("Missing model column: " + column.key()));
+        if (!selectors.isEmpty()) {
+            const QVector<ArrayValue> actual = run.arraySeries(element->nameKey());
+            QVERIFY(!actual.isEmpty());
+            QCOMPARE(actual.size(), reference.times.size());
+            QCOMPARE(selectors.size(), element->dimensions().size());
+            for (int row = 0; row < actual.size(); ++row) {
+                const ArrayValue &array = actual.at(row);
+                std::size_t flat = 0;
+                for (int position = 0; position < selectors.size(); ++position) {
+                    const Dimension *dimension = document.findDimension(element->dimensions().at(position));
+                    QVERIFY(dimension);
+                    const DimensionElement *item = dimension->findElement(selectors.at(position));
+                    QVERIFY2(item, qPrintable("Missing array element: " + selectors.at(position)));
+                    flat = flat * array.shape().at(position)
+                        + static_cast<std::size_t>(item - dimension->elements.data());
+                }
+                const double expected = column.value()[row];
+                const double tolerance = std::max(2e-6, 1e-4 * std::abs(expected));
+                QVERIFY2(std::abs(array.values().at(flat) - expected) <= tolerance,
+                    qPrintable(QStringLiteral("%1 at row %2: actual=%3 expected=%4 tolerance=%5")
+                        .arg(column.key()).arg(row).arg(array.values().at(flat)).arg(expected).arg(tolerance)));
+            }
+            continue;
+        }
         const QVector<double> actual = run.series(element->nameKey());
         QVERIFY(!actual.isEmpty());
         QCOMPARE(actual.size(), reference.times.size());
@@ -139,6 +172,9 @@ private slots:
     void delayXmileModel();
     void safeDivisionModel();
     void initialFunctionModel();
+    void sampleIfTrueModel();
+    void sampleIfTrueScalarModel();
+    void previousReinitialModel();
 };
 
 void TestSimulationResults::absModel()
@@ -223,6 +259,23 @@ void TestSimulationResults::safeDivisionModel()
 void TestSimulationResults::initialFunctionModel()
 {
     verifyMdlReferenceModel(QStringLiteral(QDS_INITIAL_FUNCTION_MDL_PATH), QStringLiteral(QDS_INITIAL_FUNCTION_OUTPUT_PATH));
+}
+
+void TestSimulationResults::sampleIfTrueModel()
+{
+    verifyMdlReferenceModel(QStringLiteral(QDS_SAMPLE_IF_TRUE_MDL_PATH), QStringLiteral(QDS_SAMPLE_IF_TRUE_OUTPUT_PATH));
+}
+
+void TestSimulationResults::sampleIfTrueScalarModel()
+{
+    verifyMdlReferenceModel(QStringLiteral(QDS_SAMPLE_IF_TRUE_SCALAR_MDL_PATH),
+        QStringLiteral(QDS_SAMPLE_IF_TRUE_SCALAR_OUTPUT_PATH));
+}
+
+void TestSimulationResults::previousReinitialModel()
+{
+    verifyMdlReferenceModel(QStringLiteral(QDS_PREVIOUS_REINITIAL_MDL_PATH),
+        QStringLiteral(QDS_PREVIOUS_REINITIAL_OUTPUT_PATH));
 }
 
 } // namespace

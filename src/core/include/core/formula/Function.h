@@ -5,21 +5,77 @@
 
 namespace qds::core {
 
-enum class FunctionCategory {
-    Mathematical,
-    Statistical,
+enum class FunctionId {
+    Unknown,
+    Abs,
+    Arccos,
+    Arcsin,
+    Arctan,
+    Cos,
+    Exp,
+    Infinity,
+    Int,
+    Ln,
+    Log,
+    Log10,
+    Max,
+    Min,
+    Pi,
+    Sin,
+    Sqrt,
+    Tan,
+    Xidz,
+    Zidz,
+    Exprnd,
+    Lognormal,
+    Normal,
+    Poisson,
+    Random,
     Delay,
-    TestInput,
+    Delay1,
+    Delay3,
+    DelayN,
+    Forcst,
+    Trend,
+    Smooth,
+    Smooth3,
+    SmoothN,
+    Pulse,
+    PulseTrain,
+    Ramp,
+    Step,
+    Dt,
+    StartTime,
+    StopTime,
     Time,
-    Miscellaneous,
-    Array,
-    Compatibility
+    Initial,
+    Reinitial,
+    Previous,
+    Self,
+    Mean,
+    Rank,
+    Size,
+    Stddev,
+    Sum,
+    IfThenElse,
+    SampleIfTrue,
+    Integ,
+    Lookup
+};
+
+enum class FunctionStateKind {
+    None,
+    CachedValue,
+    Delay,
+    IntegratedState
 };
 
 struct FunctionSignature {
     std::size_t minArguments = 0;
     std::size_t maxArguments = 0;
-    FunctionCategory category = FunctionCategory::Miscellaneous;
+    FunctionId id = FunctionId::Unknown;
+    FunctionStateKind stateKind = FunctionStateKind::None;
+    bool simulationSupported = false;
 };
 
 const FunctionSignature *findFunctionSignature(const QString &nameKey);

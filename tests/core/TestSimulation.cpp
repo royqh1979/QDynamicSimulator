@@ -1,4 +1,5 @@
 #include <core/simulation/Simulation.h>
+#include <core/formula/Analysis.h>
 
 #include <QtTest>
 
@@ -28,6 +29,19 @@ bool hasIssue(const SimulationCompileResult &result, const QString &code)
     return std::any_of(result.issues.begin(), result.issues.end(), [&code](const ModelIssue &issue) {
         return issue.code == code;
     });
+}
+
+void expectMatchingAnalysisReferences(const Document &document, const SimulationPlan &plan)
+{
+    const AnalysisReport analysis = analyzeDocument(document);
+    for (const ModelElement &element : document.model().elements()) {
+        QVector<EntityId> expected;
+        const QSet<EntityId> references = analysis.references(element.id());
+        for (const EntityId id : references)
+            expected.push_back(id);
+        std::sort(expected.begin(), expected.end());
+        QCOMPARE(plan.references(element.id()), expected);
+    }
 }
 
 void expectNear(double actual, double expected, double tolerance)
@@ -140,6 +154,8 @@ private slots:
     void randomFunctionsReproducibility();
     void randomFunctionDistributionsAndErrors();
     void initialFunctionState();
+    void sampleIfTrueFunction();
+    void previousAndReinitialFunction();
     void delayFunctionBoundaries();
     void delayIntegrationBenchmarks();
     void compilationDiagnostics();
@@ -288,9 +304,12 @@ void TestSimulation::macrosAndResultAccess()
     Document document;
     MacroDefinitionData scale;
     scale.displayName = "Scale";
-    scale.parameters = {{"x", {}}, {"factor", "2"}};
+    scale.parameters = {{"x", {}}, {"factor", "offset"}};
     scale.equation = "x * factor";
     QVERIFY(document.defineMacro(scale));
+    const EntityId offset = document.createVariable(ElementKind::Variable);
+    document.rename(offset, "offset");
+    document.setEquation(offset, "2");
     const EntityId stock = document.createVariable(ElementKind::Stock);
     const EntityId cloud = document.createCloud();
     const EntityId flow = document.createFlow(cloud, stock);
@@ -298,6 +317,9 @@ void TestSimulation::macrosAndResultAccess()
     document.setInitialEquation(stock, "1");
     document.setEquation(flow, "Scale(Stock)");
     document.setSimulationSettings({0.0, 1.0, 1.0, 1.0});
+    const SimulationCompileResult compiled = compileSimulation(document);
+    QVERIFY(compiled.plan);
+    expectMatchingAnalysisReferences(document, *compiled.plan);
     const SimulationRun run = runModel(document);
     QCOMPARE(run.status(), SimulationRunStatus::Completed);
     QCOMPARE(run.series("flow1"), (QVector<double> {2.0, 6.0}));
@@ -733,6 +755,7 @@ void TestSimulation::boundAstOwnershipAndMacroRecursion()
     const std::size_t sourceMacroNodes = formulaNodeCount(sourceMacroRoot);
     SimulationCompileResult compiled = compileSimulation(document);
     QVERIFY2(compiled.plan, "Compilation failed");
+    expectMatchingAnalysisReferences(document, *compiled.plan);
     QVERIFY(model->formula().root() == sourceRoot);
     QCOMPARE(formulaNodeCount(sourceRoot), sourceNodes);
     QCOMPARE(model->equation(), QString("Fact(5)"));
@@ -1111,6 +1134,91 @@ void TestSimulation::initialFunctionState()
     QVERIFY(hasIssue(compileSimulation(macro), "unsupported-stateful-macro"));
 }
 
+void TestSimulation::sampleIfTrueFunction()
+{
+    Document document;
+    const EntityId input = document.createVariable(ElementKind::Variable);
+    document.rename(input, "input");
+    document.setEquation(input, "STEP(5, 1) - 1");
+    const EntityId output = document.createVariable(ElementKind::Variable);
+    document.rename(output, "output");
+    document.setEquation(output, "1 + sample_if_true(input > 0, input, 99)");
+    document.setSimulationSettings({0.0, 2.0, 1.0, 1.0});
+    QVERIFY(hasIssue(compileSimulation(document), "invalid-sample-if-true-placement"));
+    document.setEquation(output, "ABS(sample_if_true(input > 0, input, 99))");
+    QVERIFY(hasIssue(compileSimulation(document), "invalid-sample-if-true-placement"));
+
+    Document macro;
+    MacroDefinitionData definition;
+    definition.displayName = "StatefulSample";
+    definition.parameters = {{"x", {}}};
+    definition.equation = "sample_if_true(x > 0, x, 0)";
+    macro.defineMacro(definition);
+    const EntityId macroOutput = macro.createVariable(ElementKind::Variable);
+    macro.setEquation(macroOutput, "StatefulSample(1)");
+    macro.setSimulationSettings({0.0, 0.0, 1.0, 1.0});
+    QVERIFY(hasIssue(compileSimulation(macro), "unsupported-stateful-macro"));
+}
+
+void TestSimulation::previousAndReinitialFunction()
+{
+    Document document;
+    const auto add = [&document](const QString &name, const QString &equation) {
+        const EntityId id = document.createVariable(ElementKind::Variable);
+        document.rename(id, name);
+        document.setEquation(id, equation);
+    };
+    add("input", "TIME");
+    add("output", "PREVIOUS(input, -1)");
+    add("conditional", "if_then_else(TIME >= 1, PREVIOUS(input, 88), 0)");
+    add("reinitialized", "REINITIAL(input + 1)");
+    for (const IntegrationMethod method : {IntegrationMethod::Euler, IntegrationMethod::RungeKutta4}) {
+        document.setSimulationSettings({0.0, 3.0, 1.0, 1.0, method});
+        const SimulationRun run = runModel(document);
+        QCOMPARE(run.status(), SimulationRunStatus::Completed);
+        QCOMPARE(run.series("output"), (QVector<double> {-1.0, 0.0, 1.0, 2.0}));
+        QCOMPARE(run.series("conditional"), (QVector<double> {0.0, 0.0, 1.0, 2.0}));
+        QCOMPARE(run.series("reinitialized"), (QVector<double> {1.0, 1.0, 1.0, 1.0}));
+    }
+
+    Document arrays;
+    arrays.defineDimension("N", 3);
+    const EntityId input = arrays.createVariable(ElementKind::Variable);
+    arrays.rename(input, "input");
+    arrays.setDimensions(input, {"N"});
+    arrays.setEquation(input, "N + TIME");
+    const EntityId output = arrays.createVariable(ElementKind::Variable);
+    arrays.rename(output, "output");
+    arrays.setDimensions(output, {"N"});
+    arrays.setEquation(output, "PREVIOUS(input, -N)");
+    const EntityId explicitOutput = arrays.createVariable(ElementKind::Variable);
+    arrays.rename(explicitOutput, "explicit_output");
+    arrays.setDimensions(explicitOutput, {"N"});
+    for (std::size_t index = 0; index < 3; ++index)
+        arrays.setElementEquation(explicitOutput, {index}, "PREVIOUS(input, -N)");
+    arrays.setSimulationSettings({0.0, 2.0, 1.0, 1.0, IntegrationMethod::RungeKutta4});
+    const SimulationRun run = runModel(arrays);
+    QCOMPARE(run.status(), SimulationRunStatus::Completed);
+    const QVector<QVector<double>> expected {{-1.0, -2.0, -3.0}, {1.0, 2.0, 3.0}, {2.0, 3.0, 4.0}};
+    for (const QString &name : {QStringLiteral("output"), QStringLiteral("explicit_output")}) {
+        const QVector<ArrayValue> values = run.arraySeries(name);
+        QCOMPARE(values.size(), expected.size());
+        for (int index = 0; index < values.size(); ++index)
+            QCOMPARE(values.at(index).values(), expected.at(index));
+    }
+
+    Document invalid;
+    const EntityId invalidInput = invalid.createVariable(ElementKind::Variable);
+    invalid.rename(invalidInput, "input");
+    invalid.setEquation(invalidInput, "1");
+    const EntityId invalidOutput = invalid.createVariable(ElementKind::Variable);
+    invalid.setEquation(invalidOutput, "PREVIOUS(input + 1, 0)");
+    invalid.setSimulationSettings({0.0, 1.0, 1.0, 1.0});
+    QVERIFY(hasIssue(compileSimulation(invalid), "invalid-previous-variable"));
+    invalid.setEquation(invalidOutput, "PREVIOUS(TIME, 0)");
+    QVERIFY(hasIssue(compileSimulation(invalid), "invalid-previous-variable"));
+}
+
 void TestSimulation::delayFunctionBoundaries()
 {
     Document document;
@@ -1241,6 +1349,8 @@ void TestSimulation::delayFunctionBoundaries()
     const EntityId nestedOutput = nested.createVariable(ElementKind::Variable);
     nested.setEquation(nestedOutput, "1 + delayn(1, 2, 1, 2)");
     nested.setSimulationSettings({0.0, 0.0, 1.0, 1.0});
+    QVERIFY(hasIssue(compileSimulation(nested), "invalid-delayn-placement"));
+    nested.setEquation(nestedOutput, "ABS(delayn(1, 2, 1, 2))");
     QVERIFY(hasIssue(compileSimulation(nested), "invalid-delayn-placement"));
 }
 

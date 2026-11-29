@@ -16,127 +16,146 @@ namespace qds::core {
 class CompiledMacroDefinition;
 class LookupDefinition;
 
-enum class BoundReferenceKind {
-    Variable,
-    Dimension,
-    DimensionElement,
-    Time,
-    Dt,
-    StartTime,
-    StopTime,
-    Pi,
-    Infinity
-};
-
-class BoundReferenceNode final : public FormulaNode
+class BoundReferenceNode final : public ReferenceNode
 {
 public:
-    BoundReferenceNode(BoundReferenceKind referenceKind, QString nameKey, EntityId variable, std::size_t element,
+    BoundReferenceNode(ReferenceTargetKind targetKind, QString nameKey, EntityId variable, std::size_t element,
         SourceSpan span)
-        : FormulaNode(FormulaNodeKind::BoundReference, span)
-        , m_referenceKind(referenceKind)
-        , m_nameKey(std::move(nameKey))
+        : ReferenceNode(targetKind, std::move(nameKey), span)
         , m_variable(variable)
         , m_element(element)
     {
     }
 
-    BoundReferenceKind referenceKind() const { return m_referenceKind; }
-    const QString &nameKey() const { return m_nameKey; }
     EntityId variable() const { return m_variable; }
     std::size_t element() const { return m_element; }
 
 private:
-    BoundReferenceKind m_referenceKind;
-    QString m_nameKey;
     EntityId m_variable;
     std::size_t m_element;
 };
 
-class LocalReferenceNode final : public FormulaNode
+class LocalReferenceNode final : public ReferenceNode
 {
 public:
     LocalReferenceNode(QString nameKey, std::size_t slot, SourceSpan span)
-        : FormulaNode(FormulaNodeKind::LocalReference, span)
-        , m_nameKey(std::move(nameKey))
+        : ReferenceNode(ReferenceTargetKind::MacroParameter, std::move(nameKey), span)
         , m_slot(slot)
     {
     }
 
-    const QString &nameKey() const { return m_nameKey; }
     std::size_t slot() const { return m_slot; }
 
 private:
-    QString m_nameKey;
     std::size_t m_slot;
 };
 
-enum class BoundCallKind {
-    Builtin,
-    Macro,
-    Lookup,
-    Delay
-};
-
-class BoundCallNode final : public FormulaNode
+class BoundCallNode : public CallNode
 {
 public:
-    BoundCallNode(QString nameKey, FunctionSignature signature,
+    FunctionStateKind stateKind() const { return m_stateKind; }
+
+protected:
+    BoundCallNode(CallTargetKind targetKind, FunctionStateKind stateKind, QString nameKey,
         std::vector<std::unique_ptr<FormulaNode>> arguments, SourceSpan span)
-        : BoundCallNode(BoundCallKind::Builtin, std::move(nameKey), signature, nullptr, nullptr,
-            std::move(arguments), span)
+        : CallNode(targetKind, std::move(nameKey), std::move(arguments), span)
+        , m_stateKind(stateKind)
     {
     }
-
-    BoundCallNode(QString nameKey, const CompiledMacroDefinition *macro,
-        std::vector<std::unique_ptr<FormulaNode>> arguments, SourceSpan span)
-        : BoundCallNode(BoundCallKind::Macro, std::move(nameKey), {}, macro, nullptr, std::move(arguments), span)
-    {
-    }
-
-    BoundCallNode(QString nameKey, const LookupDefinition *lookup,
-        std::vector<std::unique_ptr<FormulaNode>> arguments, SourceSpan span)
-        : BoundCallNode(BoundCallKind::Lookup, std::move(nameKey), {}, nullptr, lookup, std::move(arguments), span)
-    {
-    }
-
-    BoundCallNode(QString nameKey, std::size_t delay,
-        std::vector<std::unique_ptr<FormulaNode>> arguments, SourceSpan span)
-        : BoundCallNode(BoundCallKind::Delay, std::move(nameKey), {}, nullptr, nullptr, std::move(arguments), span)
-    {
-        m_delay = delay;
-    }
-
-    BoundCallKind callKind() const { return m_callKind; }
-    std::size_t delay() const { return m_delay; }
-    const QString &nameKey() const { return m_nameKey; }
-    const FunctionSignature &signature() const { return m_signature; }
-    const CompiledMacroDefinition *macro() const { return m_macro; }
-    const LookupDefinition *lookup() const { return m_lookup; }
-    std::size_t argumentCount() const { return m_arguments.size(); }
-    const FormulaNode *argument(std::size_t position) const { return m_arguments[position].get(); }
 
 private:
-    BoundCallNode(BoundCallKind callKind, QString nameKey, FunctionSignature signature,
-        const CompiledMacroDefinition *macro, const LookupDefinition *lookup,
+    FunctionStateKind m_stateKind;
+};
+
+class BuiltinCallNode final : public BoundCallNode
+{
+public:
+    BuiltinCallNode(QString nameKey, FunctionSignature signature,
         std::vector<std::unique_ptr<FormulaNode>> arguments, SourceSpan span)
-        : FormulaNode(FormulaNodeKind::BoundCall, span)
-        , m_callKind(callKind)
-        , m_nameKey(std::move(nameKey))
+        : BoundCallNode(CallTargetKind::Builtin, signature.stateKind, std::move(nameKey), std::move(arguments), span)
         , m_signature(signature)
-        , m_macro(macro)
-        , m_lookup(lookup)
-        , m_arguments(std::move(arguments))
     {
     }
 
-    BoundCallKind m_callKind;
-    QString m_nameKey;
+    const FunctionSignature &signature() const { return m_signature; }
+
+private:
     FunctionSignature m_signature;
+};
+
+class MacroCallNode final : public BoundCallNode
+{
+public:
+    MacroCallNode(QString nameKey, const CompiledMacroDefinition *macro,
+        std::vector<std::unique_ptr<FormulaNode>> arguments, SourceSpan span)
+        : BoundCallNode(CallTargetKind::Macro, FunctionStateKind::None, std::move(nameKey), std::move(arguments), span)
+        , m_macro(macro)
+    {
+    }
+
+    const CompiledMacroDefinition *macro() const { return m_macro; }
+
+private:
     const CompiledMacroDefinition *m_macro;
+};
+
+class LookupCallNode final : public BoundCallNode
+{
+public:
+    LookupCallNode(QString nameKey, const LookupDefinition *lookup,
+        std::vector<std::unique_ptr<FormulaNode>> arguments, SourceSpan span)
+        : BoundCallNode(CallTargetKind::Lookup, FunctionStateKind::None, std::move(nameKey), std::move(arguments), span)
+        , m_lookup(lookup)
+    {
+    }
+
+    const LookupDefinition *lookup() const { return m_lookup; }
+
+private:
     const LookupDefinition *m_lookup;
-    std::size_t m_delay = 0;
-    std::vector<std::unique_ptr<FormulaNode>> m_arguments;
+};
+
+class DelayNode final : public BoundCallNode
+{
+public:
+    DelayNode(QString nameKey, std::size_t state,
+        std::vector<std::unique_ptr<FormulaNode>> arguments, SourceSpan span)
+        : BoundCallNode(CallTargetKind::Builtin, FunctionStateKind::Delay, std::move(nameKey), std::move(arguments), span)
+        , m_state(state)
+    {
+    }
+
+    std::size_t state() const { return m_state; }
+
+private:
+    std::size_t m_state;
+};
+
+enum class CachedValueKind {
+    Initial,
+    Reinitial,
+    SampleIfTrue,
+    Previous
+};
+
+class CachedValueNode final : public BoundCallNode
+{
+public:
+    CachedValueNode(QString nameKey, CachedValueKind kind, std::size_t state,
+        std::vector<std::unique_ptr<FormulaNode>> arguments, SourceSpan span)
+        : BoundCallNode(CallTargetKind::Builtin, FunctionStateKind::CachedValue, std::move(nameKey),
+            std::move(arguments), span)
+        , m_kind(kind)
+        , m_state(state)
+    {
+    }
+
+    CachedValueKind cachedValueKind() const { return m_kind; }
+    std::size_t state() const { return m_state; }
+
+private:
+    CachedValueKind m_kind;
+    std::size_t m_state;
 };
 
 class CompiledFormula
@@ -154,13 +173,15 @@ public:
     CompiledFormula &operator=(const CompiledFormula &) = delete;
 
     const FormulaNode *root() const { return m_root.get(); }
-    const QVector<const InitialNode *> &initialCalls() const { return m_initialCalls; }
+    const QVector<const CachedValueNode *> &initialCalls() const { return m_initialCalls; }
+    const QVector<const CachedValueNode *> &previousCalls() const { return m_previousCalls; }
 
 private:
     friend class SimulationCompiler;
 
     std::unique_ptr<FormulaNode> m_root;
-    QVector<const InitialNode *> m_initialCalls;
+    QVector<const CachedValueNode *> m_initialCalls;
+    QVector<const CachedValueNode *> m_previousCalls;
 };
 
 class CompiledMacroParameter

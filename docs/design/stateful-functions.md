@@ -1,0 +1,108 @@
+# 状态函数分类与节点设计
+
+## 1. 分类原则
+
+按状态所有权、历史需求和推进方式分类，不按函数名称或“是否有状态”分类。一个类别只有在协议相同的情况下才共用一个 NodeType，不因函数名称增加类型。
+
+普通数学、时间、数组和 Lookup 函数由当前输入决定，分别使用 BuiltinCallNode、MacroCallNode、LookupCallNode，不进入以下状态类型。
+
+一类独立状态协议只对应一种节点职责，不为每个函数增加类型。FormulaNodeKind 只表示 Call 等表达式结构；CallTargetKind 表示 Builtin/Macro/Lookup，FunctionStateKind 表示 None/Delay/CachedValue 等状态协议，三者不得混用。BoundCallNode 统一 nameKey、arguments、SourceSpan 和状态协议；具体节点只持有自己的绑定信息，不再保留 BoundCallKind 平行分类。调用节点迁移见 [调用节点体系重构方案](../history/2026-11-29-call-node-hierarchy-done.md)，正交 Kind 体系见 [公式节点与函数分派重构](../history/2026-11-29-function-dispatch-done.md)。
+
+## 2. CachedValue：轻量缓存值
+
+代表：
+
+- INITIAL/INIT：初始化值保持不变；[INITIAL](https://www.vensim.com/documentation/fn_initial.html)。
+- REINITIAL：与 INITIAL 相同，只有 resumed run 才重新计算；[REINITIAL](https://www.vensim.com/documentation/fn_reinitial.html)。
+- SAMPLE IF TRUE：条件为真时更新采样值，否则保持；[SAMPLE IF TRUE](https://www.vensim.com/documentation/fn_sample_if_true.html)。
+- PREVIOUS：返回上一 DT 的值，首个 DT 使用 initial；XMILE 第 3.5.6 节。
+
+统一使用 CachedValueNode，`cachedValueKind()` 为 Initial/Reinitial/SampleIfTrue/Previous。每个调用点和数组元素只有 value 与 initialized，不保存历史序列、速率或延迟时间。
+
+节点类型只表达协议，具体更新规则不同：
+
+- Initial/Reinitial：初始化后只读，Reinitial 仅在将来的 resumed run 协议中重新计算；
+- SampleIfTrue：每次求值按条件更新，RK 中间阶段允许变化，报告值按完整时间步保存；官方要求整个右端公式；
+- Previous：第一参数按 XMILE 是变量，第二参数是初始值表达式；每个完整时间步推进一次前值，RK 中间阶段不得推进。整步提交前明确重新选择本 DT 已完成的变量值和 DelayState，不得读取 RK 最后一个阶段的临时工作区；提交后下一 DT 才可见新前值。
+
+InitialNode 已迁移到 CachedValueNode，不保留 DelayKind::Initial 或另一套平行状态。CachedValueState 与 DelayState 分离。CompiledFormula 登记 Initial/Previous 调用点，分别用于初始化补齐和整步推进；指针只指向同一 CompiledFormula 自持有的稳定节点。
+
+## 3. Delay：历史与延迟推进
+
+代表：
+
+- DELAY、DELAY1、DELAY3、DELAY N：固定或物料延迟；
+- DELAYP：三阶延迟及管线数量；
+- DELAY PROFILE：按 Lookup 分布的延迟；
+- SMOOTH、SMOOTH3、SMOOTH N 及别名：信息平滑；
+- DELAY FIXED：固定时间离散延迟。
+
+使用 DelayNode 和 DelayPlan/DelayState。Fixed/Material/Information 等 DelayKind 只描述真正的历史/延迟协议。DelayP 复用三阶状态并增加管线输出，不新增 NodeType；Delay Profile 需要在同一历史状态类别中扩展分布语义。
+
+TIME SHIFT 不属于此类，见 DataSeries。
+
+## 4. IntegratedState：显式积分状态
+
+代表：
+
+- INTEG/SINTEG：显式积分及带边界/量化积分；
+- FORCST/FORECAST：预测状态；
+- TREND：通过内部平均状态估计趋势；[TREND](https://www.vensim.com/documentation/fn_trend.html)。
+
+这些函数有独立的状态初值和推进规则，不是“返回缓存”或“读取历史”。实现时使用 IntegratedStateNode/Plan，按函数定义各自积分器，不塞进 DelayPlan，也不复用 CachedValue。IntegratedState 与 Delay 的区别在于它不按延迟语义读取历史输入，而是定义并推进自身积分状态；名称不再笼统使用 IntegratedState。
+
+## 5. ArrayShift：带副作用的数组状态变换
+
+代表：SHIFT IF TRUE。
+
+它按最右维度移动数组元素，直接修改输入变量，并返回移出量；accum 非零时返回 0。参考：[SHIFT IF TRUE](https://www.vensim.com/documentation/fn_shift_if_true.html)。
+
+它不是 CachedValue、Delay 或普通 IntegratedState。应使用独立的 ArrayShiftNode/Plan，明确：
+
+- 输入变量的可写状态及所有权；
+- 条件成立时的移动/累积规则；
+- 首元素替换值和返回移出量；
+- 数组维度和最右维度语义；
+- Euler/RK4 阶段提交边界，避免中间阶段重复移动。
+
+不得通过复制数组掩盖副作用，也不得将其视为只读缓存。
+
+## 6. ActiveInitial：初始化专用协议
+
+代表：ACTIVE INITIAL。
+
+初始化时使用 initial equation，运行时使用 active equation，用于打破初始化环；[ACTIVE INITIAL](https://www.vensim.com/documentation/fn_active_initial.html)。
+
+它不是常量缓存，不能复用 InitialNode/CachedValueNode。应使用独立 ActiveInitialNode/Plan，明确初始化与运行期求值差异、比较和诊断，以及整个右端公式限制。
+
+REINITIAL 不属于此类，仍属于 CachedValue。
+
+## 7. DataSeries：数据序列变换
+
+代表：
+
+- TIME SHIFT：平移 Data 的时间轴，仅限数据方程和数值/常量 shift；[TIME SHIFT](https://www.vensim.com/documentation/fn_time_shift.html)。
+- CUMULATE/CUMULATEF：数据序列累积。
+
+这类函数产生新的数据时间序列及对应时间点，不是变量历史槽或单步缓存。当前外部 Data 尚未实现，暂缓 DataSeriesNode/Plan，不能伪装成 Delay 或 PREVIOUS。
+
+## 8. QueueState：离散实体和队列
+
+代表：
+
+- QUEUE FIFO/ATTRIB、QUEUE AGE/ATTRIB 系列；
+- DELAY BATCH、DELAY CONVEYOR 等批次/传送带函数。
+
+它们需要队列内容、年龄、属性和批次推进，不属于 CachedValue 或普通 Delay。后续使用独立 QueueStateNode/Plan。
+
+## 9. 独立状态，不新增节点
+
+RANDOM/NORMAL/LOGNORMAL/POISSON/EXPRND 等使用 Run 内 RandomStreamState，按 Stream ID 管理，不需要 CachedValueNode 或其它 AST 状态类型。
+
+Macro 和 Lookup 已有独立 Binding，不属于以上状态分类。带状态宏目前继续以 `unsupported-stateful-macro` 拒绝；未来支持时需要“公式调用点 + 数组元素 + 宏调用路径”的状态身份，不能直接复用当前调用点槽位。
+
+## 10. 当前实施边界
+
+INITIAL 已完成迁移，SAMPLE IF TRUE、PREVIOUS 和 REINITIAL 已实现。PREVIOUS 首参数必须绑定为模型变量，表达式、TIME 和 Dimension 不作为变量接受；XMILE 的 `PREVIOUS(SELF, initial)` 及由此形成的自反馈仍沿用当前仿真 SELF 拒绝边界，留待独立设计依赖断环语义。带状态宏同样继续拒绝。
+
+ArrayShift、IntegratedState、ActiveInitial、DataSeries 和 QueueState 只确定分类，不提前实现或创建空壳类型。SAMPLE IF TRUE 使用 SDXorg/PySD 同模型参考；PySD 3.14.2 未实现 PREVIOUS/REINITIAL，因此后两者以 XMILE/Vensim 协议黄金结果、Euler/RK4 和数组回归验证，不伪造外部参考。

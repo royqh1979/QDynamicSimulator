@@ -1,0 +1,57 @@
+{UTF-8}
+Input=
+	STEP(5, 1) - 1
+	~
+	~	|
+
+Scalar Output=
+	sample_if_true(Input > 0, Input, 99)
+	~
+	~	|
+
+Array Condition[N]=
+	N + STEP(1, 1) > 1
+	~
+	~	|
+
+Array Input[N]=
+	N * 10
+	~
+	~	|
+
+Array Output[N]=
+	sample_if_true(Array Condition, Array Input, -1)
+	~
+	~	|
+
+N:
+	N1, N2, N3
+	~
+	~	|
+
+********************************************************
+	.Control
+********************************************************~
+		Simulation Control Parameters
+	|
+
+FINAL TIME = 2
+	~	Month
+	~	The final time for the simulation.
+	|
+
+INITIAL TIME = 0
+	~	Month
+	~	The time at which the simulation begins.
+	|
+
+SAVEPER =
+	TIME STEP
+	~	Month [0,?]
+	~	The frequency with which output is stored.
+	|
+
+TIME STEP = 1
+	~	Month [0,?]
+	~	The integration solution interval.
+	|

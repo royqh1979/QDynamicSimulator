@@ -4,7 +4,7 @@
 
 状态：SimulationSettings、标量编译、同步 Euler/RK4、不可变 Run 与取消/失败处理已实现并通过验证；结果界面处于设计阶段。
 
-本文定义从现有 Document、Formula、AnalysisReport 和 EvaluationContext 到可运行模型的边界。功能阶段计划只记录在本文，不进入 `docs/history/`；实际演进由 git log 记录。
+本文定义从现有 Document、Formula 和 EvaluationContext 到可运行模型的边界。功能阶段计划只记录在本文，不进入 `docs/history/`；实际演进由 git log 记录。
 
 首个可运行闭环只包含：
 
@@ -14,7 +14,7 @@
 - 起止时间、DT、结果保存间隔；
 - 独立运行结果、诊断、取消及性能 profile。
 
-基本数组执行已实现，支持 Apply-to-All、显式元素、Stock/Flow/Variable、Euler/RK4 和独立 arraySeries；数组结果 UI、Lookup、随机函数、DELAY/SMOOTH、显式 INTEG 状态、Data 外部输入分别作为后续明确阶段，不因公式可以解析就视为已经支持。
+基本数组执行已实现，支持 Apply-to-All、显式元素、Stock/Flow/Variable、Euler/RK4 和独立 arraySeries；Lookup、随机函数、DELAY/SMOOTH 和 CachedValue 状态函数由后续阶段补齐。数组结果 UI、显式 INTEG 状态、Data 外部输入等仍作为独立阶段，不因公式可以解析就视为已经支持。
 
 ## 2. 当前公式能力边界
 
@@ -31,7 +31,9 @@
 | RANDOM/NORMAL/LOGNORMAL/POISSON/EXPRND | 已实现 | Run 内随机流、固定种子、非零 Stream ID、标量/数组和 Euler/RK4；见 [随机函数设计](random-functions.md) |
 | LOOKUP | 独立/内联 LookupDefinition 已实现 | 支持 continuous/extrapolate/discrete、标量/数组和 QDS/XMILE；其它 Lookup 函数另行实现 |
 | XIDZ/ZIDZ | 安全除法已实现 | 标量/数组零分母回退、IEEE Inf/NaN 与维度广播；PySD 同模型逐时刻输出验证 |
-| INITIAL/INIT | 初始化常量已实现 | 独立 InitialNode、逐调用点/数组元素 Run 状态槽、条件短路节点初始化补齐；PySD 同模型逐时刻输出验证 |
+| INITIAL/INIT、REINITIAL | 初始化缓存已实现 | CachedValueNode、逐调用点/数组元素 Run 状态槽、条件短路节点初始化补齐；REINITIAL 当前无 resumed run 差异 |
+| SAMPLE IF TRUE | 条件采样缓存已实现 | 整个右端公式限制、逐元素独立状态、条件保持和 RK 阶段更新；SDXorg/PySD 同模型验证 |
+| PREVIOUS | 上一 DT 缓存已实现 | 完整 DT 提交一次、RK 中间阶段不推进、首 DT 初始值和数组；XMILE 协议黄金结果验证，SELF 暂不支持 |
 
 ## 3. 模型语义
 
@@ -99,7 +101,7 @@ Document
 └─ SimulationSettings              持久模型输入
 
 SimulationCompiler
-└─ Document + AnalysisReport → SimulationCompileResult
+└─ Document → SimulationCompileResult（绑定 AST + 仿真依赖）
 
 SimulationCompileResult
 ├─ optional<SimulationPlan>        仅编译成功时存在
@@ -144,9 +146,10 @@ SimulationRun                     一次运行的完整不可变记录
 
 固定布局与无分配遍历、普通公式引用预绑定、Stock/Flow 布局对齐及单次运行 Context 复用均已实现。对象结构与基线见 [仿真执行计划性能重构方案](../history/2026-11-28-simulation-execution-plan-done.md)：
 
-- SimulationPlan 包含 CompiledFormula、CompiledMacroDefinition、ArrayLayout 和 Stock/Flow 对齐的完整执行描述；全部执行数据由 Plan 自持有并在编译发布后不可变。BoundMacroCall 只指向 Plan 内编译宏，Lookup 绑定可指向配套不可变 Document 副本。
+- SimulationPlan 包含 CompiledFormula、CompiledMacroDefinition、ArrayLayout 和 Stock/Flow 对齐的完整执行描述；全部执行数据由 Plan 自持有并在编译发布后不可变。MacroCallNode 只指向 Plan 内编译宏，Lookup 绑定可指向配套不可变 Document 副本。
 - ArrayLayout 固定逻辑 dimensions/shape、物理 strides、逻辑到物理 flat 映射和元素数；StockRatePlan 固定 Flow 方向及物理布局兼容性。它们是编译结果，不是运行期可变缓存。
-- 全局变量、Dimension、DimensionElement、SELF、TIME/DT/STARTTIME/STOPTIME、PI/INF 和调用在编译时转换为显式 Bound 节点，取代 ReferenceBinding。运行期不再按 nameKey 查询全局引用；宏局部帧仍优先，变量状态按 EntityId 读取。
+- 全局变量、Dimension、DimensionElement、TIME/DT/STARTTIME/STOPTIME/PI/INF 和调用在编译时转换为显式绑定节点，取代 ReferenceBinding；SELF 仿真仍明确拒绝。运行期不再按 nameKey 查询全局引用；宏局部帧仍优先，变量状态按 EntityId 读取。
+- 内置函数注册项直接提供 FunctionId、FunctionStateKind 和 simulationSupported。运行期按 FunctionId 执行具体操作，按 CallTargetKind/FunctionStateKind 选择调用与状态协议，不再进行字符串函数分派。
 - 每个 FlowRatePlan 固定 Flow、加减方向和兼容性。相同维度集合在 Canonical 物理布局下直接平铺，不再保存重排映射；不兼容布局保留运行时 `incompatible-stock-flow` 和失败前缀，不改写成编译失败。
 - EvaluationContext、ExecutionStack、当前下标和阶段 Value 作为单次 run() 的局部可变状态复用，不写回 Plan、不跨 Run/Worker、不进入历史结果。Context 的 ArrayStorage::Order 标明仿真使用 Canonical 物理布局，通用求值默认 Logical。Run 的 ExecutionStack 使用固定 4 MiB 连续 Value 存储和 SP，参数和宏局部变量使用连续 slot 与 base index，压栈时检查容量，不再使用 QVector 扩容或 resize；ExecutionStack 禁止复制，具体迁移见 [固定存储重构计划](../history/2026-11-29-execution-stack-fixed-storage-done.md)；每次 evaluate 只更新 time、实际 DT 和当前 target 指针，每个变量仍清空并重设 scope。绑定 AST 不再需要运行期宏 reader 或名称引用 reader。
 - ArrayValue 以共享 ArrayData 堆句柄在 ExecutionStack、变量状态和 Run 采样间传递；求值参数只读，新结果独立分配，非 const 可变访问在句柄不唯一时克隆。发布到 Run 后不再写入，SimulationRunRequest、SimulationRun 和 Document/Formula 的其它所有权不变；每次模型运行仍重新编译，不使用需要手工失效的全局缓存。
@@ -162,7 +165,7 @@ SimulationRun                     一次运行的完整不可变记录
 5. 分别进行拓扑排序；真正的代数环报错，经过 Stock 状态的反馈回路不是代数环。
 6. 生成 Stock 到流入/流出 Flow 的绑定和稳定输出顺序。
 
-现有 AnalysisReport 可提供名称诊断和通用依赖，但不能替代初始化/运行期两种语义不同的执行图。Compiler 只读遍历 Document 原始 AST，建立 EntityId 关系并在 Plan 中生成独立 CompiledFormula/绑定 AST；不修改源 AST，也不把绑定结果写回 Document。
+Compiler 只读遍历 Document 原始 AST，在绑定过程中直接建立 EntityId 引用关系，并在 Plan 中生成独立 CompiledFormula/绑定 AST 和引用表；不修改源 AST，也不把绑定结果写回 Document。compileSimulation 不再调用 analyzeDocument；通用 AnalysisReport 继续用于编辑器校验，但不能替代初始化/运行期两种语义不同的执行图。Causes 直接读取 Plan 引用表，不在运行前重复全局分析。
 
 ### 6.2 与 Vensim 求值顺序对齐
 
@@ -180,9 +183,13 @@ SimulationRun                     一次运行的完整不可变记录
 
 Vensim 的 ACTIVE INITIAL 会使初始化阶段与正常运行阶段的 Auxiliary 值不同，并按阈值报告；首批不支持 ACTIVE INITIAL，因此不得伪造该比较。Reality Check 测试输入覆盖也不属于当前范围。后续实现这些能力时，必须保留上述阶段差异。
 
-Vensim `INITIAL(A)` 与 XMILE `INIT(A)` 使用相同的初始化常量语义：A 在初始时刻计算一次，运行期及 RK4 中间阶段只读取结果。编译器生成独立 InitialNode，节点持有参数 AST 和状态槽下标；CompiledFormula 登记这些节点，运行前按初始化依赖顺序执行正常经过的节点，再在首轮变量初始化结束后补算被条件短路的节点。补算仍使用初始时刻及首轮初始化值，全部完成后才进入运行期。运行期遇到未初始化槽属于执行错误，不得捕获后续时刻的值。
+Vensim `INITIAL(A)` 与 XMILE `INIT(A)` 使用相同的初始化常量语义：A 在初始时刻计算一次，运行期及 RK4 中间阶段只读取结果。编译器生成 CachedValueNode，节点持有参数 AST 和状态槽下标；CompiledFormula 登记 Initial 调用，运行前按初始化依赖顺序执行正常经过的节点，再在首轮变量初始化结束后补算被条件短路的节点。补算仍使用初始时刻及首轮初始化值，全部完成后才进入运行期。运行期遇到未初始化槽属于执行错误，不得捕获后续时刻的值。REINITIAL 共用该协议；当前没有 resumed run，因此与 INITIAL 没有行为差异。
 
-每个调用点和数组元素拥有独立的 Run 内结果槽；普通变量不增加初始值/当前值双份缓存。InitialNode 不写回自身或 Document/Plan AST，Plan 保持不可变且可安全移动，结果槽随 Run 状态释放。INITIAL 不参与 Delay 微分速率或历史推进，也不需要 Delay N 的历史缓冲；带状态宏仍明确拒绝。REINITIAL、ACTIVE INITIAL 和 PREVIOUS 不在当前实现范围内。
+每个调用点和数组元素拥有独立的 Run 内结果槽；普通变量不增加初始值/当前值双份缓存。CachedValueNode 不写回自身或 Document/Plan AST，Plan 保持不可变且可安全移动，结果槽随 Run 状态释放。INITIAL/REINITIAL 不参与 Delay 微分速率或历史推进，也不需要 Delay N 的历史缓冲；带状态宏仍明确拒绝。ACTIVE INITIAL 不在当前实现范围内。
+
+SAMPLE IF TRUE 每次求值先读条件：条件为真才读取并保存 input，条件为假且尚未采样时才读取 initial，其余情况只返回缓存。它必须作为整个右端公式，数组元素分别保存状态；RK 中间阶段允许更新，但 Run 只保存完整 DT 的报告值。
+
+PREVIOUS 首参数必须是绑定的模型变量，第二参数提供首个 DT 的初始值。CompiledFormula 登记 Previous 调用；每个完整 DT 的积分阶段全部结束后，Runner 重新选择本 DT 已完成的变量值表和 DelayState，再读取首参数并写入缓存，下一 DT 才可见。不得沿用 RK 最后一个阶段的 target/time，也不得在中间阶段推进。数组按当前元素槽提交，条件短路的调用同样参与整步推进。XMILE 的 SELF 自反馈和带状态宏仍待独立依赖断环设计。
 
 ### 6.3 每个求值点
 
