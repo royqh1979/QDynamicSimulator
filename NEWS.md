@@ -98,3 +98,4 @@
 - 公式节点按结构、引用目标、调用目标和状态协议正交分派；内置函数运行期不再比较名称字符串，Compiler 在绑定时直接生成依赖供拓扑和 Causes 使用。
 - 修复 SAMPLE IF TRUE 和 DELAY N/SMOOTH N 嵌套在其它函数参数中时漏掉整个右端公式检查的问题。
 - 新增 INTEG/INTEGR、FORCST/FORECAST 和 TREND：支持独立标量/数组状态、分阶段依赖及 Euler/RK4；Stock 与显式 INTEG 共用积分内核，并通过 PySD/Vensim 参考序列验证。
+- SDXorg/test-models 改为随项目完整保存的固定快照，保留上游提交和 MIT 许可证；全新环境无需初始化 submodule，上游更新不会静默改变测试输入。

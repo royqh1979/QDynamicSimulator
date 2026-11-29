@@ -39,7 +39,7 @@ cmake -S . -B R:/build-qdynamic-simulator-qt5-release \
 cmake --build R:/build-qdynamic-simulator-qt5-release --parallel
 ```
 
-如 CMake 无法自动找到 Qt，请在配置时通过 `CMAKE_PREFIX_PATH` 指定 Qt 安装目录。测试模型使用 SDXorg/test-models 子模块，首次检出或 CI 中执行 `git submodule update --init 3rdparty/test-models`。
+如 CMake 无法自动找到 Qt，请在配置时通过 `CMAKE_PREFIX_PATH` 指定 Qt 安装目录。SDXorg/test-models 已作为固定快照完整包含在 `3rdparty/test-models`，全新检出和 CI 无需初始化 submodule 或访问上游仓库。
 
 构建会通过 `qt5_create_translation` 更新 `translations/qds_zh_CN.ts` 并生成 QM，随后内嵌为 `:/i18n/qds_zh_CN.qm`。系统语言为中文时自动加载简体中文界面，其它语言保留英文；无需额外安装 QM 文件。
 
@@ -56,7 +56,7 @@ src/
 └── io/                  基于 QtCore 的 XMILE/ZIP 读写
 docs/design/             架构与模块设计文档
 translations/            Qt Linguist TS 源文件，QM 在构建目录生成并内嵌
-3rdparty/test-models/    SDXorg 测试模型子模块
+3rdparty/test-models/    SDXorg 测试模型固定快照（普通项目文件）
 .github/workflows/       跨平台 CI
 ```
 
