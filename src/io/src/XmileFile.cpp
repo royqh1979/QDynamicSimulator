@@ -376,6 +376,12 @@ void writeXmileArrayDefinition(QXmlStreamWriter &writer, const core::Document &d
 
 QByteArray writeXml(const core::Document &document, QString *errorMessage)
 {
+    for (const core::MacroDefinition &macro : document.macros()) {
+        if (!macro.outputs().empty()) {
+            setError(errorMessage, translate("XMILE export of macro output arguments is not supported."));
+            return {};
+        }
+    }
     const core::SimulationSettings &simulation = document.simulationSettings();
     if (simulation.stopTime() <= simulation.startTime()) {
         setError(errorMessage, translate("XMILE requires the stop time to be after the start time."));

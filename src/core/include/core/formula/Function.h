@@ -35,6 +35,7 @@ enum class FunctionId {
     Delay1,
     Delay3,
     DelayN,
+    DelayP,
     Forecast,
     Trend,
     Smooth,
@@ -76,6 +77,7 @@ struct FunctionSignature {
     FunctionId id = FunctionId::Unknown;
     FunctionStateKind stateKind = FunctionStateKind::None;
     bool simulationSupported = false;
+    std::size_t outputCount = 0;
 };
 
 const FunctionSignature *findFunctionSignature(const QString &nameKey);

@@ -453,6 +453,80 @@ QString normalizeExpression(const QString &expression, const QVector<Symbol> &sy
     return result;
 }
 
+bool createOutputVariables(Document &document, const FormulaNode *node, QString *errorMessage)
+{
+    if (!node)
+        return true;
+    if (node->kind() == FormulaNodeKind::Call) {
+        const auto *call = static_cast<const CallNode *>(node);
+        for (std::size_t index = 0; index < call->outputCount(); ++index) {
+            const FormulaNode *output = call->output(index);
+            if (output->kind() != FormulaNodeKind::Reference)
+                continue;
+            const QString name = static_cast<const ReferenceNode *>(output)->nameKey();
+            if (!document.findByName(name)) {
+                const EntityId id = document.createVariable(ElementKind::Variable);
+                if (id == 0 || !document.rename(id, name))
+                    return fail(errorMessage, "Cannot create macro output variable: " + name);
+            }
+        }
+        for (std::size_t index = 0; index < call->argumentCount(); ++index) {
+            if (!createOutputVariables(document, call->argument(index), errorMessage))
+                return false;
+        }
+        return true;
+    }
+    switch (node->kind()) {
+    case FormulaNodeKind::Unary:
+        return createOutputVariables(document, static_cast<const UnaryNode *>(node)->operand(), errorMessage);
+    case FormulaNodeKind::Binary: {
+        const auto *binary = static_cast<const BinaryNode *>(node);
+        return createOutputVariables(document, binary->left(), errorMessage)
+            && createOutputVariables(document, binary->right(), errorMessage);
+    }
+    case FormulaNodeKind::Conditional: {
+        const auto *conditional = static_cast<const ConditionalNode *>(node);
+        return createOutputVariables(document, conditional->condition(), errorMessage)
+            && createOutputVariables(document, conditional->thenExpression(), errorMessage)
+            && createOutputVariables(document, conditional->elseExpression(), errorMessage);
+    }
+    case FormulaNodeKind::Subscript: {
+        const auto *subscript = static_cast<const SubscriptNode *>(node);
+        if (!createOutputVariables(document, subscript->target(), errorMessage))
+            return false;
+        for (std::size_t index = 0; index < subscript->indexCount(); ++index) {
+            if (!createOutputVariables(document, subscript->index(index), errorMessage))
+                return false;
+        }
+        return true;
+    }
+    case FormulaNodeKind::Range:
+        return createOutputVariables(document, static_cast<const RangeNode *>(node)->begin(), errorMessage)
+            && createOutputVariables(document, static_cast<const RangeNode *>(node)->end(), errorMessage);
+    case FormulaNodeKind::ArrayLiteral: {
+        const auto *literal = static_cast<const ArrayLiteralNode *>(node);
+        for (std::size_t index = 0; index < literal->valueCount(); ++index) {
+            if (!createOutputVariables(document, literal->value(index), errorMessage))
+                return false;
+        }
+        return true;
+    }
+    default:
+        return true;
+    }
+}
+
+bool createOutputVariables(Document &document, const ElementData &data, QString *errorMessage)
+{
+    if (!createOutputVariables(document, analyzeFormula(data.equation).root(), errorMessage))
+        return false;
+    for (const ArrayElementEquation &entry : data.elementEquations) {
+        if (!createOutputVariables(document, analyzeFormula(entry.equation).root(), errorMessage))
+            return false;
+    }
+    return true;
+}
+
 bool normalizeInPlace(QString &equation, const QVector<Symbol> &symbols, QString *errorMessage)
 {
     const QString converted = normalizeExpression(equation, symbols, errorMessage);
@@ -1134,13 +1208,18 @@ bool MdlFile::importText(const QString &text, Document &document, QString *error
                 return fail(errorMessage, QStringLiteral("Invalid macro declaration: %1").arg(header.left(120)));
             const QString name = header.mid(8, open - 8).trimmed();
             const QString arguments = header.mid(open + 1, close - open - 1);
-            if (arguments.contains(':'))
-                return fail(errorMessage, QStringLiteral("Macro output arguments are not supported: %1").arg(name));
+            const int outputSeparator = findOutside(arguments, ':');
+            const QString inputArguments = outputSeparator >= 0 ? arguments.left(outputSeparator) : arguments;
+            const QString outputArguments = outputSeparator >= 0 ? arguments.mid(outputSeparator + 1) : QString();
             MacroDefinitionData macro;
             macro.displayName = name;
-            for (const QString &argument : splitOutside(arguments, ',')) {
+            for (const QString &argument : splitOutside(inputArguments, ',')) {
                 if (!argument.trimmed().isEmpty())
                     macro.parameters.push_back({unquote(argument), {}});
+            }
+            for (const QString &argument : splitOutside(outputArguments, ',')) {
+                if (!argument.trimmed().isEmpty())
+                    macro.outputs.push_back({unquote(argument), {}});
             }
             int mainEquations = 0;
             bool terminated = false;
@@ -1163,14 +1242,30 @@ bool MdlFile::importText(const QString &text, Document &document, QString *error
                 const Assignment assignment = parseAssignment(splitOutside(macroRecord, '~').value(0));
                 if (assignment.left.isEmpty())
                     continue;
-                if (normalizeIdentifier(unquote(assignment.left)) != normalizeIdentifier(name))
+                const QString target = normalizeIdentifier(unquote(assignment.left));
+                if (target == normalizeIdentifier(name)) {
+                    macro.equation = cleanExpression(assignment.right);
+                    ++mainEquations;
+                    continue;
+                }
+                bool output = false;
+                for (MacroOutputData &entry : macro.outputs) {
+                    if (normalizeIdentifier(entry.displayName) == target) {
+                        entry.equation = cleanExpression(assignment.right);
+                        output = true;
+                        break;
+                    }
+                }
+                if (!output)
                     return fail(errorMessage, QStringLiteral("Macro internal variables are not supported: %1").arg(name));
-                macro.equation = cleanExpression(assignment.right);
-                ++mainEquations;
             }
             if (!terminated || mainEquations != 1 || macro.equation.isEmpty()) {
                 return fail(errorMessage, QStringLiteral("Invalid macro definition: %1 (equations=%2, terminated=%3)")
                     .arg(name).arg(mainEquations).arg(terminated));
+            }
+            for (const MacroOutputData &output : macro.outputs) {
+                if (output.equation.isEmpty())
+                    return fail(errorMessage, QStringLiteral("Missing macro output equation: %1").arg(name));
             }
             macros.push_back(std::move(macro));
             continue;
@@ -1299,6 +1394,11 @@ bool MdlFile::importText(const QString &text, Document &document, QString *error
             return false;
         if (macro.equation.isEmpty() || !parsed.defineMacro(std::move(macro)))
             return fail(errorMessage, QStringLiteral("Invalid or duplicate macro definition"));
+    }
+
+    for (const VariableDef &definition : definitions) {
+        if (!createOutputVariables(parsed, definition.data, errorMessage))
+            return false;
     }
 
     QSet<QString> flowNames;

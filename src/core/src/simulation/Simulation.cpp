@@ -120,6 +120,132 @@ bool hasCallNamed(const FormulaNode *node, const QString &nameKey)
     return false;
 }
 
+void collectOutputProducers(const Document &document, const FormulaNode *node, EntityId owner,
+    QHash<EntityId, EntityId> &producers, SimulationCompileResult &result)
+{
+    if (!node)
+        return;
+    if (node->kind() == FormulaNodeKind::Call) {
+        const auto *call = static_cast<const CallNode *>(node);
+        for (std::size_t index = 0; index < call->outputCount(); ++index) {
+            const FormulaNode *output = call->output(index);
+            if (output->kind() != FormulaNodeKind::Reference)
+                continue;
+            const auto *reference = static_cast<const ReferenceNode *>(output);
+            const ModelElement *model = document.findByName(reference->nameKey());
+            if (!model)
+                continue;
+            const auto existing = producers.constFind(model->id());
+            if (existing != producers.constEnd() && existing.value() != owner) {
+                addIssue(result, model->id(), "Output variable has multiple producers",
+                    "duplicate-output-producer", reference->span());
+                continue;
+            }
+            producers.insert(model->id(), owner);
+        }
+        for (std::size_t index = 0; index < call->argumentCount(); ++index)
+            collectOutputProducers(document, call->argument(index), owner, producers, result);
+        return;
+    }
+    switch (node->kind()) {
+    case FormulaNodeKind::Unary:
+        collectOutputProducers(document, static_cast<const UnaryNode *>(node)->operand(), owner, producers, result);
+        return;
+    case FormulaNodeKind::Binary: {
+        const auto *binary = static_cast<const BinaryNode *>(node);
+        collectOutputProducers(document, binary->left(), owner, producers, result);
+        collectOutputProducers(document, binary->right(), owner, producers, result);
+        return;
+    }
+    case FormulaNodeKind::Conditional: {
+        const auto *conditional = static_cast<const ConditionalNode *>(node);
+        collectOutputProducers(document, conditional->condition(), owner, producers, result);
+        collectOutputProducers(document, conditional->thenExpression(), owner, producers, result);
+        collectOutputProducers(document, conditional->elseExpression(), owner, producers, result);
+        return;
+    }
+    case FormulaNodeKind::Subscript: {
+        const auto *subscript = static_cast<const SubscriptNode *>(node);
+        collectOutputProducers(document, subscript->target(), owner, producers, result);
+        for (std::size_t index = 0; index < subscript->indexCount(); ++index)
+            collectOutputProducers(document, subscript->index(index), owner, producers, result);
+        return;
+    }
+    case FormulaNodeKind::Range: {
+        const auto *range = static_cast<const RangeNode *>(node);
+        collectOutputProducers(document, range->begin(), owner, producers, result);
+        collectOutputProducers(document, range->end(), owner, producers, result);
+        return;
+    }
+    case FormulaNodeKind::ArrayLiteral: {
+        const auto *literal = static_cast<const ArrayLiteralNode *>(node);
+        for (std::size_t index = 0; index < literal->valueCount(); ++index)
+            collectOutputProducers(document, literal->value(index), owner, producers, result);
+        return;
+    }
+    default:
+        return;
+    }
+}
+
+bool hasNestedOutputTarget(const FormulaNode *node, const QString &nameKey)
+{
+    if (!node)
+        return false;
+    if (node->kind() == FormulaNodeKind::Call) {
+        const auto *call = static_cast<const CallNode *>(node);
+        for (std::size_t index = 0; index < call->outputCount(); ++index) {
+            const FormulaNode *output = call->output(index);
+            if (output->kind() == FormulaNodeKind::Reference
+                && static_cast<const ReferenceNode *>(output)->nameKey() == nameKey)
+                return true;
+        }
+        for (std::size_t index = 0; index < call->argumentCount(); ++index) {
+            if (hasNestedOutputTarget(call->argument(index), nameKey))
+                return true;
+        }
+        return false;
+    }
+    switch (node->kind()) {
+    case FormulaNodeKind::Unary:
+        return hasNestedOutputTarget(static_cast<const UnaryNode *>(node)->operand(), nameKey);
+    case FormulaNodeKind::Binary: {
+        const auto *binary = static_cast<const BinaryNode *>(node);
+        return hasNestedOutputTarget(binary->left(), nameKey) || hasNestedOutputTarget(binary->right(), nameKey);
+    }
+    case FormulaNodeKind::Conditional: {
+        const auto *conditional = static_cast<const ConditionalNode *>(node);
+        return hasNestedOutputTarget(conditional->condition(), nameKey)
+            || hasNestedOutputTarget(conditional->thenExpression(), nameKey)
+            || hasNestedOutputTarget(conditional->elseExpression(), nameKey);
+    }
+    case FormulaNodeKind::Subscript: {
+        const auto *subscript = static_cast<const SubscriptNode *>(node);
+        if (hasNestedOutputTarget(subscript->target(), nameKey))
+            return true;
+        for (std::size_t index = 0; index < subscript->indexCount(); ++index) {
+            if (hasNestedOutputTarget(subscript->index(index), nameKey))
+                return true;
+        }
+        return false;
+    }
+    case FormulaNodeKind::Range: {
+        const auto *range = static_cast<const RangeNode *>(node);
+        return hasNestedOutputTarget(range->begin(), nameKey) || hasNestedOutputTarget(range->end(), nameKey);
+    }
+    case FormulaNodeKind::ArrayLiteral: {
+        const auto *literal = static_cast<const ArrayLiteralNode *>(node);
+        for (std::size_t index = 0; index < literal->valueCount(); ++index) {
+            if (hasNestedOutputTarget(literal->value(index), nameKey))
+                return true;
+        }
+        return false;
+    }
+    default:
+        return false;
+    }
+}
+
 bool hasGenericDelay(const FormulaNode *node)
 {
     return hasCallNamed(node, QStringLiteral("delayn")) || hasCallNamed(node, QStringLiteral("smthn"));
@@ -185,11 +311,15 @@ void scanSupportedCalls(const Document &document, const FormulaNode *node, Entit
     }
     case FormulaNodeKind::Call: {
         const auto *call = static_cast<const CallNode *>(node);
-        if (!supportedCall(*call)) {
+        const FunctionSignature *callSignature = findFunctionSignature(call->nameKey());
+        if (callSignature && call->outputCount() != callSignature->outputCount) {
+            addIssue(result, owner, "Invalid output count for function: " + call->nameKey(),
+                "invalid-output-count", call->span());
+        } else if (!supportedCall(*call)) {
             addIssue(result, owner, "Function is not supported by the simulator: " + call->nameKey(),
                 "unsupported-simulation-function", call->span());
         } else if (!findFunctionSignature(call->nameKey())) {
-            const MacroDefinition *macro = document.findMacro(call->nameKey(), int(call->argumentCount()), 1);
+            const MacroDefinition *macro = document.findMacro(call->nameKey(), int(call->argumentCount()), 1 + int(call->outputCount()));
             const QString key = call->nameKey() + "/" + QString::number(call->argumentCount());
             if (macro && !visitedMacros.contains(key)) {
                 visitedMacros.insert(key);
@@ -490,8 +620,11 @@ DelayRateResult delayRates(const QVector<DelayPlan> &plans, DelayState &state, D
             for (int level = 0; level < order; ++level) {
                 const std::size_t index = plan.base + level * plan.count + element;
                 const double time = plan.kind == DelayKind::Material && plan.discrete ? state.times[index] : currentTime;
-                const double outflow = plan.kind == DelayKind::Material ? state.levels[index] / time : state.levels[index];
-                result.values[index] = (inflow - outflow) * order / (plan.kind == DelayKind::Material ? 1.0 : time);
+                double outflow = plan.kind == DelayKind::Material ? state.levels[index] / time : state.levels[index];
+                if (plan.pipeline)
+                    outflow *= order;
+                result.values[index] = plan.pipeline ? inflow - outflow
+                    : (inflow - outflow) * order / (plan.kind == DelayKind::Material ? 1.0 : time);
                 inflow = outflow;
             }
         }
@@ -606,9 +739,11 @@ NetRateResult netRates(const QVector<StockFlows> &bindings, const QHash<EntityId
 class SimulationCompiler
 {
 public:
-    SimulationCompiler(const Document &document, SimulationPlan &plan)
+    SimulationCompiler(const Document &document, SimulationPlan &plan,
+        QHash<EntityId, EntityId> outputProducers)
         : m_document(document)
         , m_plan(plan)
+        , m_outputProducers(std::move(outputProducers))
     {
     }
 
@@ -629,6 +764,17 @@ public:
             m_locals.clear();
             for (int index = 0; index < macro.parameters().size(); ++index)
                 m_locals.insert(macro.parameters()[index].nameKey(), index);
+            m_outputLocals.clear();
+            for (int index = 0; index < macro.outputs().size(); ++index)
+                m_outputLocals.insert(macro.outputs()[index].nameKey(), index);
+            for (const MacroOutput &output : macro.outputs()) {
+                if (hasNestedOutputTarget(macro.formula().root(), output.nameKey())
+                    || hasNestedOutputTarget(output.formula().root(), output.nameKey())) {
+                    addIssue(result, 0, "Macro output is written more than once: " + output.displayName(),
+                        "duplicate-output-write", output.formula().root()->span());
+                    return false;
+                }
+            }
             for (const MacroParameter &parameter : macro.parameters()) {
                 CompiledMacroParameter compiledParameter;
                 compiledParameter.m_nameKey = parameter.nameKey();
@@ -644,10 +790,19 @@ public:
                 return false;
             dependencies.references = m_lastReferences;
             dependencies.calls = m_lastMacroCalls;
+            for (const MacroOutput &output : macro.outputs()) {
+                CompiledFormula compiledOutput = compileFormula(output.formula());
+                if (!checkFormula(output.formula(), compiledOutput, 0, result))
+                    return false;
+                dependencies.references.unite(m_lastReferences);
+                dependencies.calls.unite(m_lastMacroCalls);
+                compiled->m_outputs.push_back(std::move(compiledOutput));
+            }
             m_macroDependencies.insert(macro.signature(), std::move(dependencies));
         }
         m_inMacro = false;
         m_locals.clear();
+        m_outputLocals.clear();
         for (const ModelElement &element : m_document.model().elements()) {
             if (element.kind() == ElementKind::Lookup)
                 continue;
@@ -797,6 +952,10 @@ private:
 
     std::unique_ptr<FormulaNode> reference(const ReferenceNode &node)
     {
+        if (m_outputLocals.contains(node.nameKey())) {
+            return std::make_unique<BoundReferenceNode>(ReferenceTargetKind::MacroOutput, node.nameKey(), 0,
+                m_outputLocals.value(node.nameKey()), node.span());
+        }
         if (m_locals.contains(node.nameKey()))
             return std::make_unique<LocalReferenceNode>(node.nameKey(), m_locals.value(node.nameKey()), node.span());
         if (const FunctionSignature *signature = findFunctionSignature(node.nameKey());
@@ -831,10 +990,11 @@ private:
         if (m_document.findDimension(node.nameKey()))
             return bound(node, ReferenceTargetKind::Dimension);
         if (const ModelElement *model = m_document.findByName(node.nameKey())) {
+            const EntityId dependency = m_outputProducers.value(model->id(), model->id());
             if (m_dependencyPhase != DependencyPhase::RuntimeOnly)
-                m_currentInitializationReferences.insert(model->id());
+                m_currentInitializationReferences.insert(dependency);
             if (m_dependencyPhase != DependencyPhase::InitializationOnly)
-                m_currentReferences.insert(model->id());
+                m_currentReferences.insert(dependency);
             return bound(node, ReferenceTargetKind::ModelVariable, model->id());
         }
         addIssue(*m_result, m_owner, "Undefined variable: " + node.nameKey(), "undefined-variable", node.span());
@@ -845,6 +1005,47 @@ private:
         std::size_t element = 0)
     {
         return std::make_unique<BoundReferenceNode>(kind, node.nameKey(), variable, element, node.span());
+    }
+
+    bool compileOutputTargets(const CallNode &node, QVector<BoundOutputTarget> &targets)
+    {
+        QSet<QString> unique;
+        for (std::size_t position = 0; position < node.outputCount(); ++position) {
+            const FormulaNode *output = node.output(position);
+            if (output->kind() != FormulaNodeKind::Reference) {
+                addIssue(*m_result, m_owner, "Output argument must be an assignable reference",
+                    "invalid-output-target", output->span());
+                return false;
+            }
+            const auto *reference = static_cast<const ReferenceNode *>(output);
+            BoundOutputTarget target;
+            QString key;
+            if (m_outputLocals.contains(reference->nameKey())) {
+                target.kind = OutputTargetKind::MacroOutput;
+                target.output = m_outputLocals.value(reference->nameKey());
+                key = QStringLiteral("output:%1").arg(target.output);
+            } else if (m_locals.contains(reference->nameKey())) {
+                target.kind = OutputTargetKind::MacroLocal;
+                target.slot = m_locals.value(reference->nameKey());
+                key = QStringLiteral("local:%1").arg(target.slot);
+            } else if (const ModelElement *model = m_document.findByName(reference->nameKey())) {
+                target.kind = OutputTargetKind::ModelVariable;
+                target.variable = model->id();
+                key = QStringLiteral("model:%1").arg(target.variable);
+            } else {
+                addIssue(*m_result, m_owner, "Unknown output argument: " + reference->nameKey(),
+                    "invalid-output-target", reference->span());
+                return false;
+            }
+            if (unique.contains(key)) {
+                addIssue(*m_result, m_owner, "Output argument is used more than once",
+                    "duplicate-output-target", reference->span());
+                return false;
+            }
+            unique.insert(key);
+            targets.push_back(target);
+        }
+        return true;
     }
 
     std::unique_ptr<FormulaNode> call(const CallNode &node)
@@ -871,6 +1072,14 @@ private:
             if (!argument)
                 return nullptr;
             arguments.push_back(std::move(argument));
+        }
+        QVector<BoundOutputTarget> outputTargets;
+        if (!compileOutputTargets(node, outputTargets))
+            return nullptr;
+        if (signature && node.outputCount() != signature->outputCount) {
+            addIssue(*m_result, m_owner, "Invalid output count for function: " + node.nameKey(),
+                "invalid-output-count", node.span());
+            return nullptr;
         }
         if (signature && signature->stateKind != FunctionStateKind::None) {
             if (m_inMacro) {
@@ -929,6 +1138,7 @@ private:
                 kind = DelayKind::Material;
                 break;
             case FunctionId::Delay3:
+            case FunctionId::DelayP:
                 kind = DelayKind::Material;
                 order = 3;
                 break;
@@ -956,12 +1166,15 @@ private:
             }
             m_delaySlots += slots;
             m_plan.m_delays.push_back({kind, m_arrayCount, base, order, generic, generic || kind == DelayKind::Fixed,
-                m_dimensions, m_shape});
-            return std::make_unique<DelayNode>(node.nameKey(), index, std::move(arguments), node.span());
+                false, m_dimensions, m_shape});
+            if (id == FunctionId::DelayP)
+                m_plan.m_delays.back().pipeline = true;
+            return std::make_unique<DelayNode>(node.nameKey(), index, std::move(arguments), node.span(),
+                std::move(outputTargets));
         }
         if (signature)
             return std::make_unique<BuiltinCallNode>(node.nameKey(), *signature, std::move(arguments), node.span());
-        if (const MacroDefinition *macro = m_document.findMacro(node.nameKey(), int(node.argumentCount()), 1)) {
+        if (const MacroDefinition *macro = m_document.findMacro(node.nameKey(), int(node.argumentCount()), 1 + int(node.outputCount()))) {
             const auto compiled = m_plan.m_macros.find(macro->signature());
             if (compiled == m_plan.m_macros.end())
                 return nullptr;
@@ -970,7 +1183,7 @@ private:
             if (m_dependencyPhase != DependencyPhase::InitializationOnly)
                 m_currentMacroCalls.insert({macro->signature(), int(node.argumentCount())});
             return std::make_unique<MacroCallNode>(node.nameKey(), compiled->second.get(), std::move(arguments),
-                node.span());
+                node.span(), std::move(outputTargets));
         }
         if (const ModelElement *model = m_document.findByName(node.nameKey());
             model && model->kind() == ElementKind::Lookup && model->lookup() && node.argumentCount() == 1) {
@@ -1062,6 +1275,8 @@ private:
     QSet<SimulationMacroCall> m_lastInitializationMacroCalls;
     QMap<MacroSignature, SimulationMacroDependencies> m_macroDependencies;
     QHash<QString, int> m_locals;
+    QHash<QString, int> m_outputLocals;
+    QHash<EntityId, EntityId> m_outputProducers;
     QVector<QString> m_dimensions;
     QVector<std::size_t> m_shape;
     std::size_t m_arrayCount = 1;
@@ -1129,6 +1344,17 @@ SimulationCompileResult compileSimulation(const Document &document)
     QVector<EntityId> stocks;
     QVector<EntityId> runtimeRoots;
     QVector<EntityId> outputs;
+    QVector<EntityId> outputOnly;
+    QHash<EntityId, EntityId> outputProducers;
+    for (const ModelElement &element : document.model().elements()) {
+        if (element.kind() == ElementKind::Lookup)
+            continue;
+        const Formula &formula = element.kind() == ElementKind::Stock
+            ? static_cast<const Stock &>(element).initialFormula() : element.formula();
+        collectOutputProducers(document, formula.root(), element.id(), outputProducers, result);
+        for (const ArrayElementFormula &entry : element.elementEquations())
+            collectOutputProducers(document, entry.formula().root(), element.id(), outputProducers, result);
+    }
     for (const ModelElement &element : document.model().elements()) {
         const EntityId id = element.id();
         if (element.kind() == ElementKind::Lookup) {
@@ -1139,8 +1365,13 @@ SimulationCompileResult compileSimulation(const Document &document)
         const Formula &definition = element.kind() == ElementKind::Stock
             ? static_cast<const Stock &>(element).initialFormula() : element.formula();
         if (!definition.root() && element.elementEquations().empty()) {
-            addIssue(result, id, "Variable has no simulation equation: " + element.displayName(),
-                "missing-simulation-equation");
+            if (outputProducers.contains(id)) {
+                outputs.push_back(id);
+                outputOnly.push_back(id);
+            }
+            else
+                addIssue(result, id, "Variable has no simulation equation: " + element.displayName(),
+                    "missing-simulation-equation");
             continue;
         }
         if (definition.root()) {
@@ -1178,12 +1409,13 @@ SimulationCompileResult compileSimulation(const Document &document)
         return result;
 
     SimulationPlan plan;
-    SimulationCompiler compiler(document, plan);
+    SimulationCompiler compiler(document, plan, std::move(outputProducers));
     if (!compiler.compile(result))
         return result;
     plan.m_settings = settings;
     plan.m_noiseSeed = noiseSeed;
     plan.m_outputOrder = outputs;
+    plan.m_outputOnly = outputOnly;
     plan.m_references = compiler.dependencies();
     plan.m_initializationOrder = topologicalOrder(initializationRoots, document, compiler.integralOwners(),
         compiler.initializationDependencies(), true, result);
@@ -1378,6 +1610,15 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
     delayState.outputValid.fill(false, m_plan.m_delaySlots);
     delayState.orders.fill(0, m_plan.m_delaySlots);
     delayState.pointers.fill(0, m_plan.m_delaySlots);
+    for (const EntityId id : m_plan.m_outputOnly) {
+        const auto layout = m_plan.m_arrayLayouts.constFind(id);
+        if (layout == m_plan.m_arrayLayouts.constEnd()) {
+            values.insert(id, 0.0);
+        } else {
+            values.insert(id, ArrayValue {layout->dimensions(), layout->shape(),
+                QVector<double>(static_cast<int>(layout->count()), 0.0)});
+        }
+    }
     for (const DelayPlan &plan : m_plan.m_delays) {
         if (!plan.initializeOrder && plan.kind != DelayKind::Fixed) {
             for (std::size_t element = 0; element < plan.count; ++element)
@@ -1434,6 +1675,10 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
         const auto value = resolved.target->constFind(id);
         return value == resolved.target->constEnd() ? std::nullopt : std::optional<Value>(value.value());
     };
+    context.writeEntitySlot = [&resolved](EntityId id) -> Value * {
+        const auto value = resolved.target->find(id);
+        return value == resolved.target->end() ? nullptr : &value.value();
+    };
     const auto selectState = [&](QHash<EntityId, Value> &target, DelayState &delays,
                                IntegratedStateState &integrated) {
         resolved.target = &target;
@@ -1460,6 +1705,8 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
         context.dt = dt;
         selectState(target, delays, integrated);
         delays.touched.fill(false);
+        if (!m_plan.m_outputOnly.isEmpty())
+            target.reserve(m_plan.m_outputOrder.size());
         for (EntityId id : order) {
             const auto *element = dynamic_cast<const ModelElement *>(m_document.find(id));
             if (!element)

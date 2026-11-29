@@ -24,9 +24,9 @@
 | --- | --- | --- |
 | 数学函数、比较/逻辑、IF、TIME/DT/STARTTIME/STOPTIME | 已可求值 | 首批复用 |
 | 数组函数与数组运算 | 已可单独求值 | 首批标量引擎不自动声称支持数组 Stock |
-| 表达式宏 | 已可求值，含默认参数和受控递归 | 首批可用于无状态纯公式 |
+| 表达式宏 | 已可求值，含默认参数、输出参数和受控递归 | 首批可用于无状态纯公式；输出目标按生产关系纳入依赖图 |
 | INTEG/INTEGR、FORCST/FORECAST、TREND | 显式/内部积分状态已实现 | IntegratedStateNode/Plan、标量/数组、分阶段依赖和 Euler/RK4；INTEG 必须作为整个右端公式 |
-| DELAY N/SMOOTH N 及一阶/三阶别名 | N 阶物料延迟/信息平滑已实现 | Plan 级联 Level、可变 delayTime、离散/连续输出和 Euler/RK4；见 [N 阶延迟设计](delay-functions.md)。其它状态函数待办 |
+| DELAY N/SMOOTH N、一阶/三阶别名及 DELAYP | N 阶物料延迟/信息平滑及三阶管线输出已实现 | Plan 级联 Level、可变 delayTime、离散/连续输出和 Euler/RK4；见 [N 阶延迟设计](delay-functions.md)。其它状态函数待办 |
 | STEP/PULSE/PULSE TRAIN/RAMP | 纯时间函数已实现 | 使用冻结测试输入时间/DT，支持数组广播和 Euler/RK4；见 [纯时间输入函数设计](time-functions.md) |
 | RANDOM/NORMAL/LOGNORMAL/POISSON/EXPRND | 已实现 | Run 内随机流、固定种子、非零 Stream ID、标量/数组和 Euler/RK4；见 [随机函数设计](random-functions.md) |
 | LOOKUP | 独立/内联 LookupDefinition 已实现 | 支持 continuous/extrapolate/discrete、标量/数组和 QDS/XMILE；其它 Lookup 函数另行实现 |
@@ -109,7 +109,8 @@ SimulationCompileResult
 SimulationPlan                    与一个不可变 Document 副本配套的不可变执行描述
 ├─ settings
 ├─ compiledFormulas：模型/Stock 初值/逐元素绑定 AST
-├─ compiledMacros：宏体和默认参数绑定 AST
+├─ compiledMacros：宏体、默认参数和输出方程绑定 AST
+├─ outputOnly：由调用输出槽生产、无普通方程的变量
 ├─ initializationOrder：EntityId
 ├─ evaluationOrder：EntityId
 └─ stockBindings：Stock ↔ 流入/流出 EntityId
@@ -150,7 +151,7 @@ SimulationRun                     一次运行的完整不可变记录
 - 全局变量、Dimension、DimensionElement、TIME/DT/STARTTIME/STOPTIME/PI/INF 和调用在编译时转换为显式绑定节点，取代 ReferenceBinding；SELF 仿真仍明确拒绝。运行期不再按 nameKey 查询全局引用；宏局部帧仍优先，变量状态按 EntityId 读取。
 - 内置函数注册项直接提供 FunctionId、FunctionStateKind 和 simulationSupported。运行期按 FunctionId 执行具体操作，按 CallTargetKind/FunctionStateKind 选择调用与状态协议，不再进行字符串函数分派。
 - 每个 FlowRatePlan 固定 Flow、加减方向和兼容性。相同维度集合在 Canonical 物理布局下直接平铺，不再保存重排映射；不兼容布局保留运行时 `incompatible-stock-flow` 和失败前缀，不改写成编译失败。
-- EvaluationContext、ExecutionStack、当前下标和阶段 Value 作为单次 run() 的局部可变状态复用，不写回 Plan、不跨 Run/Worker、不进入历史结果。Context 的 ArrayStorage::Order 标明仿真使用 Canonical 物理布局，通用求值默认 Logical。Run 的 ExecutionStack 使用固定 4 MiB 连续 Value 存储和 SP，参数和宏局部变量使用连续 slot 与 base index，压栈时检查容量，不再使用 QVector 扩容或 resize；ExecutionStack 禁止复制，具体迁移见 [固定存储重构计划](../history/2026-11-29-execution-stack-fixed-storage-done.md)；每次 evaluate 只更新 time、实际 DT 和当前 target 指针，每个变量仍清空并重设 scope。绑定 AST 不再需要运行期宏 reader 或名称引用 reader。
+- EvaluationContext、ExecutionStack、OutputReferenceStack、当前下标和阶段 Value 作为单次 run() 的局部可变状态复用，不写回 Plan、不跨 Run/Worker、不进入历史结果。Context 的 ArrayStorage::Order 标明仿真使用 Canonical 物理布局，通用求值默认 Logical。Run 的 ExecutionStack 使用固定 4 MiB 连续 Value 存储和 SP，参数和宏局部变量使用连续 slot 与 base index，压栈时检查容量，不再使用 QVector 扩容或 resize；ExecutionStack 禁止复制，具体迁移见 [固定存储重构计划](../history/2026-11-29-execution-stack-fixed-storage-done.md)。输出引用栈只在首次遇到输出时分配固定 1 MiB 原始存储，元素是 caller 所有 Value 的非拥有引用；caller 压栈并恢复 SP，不析构目标。无输出宏的编译期实例不包含该路径。每次 evaluate 只更新 time、实际 DT 和当前 target 指针，每个变量仍清空并重设 scope。绑定 AST 不再需要运行期宏 reader 或名称引用 reader。
 - ArrayValue 以共享 ArrayData 堆句柄在 ExecutionStack、变量状态和 Run 采样间传递；求值参数只读，新结果独立分配，非 const 可变访问在句柄不唯一时克隆。发布到 Run 后不再写入，SimulationRunRequest、SimulationRun 和 Document/Formula 的其它所有权不变；每次模型运行仍重新编译，不使用需要手工失效的全局缓存。
 
 ## 6. 编译与执行顺序
@@ -160,7 +161,7 @@ SimulationRun                     一次运行的完整不可变记录
 1. 运行现有语法、名称、端点和函数参数检查，保留 EntityId 与 SourceSpan 诊断。
 2. 拒绝首批明确不支持的状态函数、随机函数、Lookup、Data 输入和非标量状态。
 3. 建立初始化依赖：Stock 初值、Constant 及被它们引用的 Auxiliary；只为初始化需求建立这套关系。
-4. 建立运行期代数依赖：Auxiliary、Flow 以及输出所需的引用关系。
+4. 建立运行期代数依赖：Auxiliary、Flow 以及输出所需的引用关系。调用输出目标登记唯一生产者；只由输出槽生成的变量不要求另有普通方程，引用该变量时依赖其生产者。
 5. 分别进行拓扑排序；真正的代数环报错，经过 Stock 状态的反馈回路不是代数环。
 6. 生成 Stock 到流入/流出 Flow 的绑定和稳定输出顺序。
 

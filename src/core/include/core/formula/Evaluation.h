@@ -49,6 +49,7 @@ private:
 using Value = std::variant<double, ArrayValue>;
 using VariableReader = std::function<std::optional<Value>(const QString &nameKey)>;
 using EntityReader = std::function<std::optional<Value>(EntityId id)>;
+using EntitySlotWriter = std::function<Value *(EntityId id)>;
 using LookupReader = std::function<std::optional<double>(const QString &nameKey, double input)>;
 using DimensionReader = std::function<const Dimension *(const QString &)>;
 
@@ -101,6 +102,50 @@ private:
     std::size_t m_frameCount = 0;
 };
 
+struct OutputReference {
+    Value *target = nullptr;
+    std::size_t element = 0;
+    bool hasElement = false;
+};
+
+class OutputReferenceStack
+{
+public:
+    static constexpr std::size_t storageBytes = ExecutionStack::bytesPerMebibyte;
+    static constexpr std::size_t capacity = storageBytes / sizeof(OutputReference);
+
+    struct Mark {
+        std::size_t values = 0;
+        std::size_t frameBase = 0;
+        std::size_t previousFrameBase = 0;
+    };
+
+    OutputReferenceStack() = default;
+    ~OutputReferenceStack();
+    OutputReferenceStack(const OutputReferenceStack &) = delete;
+    OutputReferenceStack &operator=(const OutputReferenceStack &) = delete;
+    OutputReferenceStack(OutputReferenceStack &&other) noexcept;
+    OutputReferenceStack &operator=(OutputReferenceStack &&other) noexcept;
+
+    Mark mark() const { return {m_count, m_frameBase, m_previousFrameBase}; }
+    void restore(Mark mark);
+    void pushFrame() {
+        m_previousFrameBase = m_frameBase;
+        m_frameBase = m_count;
+    }
+    bool push(OutputReference value);
+    const OutputReference &reference(std::size_t index) const { return m_values[index]; }
+    const OutputReference &output(std::size_t position) const { return m_values[m_frameBase + position]; }
+    const OutputReference &outerOutput(std::size_t position) const { return m_values[m_previousFrameBase + position]; }
+    std::size_t count() const { return m_count; }
+
+private:
+    OutputReference *m_values = nullptr;
+    std::size_t m_count = 0;
+    std::size_t m_frameBase = 0;
+    std::size_t m_previousFrameBase = 0;
+};
+
 class RandomStreamState
 {
 public:
@@ -149,6 +194,7 @@ struct DelayPlan {
     int order = 1;
     bool initializeOrder = false;
     bool discrete = false;
+    bool pipeline = false;
     QVector<QString> dimensions;
     QVector<std::size_t> shape;
 };
@@ -180,10 +226,12 @@ struct EvaluationContext {
     bool initialization = false;
     VariableReader readVariable;
     EntityReader readEntity;
+    EntitySlotWriter writeEntitySlot;
     LookupReader readLookup;
     DimensionReader readDimension;
     MacroReader readMacro;
     mutable ExecutionStack executionStack;
+    mutable OutputReferenceStack outputReferences;
     mutable RandomStreamState randomStreams;
     const QVector<DelayPlan> *delayPlans = nullptr;
     QVector<double> *delayLevels = nullptr;
