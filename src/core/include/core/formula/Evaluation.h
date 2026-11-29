@@ -1,11 +1,15 @@
 #pragma once
 
+#include <core/ArrayStorage.h>
 #include <core/Dimension.h>
 #include <core/Element.h>
 #include <core/formula/Formula.h>
 
+#include <array>
+#include <cassert>
 #include <functional>
 #include <memory>
+#include <new>
 #include <optional>
 #include <QString>
 #include <variant>
@@ -57,7 +61,10 @@ class ExecutionStack
 {
 public:
     static constexpr int maximumFrameDepth = 64;
-    static constexpr int runValueStorageBytes = 4 * 1024 * 1024;
+    static constexpr std::size_t bytesPerMebibyte = 1024 * 1024;
+    static constexpr std::size_t runValueStorageMebibytes = 4;
+    static constexpr std::size_t runValueStorageBytes = runValueStorageMebibytes * bytesPerMebibyte;
+    static constexpr std::size_t valueCapacity = runValueStorageBytes / sizeof(Value);
     static constexpr std::size_t maximumTimeFunctionArguments = 4;
 
     struct Mark {
@@ -70,21 +77,28 @@ public:
         const CompiledMacroDefinition *compiled = nullptr;
     };
 
-    ExecutionStack();
-    void reserveValues(int capacity) { m_values.reserve(capacity); }
-    Mark mark() const { return {static_cast<std::size_t>(m_values.size()), static_cast<std::size_t>(m_frames.size())}; }
+    ExecutionStack() = default;
+    ~ExecutionStack();
+    ExecutionStack(const ExecutionStack &) = delete;
+    ExecutionStack &operator=(const ExecutionStack &) = delete;
+    ExecutionStack(ExecutionStack &&other) noexcept;
+    ExecutionStack &operator=(ExecutionStack &&other) noexcept;
+
+    Mark mark() const { return {m_valueCount, m_frameCount}; }
     void restore(const Mark &mark);
-    void pushValue(Value value) { m_values.push_back(std::move(value)); }
+    bool pushValue(Value value);
     Value &value(std::size_t index) { return m_values[index]; }
     const Value &value(std::size_t index) const { return m_values[index]; }
-    void pushFrame(std::size_t base, const MacroDefinition *source);
-    void pushFrame(std::size_t base, const CompiledMacroDefinition *compiled);
-    std::size_t frameCount() const { return m_frames.size(); }
-    const Frame &currentFrame() const { return m_frames.back(); }
+    bool pushFrame(std::size_t base, const MacroDefinition *source);
+    bool pushFrame(std::size_t base, const CompiledMacroDefinition *compiled);
+    std::size_t frameCount() const { return m_frameCount; }
+    const Frame &currentFrame() const { return m_frames[m_frameCount - 1]; }
 
 private:
-    QVector<Value> m_values;
-    QVector<Frame> m_frames;
+    Value *m_values = nullptr;
+    std::size_t m_valueCount = 0;
+    std::array<Frame, maximumFrameDepth> m_frames {};
+    std::size_t m_frameCount = 0;
 };
 
 class RandomStreamState
@@ -93,6 +107,7 @@ public:
     static constexpr quint32 defaultNoiseSeed = 4487556;
 
     void setDefaultSeed(quint32 seed);
+    quint32 defaultSeed() const { return m_defaultSeed; }
     std::mt19937 &stream(quint32 id);
     std::size_t streamCount() const { return m_streams.size(); }
 
@@ -129,12 +144,22 @@ struct EvaluationScope {
 };
 
 struct EvaluationContext {
+    EvaluationContext() = default;
+    ~EvaluationContext() = default;
+    EvaluationContext(const EvaluationContext &) = delete;
+    EvaluationContext &operator=(const EvaluationContext &) = delete;
+    EvaluationContext(EvaluationContext &&) = default;
+    EvaluationContext &operator=(EvaluationContext &&) = default;
+
+    EvaluationContext derive() const;
+
     double time = 0.0;
     double dt = 1.0;
     double inputTime = 0.0;
     double inputDt = 1.0;
     double startTime = 0.0;
     double stopTime = 0.0;
+    ArrayStorage::Order arrayStorageOrder = ArrayStorage::Order::Logical;
     bool initialization = false;
     VariableReader readVariable;
     EntityReader readEntity;

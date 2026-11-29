@@ -61,26 +61,24 @@ public:
     const QVector<QString> &dimensions() const { return m_dimensions; }
     const QVector<std::size_t> &shape() const { return m_shape; }
     std::size_t count() const { return m_count; }
-    std::optional<std::size_t> flatIndex(const QVector<std::size_t> &indices) const;
-    QVector<std::size_t> mappingFrom(const ArrayLayout &source) const;
+    std::size_t physicalIndex(std::size_t logicalFlat) const { return m_physicalIndices[logicalFlat]; }
+    std::optional<std::size_t> physicalIndex(const QVector<std::size_t> &indices) const;
 
 private:
     friend SimulationCompileResult compileSimulation(const Document &document);
-    ArrayLayout(QVector<QString> dimensions, QVector<std::size_t> shape,
-        QVector<std::size_t> strides, std::size_t count);
+    ArrayLayout(QVector<QString> dimensions, QVector<std::size_t> shape);
 
     QVector<QString> m_dimensions;
     QVector<std::size_t> m_shape;
     QVector<std::size_t> m_strides;
+    QVector<std::size_t> m_physicalIndices;
     std::size_t m_count;
 };
 
 struct FlowRatePlan {
     EntityId flow = 0;
     bool subtract = false;
-    bool direct = false;
     bool compatible = true;
-    QVector<std::size_t> mapping;
 };
 
 struct StockFlows {
@@ -169,6 +167,7 @@ private:
     QVector<double> m_times;
     QHash<EntityId, QVector<double>> m_series;
     QHash<EntityId, QVector<ArrayValue>> m_arraySeries;
+    bool m_canonicalArrayStorage = false;
     QVector<ModelIssue> m_issues;
     std::optional<double> m_endTime;
 };

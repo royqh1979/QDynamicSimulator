@@ -49,6 +49,7 @@ private slots:
     void constantsAndMath();
     void shortCircuit();
     void initialState();
+    void executionStackStorageAndDerivation();
     void errorsAndUnsupported();
 };
 
@@ -230,6 +231,46 @@ void TestEvaluation::initialState()
     QVERIFY2(result.value, qPrintable(result.error));
     QCOMPARE(*std::get_if<double>(&*result.value), 7.0);
     QCOMPARE(reads, 1);
+}
+
+void TestEvaluation::executionStackStorageAndDerivation()
+{
+    ExecutionStack stack;
+    const ExecutionStack::Mark empty = stack.mark();
+    ArrayValue array {{"n"}, {1}, {7.0}};
+    QVERIFY(stack.pushValue(array));
+    array.values()[0] = 9.0;
+    QCOMPARE(std::get<ArrayValue>(stack.value(0)).values().front(), 7.0);
+    stack.restore(empty);
+    QCOMPARE(stack.mark().values, std::size_t {0});
+    QCOMPARE(stack.mark().frames, std::size_t {0});
+
+    for (std::size_t index = 0; index < ExecutionStack::valueCapacity; ++index)
+        QVERIFY(stack.pushValue(static_cast<double>(index)));
+    QVERIFY(!stack.pushValue(0.0));
+    for (std::size_t index = 0; index < ExecutionStack::maximumFrameDepth; ++index)
+        QVERIFY(stack.pushFrame(index, static_cast<const MacroDefinition *>(nullptr)));
+    QVERIFY(!stack.pushFrame(0, static_cast<const MacroDefinition *>(nullptr)));
+    stack.restore(empty);
+    QVERIFY(stack.pushValue(1.0));
+    QVERIFY(stack.pushFrame(0, static_cast<const MacroDefinition *>(nullptr)));
+    stack.restore(empty);
+
+    EvaluationContext source;
+    source.time = 3.5;
+    source.arrayStorageOrder = ArrayStorage::Order::Canonical;
+    source.readVariable = [](const QString &) -> std::optional<Value> { return 4.0; };
+    source.randomStreams.setDefaultSeed(123);
+    QVERIFY(source.executionStack.pushValue(9.0));
+    EvaluationContext derived = source.derive();
+    QCOMPARE(derived.time, 3.5);
+    QCOMPARE(derived.arrayStorageOrder, source.arrayStorageOrder);
+    QCOMPARE(derived.executionStack.mark().values, std::size_t {0});
+    QCOMPARE(derived.executionStack.mark().frames, std::size_t {0});
+    QCOMPARE(derived.randomStreams.defaultSeed(), quint32 {123});
+    const auto value = derived.readVariable(QStringLiteral("input"));
+    QVERIFY(value);
+    QCOMPARE(*std::get_if<double>(&*value), 4.0);
 }
 
 void TestEvaluation::errorsAndUnsupported()

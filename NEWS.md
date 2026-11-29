@@ -91,3 +91,5 @@
 - 新增 DELAY N/SMOOTH N、连续一阶/三阶别名和 XMILE Fixed DELAY：支持可变延迟时间、初始化阶数、独立数组状态及 Euler/RK4，并通过 SDXorg 参考序列、解析解收敛和独立性能 profile 验证。
 - 新增 XIDZ/ZIDZ 安全除法，支持标量/数组零分母回退和维度广播；提供独立 profile、完整单元测试及 PySD 同模型逐时刻结果验证。
 - 新增 Vensim INITIAL 与 XMILE INIT：独立 InitialNode 在初始化阶段保存各调用点和数组元素结果，条件短路节点也会在运行前完成初始化；支持 Euler/RK4、随机初值和 PySD 逐时刻结果验证。
+- 仿真内部统一数组物理存储顺序，不同声明顺序的同维度数组不再逐步重排；逻辑下标、归约/RANK/随机顺序及 Run 输出保持不变，异序二元 profile 消除一次重复分配。
+- ExecutionStack 改为固定 4 MiB 连续存储和 SP，压栈显式检查容量，消除 QVector resize 开销；EvaluationContext 通过 derive() 创建独立配置和全新空栈，两个参数入栈/恢复 profile 提升约 22%。

@@ -1,6 +1,7 @@
 find_package(Qt5 5.12 REQUIRED COMPONENTS Core)
 
 add_library(qds-core STATIC
+    include/core/ArrayStorage.h
     include/core/ChangeSet.h
     include/core/Diagram.h
     include/core/Dimension.h

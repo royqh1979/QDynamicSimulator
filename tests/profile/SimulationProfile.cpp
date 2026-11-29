@@ -355,7 +355,122 @@ int main(int argc, char **argv)
     }
     const qint64 randomRunNs = timer.nsecsElapsed();
 
+    struct BreakdownScenario {
+        QString name;
+        QVector<QPair<QString, QString>> equations;
+        int steps;
+    };
+    const QVector<BreakdownScenario> breakdownScenarios {
+        {"framework_1", {{"output", "1"}}, steps},
+        {"framework_5", {{"uniform_output", "1"}, {"normal_output", "1"}, {"lognormal_output", "1"},
+            {"poisson_output", "1"}, {"exponential_output", "1"}}, steps},
+        {"uniform", {{"uniform_output", "RANDOM(0, 10)"}}, steps},
+        {"normal", {{"normal_output", "NORMAL(2, 1)"}}, steps},
+        {"lognormal", {{"lognormal_output", "LOGNORMAL(10, 1)"}}, steps},
+        {"poisson", {{"poisson_output", "POISSON(3)"}}, steps},
+        {"exponential", {{"exponential_output", "EXPRND(1)"}}, steps},
+        {"all", {{"uniform_output", "RANDOM(0, 10)"}, {"normal_output", "NORMAL(2, 1)"},
+            {"lognormal_output", "LOGNORMAL(10, 1)"}, {"poisson_output", "POISSON(3)"},
+            {"exponential_output", "EXPRND(1)"}}, steps},
+        {"all_initialization", {{"uniform_output", "RANDOM(0, 10)"}, {"normal_output", "NORMAL(2, 1)"},
+            {"lognormal_output", "LOGNORMAL(10, 1)"}, {"poisson_output", "POISSON(3)"},
+            {"exponential_output", "EXPRND(1)"}}, 0}
+    };
     QTextStream output(stdout);
+    output << "micro_scenario,iterations,total_ms,ns_per_iteration,checksum\n";
+    const int microIterations = count * steps;
+    for (int scenario = 0; scenario < 3; ++scenario) {
+        RandomStreamState streams;
+        std::mt19937 engine(RandomStreamState::defaultNoiseSeed);
+        std::uniform_real_distribution<double> distribution(0.0, 1.0);
+        double checksum = 0.0;
+        timer.restart();
+        for (int iteration = 0; iteration < microIterations; ++iteration) {
+            if (scenario == 0) {
+                const volatile std::mt19937 *stream = &streams.stream(0);
+                checksum += stream != nullptr;
+            } else if (scenario == 1) {
+                checksum += distribution(engine);
+            } else {
+                checksum += distribution(streams.stream(0));
+            }
+        }
+        const qint64 elapsedNs = timer.nsecsElapsed();
+        output << (scenario == 0 ? "stream_lookup" : scenario == 1 ? "uniform_generation" : "stream_and_generation")
+               << ',' << microIterations << ',' << QString::number(elapsedNs / 1e6, 'f', 6) << ','
+               << QString::number(elapsedNs / double(microIterations), 'f', 3) << ','
+               << QString::number(checksum, 'g', 17) << '\n';
+    }
+    EvaluationContext microContext;
+    microContext.inputDt = 0.01;
+    const NumberNode microNumber(1.0, SourceSpan {});
+    const auto makeCall = [](const QString &name, double first, double second) {
+        std::vector<std::unique_ptr<FormulaNode>> arguments;
+        arguments.push_back(std::make_unique<NumberNode>(first, SourceSpan {}));
+        arguments.push_back(std::make_unique<NumberNode>(second, SourceSpan {}));
+        return BoundCallNode(name, *findFunctionSignature(name), std::move(arguments), SourceSpan {});
+    };
+    const BoundCallNode microStep = makeCall(QStringLiteral("step"), 0.0, 1.0);
+    const BoundCallNode microRandom = makeCall(QStringLiteral("random"), 0.0, 10.0);
+    for (int scenario = 0; scenario < 5; ++scenario) {
+        double checksum = 0.0;
+        timer.restart();
+        for (int iteration = 0; iteration < microIterations; ++iteration) {
+            if (scenario == 0) {
+                const ExecutionStack::Mark mark = microContext.executionStack.mark();
+                microContext.executionStack.restore(mark);
+            } else if (scenario == 1) {
+                const ExecutionStack::Mark mark = microContext.executionStack.mark();
+                microContext.executionStack.pushValue(0.0);
+                microContext.executionStack.pushValue(10.0);
+                microContext.executionStack.restore(mark);
+            } else if (scenario == 2) {
+                const EvaluationResult result = evaluateFormula(&microNumber, microContext);
+                checksum += std::get<double>(*result.value);
+            } else if (scenario == 3) {
+                const EvaluationResult result = evaluateFormula(&microStep, microContext);
+                checksum += std::get<double>(*result.value);
+            } else {
+                const EvaluationResult result = evaluateFormula(&microRandom, microContext);
+                checksum += std::get<double>(*result.value);
+            }
+        }
+        const qint64 elapsedNs = timer.nsecsElapsed();
+        output << (scenario == 0 ? "stack_restore_empty" : scenario == 1 ? "stack_restore_two"
+            : scenario == 2 ? "evaluation_number" : scenario == 3 ? "evaluation_step" : "evaluation_random")
+               << ',' << microIterations << ',' << QString::number(elapsedNs / 1e6, 'f', 6) << ','
+               << QString::number(elapsedNs / double(microIterations), 'f', 3) << ','
+               << QString::number(checksum, 'g', 17) << '\n';
+    }
+    output << "breakdown_scenario,runs,steps,total_ms,ns_per_run,ns_per_evaluation,checksum\n";
+    for (const BreakdownScenario &scenario : breakdownScenarios) {
+        Document document;
+        for (const auto &entry : scenario.equations) {
+            const EntityId id = document.createVariable(ElementKind::Variable);
+            document.rename(id, entry.first);
+            document.setEquation(id, entry.second);
+        }
+        document.setSimulationSettings({0.0, scenario.steps * 0.01, 0.01, 0.01});
+        const SimulationCompileResult compiled = compileSimulation(document);
+        if (!compiled.plan)
+            return 36;
+        timer.restart();
+        double checksum = 0.0;
+        for (int runIndex = 0; runIndex < count; ++runIndex) {
+            const SimulationRun run = SimulationRunner(document, *compiled.plan).run();
+            if (run.status() != SimulationRunStatus::Completed)
+                return 37;
+            for (const auto &entry : scenario.equations)
+                checksum += run.series(entry.first).back();
+        }
+        const qint64 elapsedNs = timer.nsecsElapsed();
+        const int evaluations = qMax(1, scenario.steps) * scenario.equations.size();
+        output << scenario.name << ',' << count << ',' << scenario.steps << ','
+               << QString::number(elapsedNs / 1e6, 'f', 6) << ','
+               << QString::number(elapsedNs / double(count), 'f', 3) << ','
+               << QString::number(elapsedNs / double(count * evaluations), 'f', 3) << ','
+               << QString::number(checksum / count, 'g', 17) << '\n';
+    }
     output << "operation,count,total_ms,per_operation_us\n";
     output << "settings_validate," << validationCount << ',' << validationNs / 1.0e6 << ','
            << validationNs / 1000.0 / validationCount << "\n";
