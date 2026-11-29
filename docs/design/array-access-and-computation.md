@@ -223,7 +223,7 @@ Values = [1, 2, 3]
 
 每个实参只在调用方求值一次，再以 Value 句柄写入连续 slot。形参多次出现不会重复读取变量或执行实参表达式。嵌套/递归宏使用不同 base index，返回时恢复栈顶。
 
-数组句柄保证 ExecutionStack 扩容只移动句柄，不影响 ArrayData 地址。新结果不能通过修改共享输入生成。
+ExecutionStack 使用固定连续存储和 SP，数组句柄只随 slot 写入/析构，不需要 QVector 扩容或 resize。新结果不能通过修改共享输入生成。
 
 ### 4.10 mapped function 的逐元素参数访问
 

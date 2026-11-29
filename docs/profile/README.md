@@ -37,6 +37,7 @@ python tests/profile/check_random_samples.py random-samples.csv
 - [延迟、平滑、Fixed 与数组状态性能](delay-functions.md)。
 - [数组堆句柄与元素访问性能](array-values.md)。
 - [仿真数组物理布局性能](array-storage.md)。
+- [ExecutionStack 固定存储性能](execution-stack.md)。
 - [内置函数验证与 Profile](builtin-functions.md)。
 
 `profile-delay` 的三个参数依次为运行次数、步数和数组元素数；输出编译/运行分阶段 CSV、状态数、checksum 和 C++ 分配计数。`profile-array` 的两个参数依次为求值迭代数和数组大小，分别覆盖身份读取、嵌套宏、广播、普通数组二元、单元素下标及 Logical/Canonical 异序二元对照；异序场景同时校验完整输出和分配数。`profile-array-operations` 使用相同参数，进一步测量 ArrayData 创建、句柄/variant 复制、可变访问和完整结果发布。

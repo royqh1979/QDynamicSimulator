@@ -1045,7 +1045,6 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
     };
     EvaluationContext context;
     context.arrayStorageOrder = ArrayStorage::Order::Canonical;
-    context.executionStack.reserveValues(ExecutionStack::runValueStorageBytes / int(sizeof(Value)));
     context.randomStreams.setDefaultSeed(m_plan.m_noiseSeed);
     context.startTime = m_plan.settings().startTime();
     context.stopTime = m_plan.settings().stopTime();

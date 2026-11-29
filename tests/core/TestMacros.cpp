@@ -26,7 +26,7 @@ bool hasIssue(const AnalysisReport &analysis, const QString &code)
 
 EvaluationResult evaluate(const Document &document, EntityId id, const EvaluationContext &context = {})
 {
-    EvaluationContext actual = context;
+    EvaluationContext actual = context.derive();
     actual.readMacro = makeMacroReader(document);
     const auto *model = dynamic_cast<const ModelElement *>(document.find(id));
     Q_ASSERT(model);

@@ -18,25 +18,74 @@ namespace qds::core {
 
 constexpr int maximumRandomAttempts = 2000;
 
-ExecutionStack::ExecutionStack()
+ExecutionStack::~ExecutionStack()
 {
-    m_frames.reserve(maximumFrameDepth);
+    restore({0, 0});
+    ::operator delete(m_values);
+}
+
+ExecutionStack::ExecutionStack(ExecutionStack &&other) noexcept
+    : m_values(other.m_values)
+    , m_valueCount(other.m_valueCount)
+    , m_frames(other.m_frames)
+    , m_frameCount(other.m_frameCount)
+{
+    other.m_values = nullptr;
+    other.m_valueCount = 0;
+    other.m_frameCount = 0;
+}
+
+ExecutionStack &ExecutionStack::operator=(ExecutionStack &&other) noexcept
+{
+    if (this == &other)
+        return *this;
+    restore({0, 0});
+    ::operator delete(m_values);
+    m_values = other.m_values;
+    m_valueCount = other.m_valueCount;
+    m_frames = other.m_frames;
+    m_frameCount = other.m_frameCount;
+    other.m_values = nullptr;
+    other.m_valueCount = 0;
+    other.m_frameCount = 0;
+    return *this;
 }
 
 void ExecutionStack::restore(const Mark &mark)
 {
-    m_frames.resize(mark.frames);
-    m_values.resize(mark.values);
+    Q_ASSERT(mark.values <= m_valueCount && mark.frames <= m_frameCount);
+    while (m_valueCount > mark.values) {
+        --m_valueCount;
+        m_values[m_valueCount].~Value();
+    }
+    m_frameCount = mark.frames;
 }
 
-void ExecutionStack::pushFrame(std::size_t base, const MacroDefinition *source)
+bool ExecutionStack::pushValue(Value value)
 {
-    m_frames.push_back({base, source, nullptr});
+    if (m_valueCount >= valueCapacity)
+        return false;
+    if (!m_values)
+        m_values = static_cast<Value *>(::operator new(runValueStorageBytes));
+    new (m_values + m_valueCount) Value(std::move(value));
+    ++m_valueCount;
+    return true;
 }
 
-void ExecutionStack::pushFrame(std::size_t base, const CompiledMacroDefinition *compiled)
+bool ExecutionStack::pushFrame(std::size_t base, const MacroDefinition *source)
 {
-    m_frames.push_back({base, nullptr, compiled});
+    if (m_frameCount >= m_frames.size())
+        return false;
+    m_frames[m_frameCount++] = {base, source, nullptr};
+    return true;
+}
+
+bool ExecutionStack::pushFrame(std::size_t base, const CompiledMacroDefinition *compiled)
+{
+    if (m_frameCount >= m_frames.size())
+        return false;
+    m_frames[m_frameCount++] = {base, nullptr, compiled};
+    return true;
 }
 
 void RandomStreamState::setDefaultSeed(quint32 seed)
@@ -51,6 +100,38 @@ std::mt19937 &RandomStreamState::stream(quint32 id)
     if (found == m_streams.end())
         found = m_streams.insert(id, std::mt19937(id == 0 ? m_defaultSeed : id));
     return found.value();
+}
+
+EvaluationContext EvaluationContext::derive() const
+{
+    EvaluationContext result;
+    result.time = time;
+    result.dt = dt;
+    result.inputTime = inputTime;
+    result.inputDt = inputDt;
+    result.startTime = startTime;
+    result.stopTime = stopTime;
+    result.arrayStorageOrder = arrayStorageOrder;
+    result.initialization = initialization;
+    result.readVariable = readVariable;
+    result.readEntity = readEntity;
+    result.readLookup = readLookup;
+    result.readDimension = readDimension;
+    result.readMacro = readMacro;
+    result.delayPlans = delayPlans;
+    result.delayLevels = delayLevels;
+    result.delayInputs = delayInputs;
+    result.delayTimes = delayTimes;
+    result.delayCurrentTimes = delayCurrentTimes;
+    result.delayOutputs = delayOutputs;
+    result.delayOrders = delayOrders;
+    result.delayPointers = delayPointers;
+    result.delayInitialized = delayInitialized;
+    result.delayTouched = delayTouched;
+    result.delayOutputValid = delayOutputValid;
+    result.scope = scope;
+    result.randomStreams.setDefaultSeed(randomStreams.defaultSeed());
+    return std::move(result);
 }
 
 ArrayValue::ArrayValue(QVector<QString> dimensions, QVector<std::size_t> shape, QVector<double> values)
@@ -987,15 +1068,18 @@ private:
             EvaluationResult value = evaluate(node.argument(position));
             if (!value.value)
                 return value;
-            stack.pushValue(std::move(*value.value));
+            if (!stack.pushValue(std::move(*value.value)))
+                return failure(&node, "Execution stack overflow");
         }
 
-        stack.pushFrame(base, &definition);
+        if (!stack.pushFrame(base, &definition))
+            return failure(&node, "Execution stack frame overflow");
         for (int index = int(node.argumentCount()); index < definition.parameters().size(); ++index) {
             EvaluationResult evaluated = evaluate(definition.parameters()[index].defaultFormula().root());
             if (!evaluated.value)
                 return evaluated;
-            stack.pushValue(std::move(*evaluated.value));
+            if (!stack.pushValue(std::move(*evaluated.value)))
+                return failure(&node, "Execution stack overflow");
         }
         return evaluate(definition.formula().root());
     }
@@ -1046,7 +1130,8 @@ private:
                 if (const ArrayValue *array = arrayOf(*input.value))
                     dimensions = array->dimensions();
             }
-            stack.pushValue(std::move(*input.value));
+            if (!stack.pushValue(std::move(*input.value)))
+                return failure(&node, "Execution stack overflow");
         }
         std::array<double, ExecutionStack::maximumTimeFunctionArguments> values {};
         if (dimensions.isEmpty()) {
