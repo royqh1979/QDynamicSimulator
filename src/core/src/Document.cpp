@@ -252,17 +252,18 @@ bool Document::prepareMacro(MacroDefinitionData &macro) const
     macro.displayName = trimDisplayName(macro.displayName);
     const QString nameKey = normalizeIdentifier(macro.displayName);
     const auto invokable = m_invokableIndex.constFind(nameKey);
-    if (nameKey.isEmpty() || isReservedIdentifier(nameKey) || macro.equation.isEmpty()
-        || m_namedIndex.contains(nameKey)
+    if (nameKey.isEmpty() || isReservedIdentifier(nameKey) || m_namedIndex.contains(nameKey)
         || (invokable != m_invokableIndex.constEnd() && invokable->kind != InvokableKind::Macro))
         return false;
+    QSet<QString> names;
     QSet<QString> parameters;
     bool hasDefault = false;
     for (MacroParameterData &parameter : macro.parameters) {
         parameter.displayName = trimDisplayName(parameter.displayName);
         const QString parameterKey = normalizeIdentifier(parameter.displayName);
-        if (parameterKey.isEmpty() || parameters.contains(parameterKey))
+        if (parameterKey.isEmpty() || parameterKey == nameKey || names.contains(parameterKey))
             return false;
+        names.insert(parameterKey);
         parameters.insert(parameterKey);
         if (parameter.defaultEquation.isEmpty()) {
             if (hasDefault)
@@ -274,10 +275,26 @@ bool Document::prepareMacro(MacroDefinitionData &macro) const
     for (MacroOutputData &output : macro.outputs) {
         output.displayName = trimDisplayName(output.displayName);
         const QString outputKey = normalizeIdentifier(output.displayName);
-        if (outputKey.isEmpty() || outputKey == nameKey || output.equation.isEmpty()
-            || parameters.contains(outputKey))
+        if (outputKey.isEmpty() || outputKey == nameKey || names.contains(outputKey))
             return false;
-        parameters.insert(outputKey);
+        names.insert(outputKey);
+    }
+    QSet<QString> definitions;
+    bool hasMain = false;
+    for (MacroEquationData &equation : macro.equations) {
+        equation.displayName = trimDisplayName(equation.displayName);
+        const QString targetKey = normalizeIdentifier(equation.displayName);
+        if (targetKey.isEmpty() || equation.equation.isEmpty() || parameters.contains(targetKey)
+            || definitions.contains(targetKey))
+            return false;
+        definitions.insert(targetKey);
+        hasMain = hasMain || targetKey == nameKey;
+    }
+    if (!hasMain)
+        return false;
+    for (const MacroOutputData &output : macro.outputs) {
+        if (!definitions.contains(normalizeIdentifier(output.displayName)))
+            return false;
     }
     return true;
 }
@@ -289,12 +306,14 @@ std::unique_ptr<MacroDefinition> Document::makeMacro(const MacroDefinitionData &
         parameters.emplace_back(entry.displayName, normalizeIdentifier(entry.displayName),
             analyzeFormula(entry.defaultEquation));
     }
+    std::vector<MacroEquation> equations;
+    for (const MacroEquationData &entry : macro.equations)
+        equations.emplace_back(entry.displayName, normalizeIdentifier(entry.displayName), analyzeFormula(entry.equation));
     std::vector<MacroOutput> outputs;
-    for (const MacroOutputData &entry : macro.outputs) {
-        outputs.emplace_back(entry.displayName, normalizeIdentifier(entry.displayName), analyzeFormula(entry.equation));
-    }
+    for (const MacroOutputData &entry : macro.outputs)
+        outputs.emplace_back(entry.displayName, normalizeIdentifier(entry.displayName));
     return std::make_unique<MacroDefinition>(macro.displayName, normalizeIdentifier(macro.displayName),
-        std::move(parameters), analyzeFormula(macro.equation), std::move(outputs));
+        std::move(parameters), std::move(equations), std::move(outputs));
 }
 
 bool Document::hasMacroName(const QString &nameKey) const
@@ -319,11 +338,13 @@ bool Document::defineMacro(MacroDefinitionData macro)
     auto existing = m_macros.lower_bound({nameKey, 0, 1});
     while (existing != m_macros.end() && existing->first.nameKey == nameKey) {
         const MacroDefinition &candidate = *existing->second;
+        if (candidate.signature().outputCount != int(macro.outputs.size()) + 1)
+            continue;
         if (newRequired <= candidate.parameters().size() && candidate.requiredArguments() <= macro.parameters.size())
             return false;
         ++existing;
     }
-    auto inserted = m_macros.emplace(MacroSignature {nameKey, int(macro.parameters.size()), 1},
+    auto inserted = m_macros.emplace(MacroSignature {nameKey, int(macro.parameters.size()), int(macro.outputs.size()) + 1},
         makeMacro(macro));
     if (!inserted.second)
         return false;
@@ -335,7 +356,8 @@ bool Document::setMacro(MacroDefinitionData macro)
 {
     if (!prepareMacro(macro))
         return false;
-    const MacroSignature signature {normalizeIdentifier(macro.displayName), int(macro.parameters.size()), 1};
+    const MacroSignature signature {normalizeIdentifier(macro.displayName), int(macro.parameters.size()),
+        int(macro.outputs.size()) + 1};
     const auto found = m_macros.find(signature);
     if (found == m_macros.end())
         return false;

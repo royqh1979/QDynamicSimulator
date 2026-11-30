@@ -323,7 +323,8 @@ void scanSupportedCalls(const Document &document, const FormulaNode *node, Entit
             const QString key = call->nameKey() + "/" + QString::number(call->argumentCount());
             if (macro && !visitedMacros.contains(key)) {
                 visitedMacros.insert(key);
-                scanSupportedCalls(document, macro->formula().root(), owner, result, visitedMacros);
+                for (const MacroEquation &equation : macro->equations())
+                    scanSupportedCalls(document, equation.formula().root(), owner, result, visitedMacros);
                 for (int index = int(call->argumentCount()); index < macro->parameters().size(); ++index) {
                     scanSupportedCalls(document, macro->parameters()[index].defaultFormula().root(), owner, result,
                         visitedMacros);
@@ -776,17 +777,29 @@ public:
             CompiledMacroDefinition *compiled = m_plan.m_macros.find(macro.signature())->second.get();
             SimulationMacroDependencies dependencies;
             m_locals.clear();
+            m_writableLocals.clear();
             for (int index = 0; index < macro.parameters().size(); ++index)
                 m_locals.insert(macro.parameters()[index].nameKey(), index);
-            m_outputLocals.clear();
-            for (int index = 0; index < macro.outputs().size(); ++index)
-                m_outputLocals.insert(macro.outputs()[index].nameKey(), index);
+            std::size_t mainIndex = 0;
+            for (std::size_t index = 0; index < macro.equations().size(); ++index) {
+                if (macro.equations()[index].nameKey() == macro.nameKey())
+                    mainIndex = index;
+            }
+            compiled->m_mainEquation = mainIndex;
+            for (int index = 0; index < macro.equations().size(); ++index) {
+                const MacroEquation &equation = macro.equations()[index];
+                const std::size_t slot = macro.parameters().size() + index - (index > mainIndex ? 1 : 0);
+                m_locals.insert(equation.nameKey(), slot);
+                if (index != mainIndex)
+                    m_writableLocals.insert(equation.nameKey());
+            }
             for (const MacroOutput &output : macro.outputs()) {
-                if (hasNestedOutputTarget(macro.formula().root(), output.nameKey())
-                    || hasNestedOutputTarget(output.formula().root(), output.nameKey())) {
-                    addIssue(result, 0, "Macro output is written more than once: " + output.displayName(),
-                        "duplicate-output-write", output.formula().root()->span());
-                    return false;
+                for (const MacroEquation &equation : macro.equations()) {
+                    if (hasNestedOutputTarget(equation.formula().root(), output.nameKey())) {
+                        addIssue(result, 0, "Macro output is written more than once: " + output.displayName(),
+                            "duplicate-output-write", equation.formula().root()->span());
+                        return false;
+                    }
                 }
             }
             for (const MacroParameter &parameter : macro.parameters()) {
@@ -799,24 +812,42 @@ public:
                 dependencies.defaultCalls.push_back(m_lastMacroCalls);
                 compiled->m_parameters.push_back(std::move(compiledParameter));
             }
-            compiled->m_formula = compileFormula(macro.formula());
-            if (!checkFormula(macro.formula(), compiled->m_formula, 0, result))
-                return false;
-            dependencies.references = m_lastReferences;
-            dependencies.calls = m_lastMacroCalls;
-            for (const MacroOutput &output : macro.outputs()) {
-                CompiledFormula compiledOutput = compileFormula(output.formula());
-                if (!checkFormula(output.formula(), compiledOutput, 0, result))
+            for (const MacroEquation &equation : macro.equations()) {
+                CompiledFormula compiledEquation = compileFormula(equation.formula());
+                if (!checkFormula(equation.formula(), compiledEquation, 0, result))
                     return false;
                 dependencies.references.unite(m_lastReferences);
                 dependencies.calls.unite(m_lastMacroCalls);
-                compiled->m_outputs.push_back(std::move(compiledOutput));
+                compiled->m_equations.push_back(std::move(compiledEquation));
+            }
+            for (const MacroOutput &output : macro.outputs()) {
+                for (std::size_t index = 0; index < macro.equations().size(); ++index) {
+                    if (macro.equations()[index].nameKey() == output.nameKey()) {
+                        compiled->m_outputEquations.push_back(index);
+                        break;
+                    }
+                }
+            }
+            const MacroExecutionOrder order = macroExecutionOrder(macro);
+            if (!order.acyclic) {
+                addIssue(result, 0, "Macro contains an algebraic dependency cycle: " + macro.displayName(),
+                    "macro-algebraic-cycle", {});
+                return false;
+            }
+            compiled->m_evaluationOrder = order.equations;
+            for (const MacroEquation &equation : macro.equations()) {
+                const bool output = std::any_of(macro.outputs().begin(), macro.outputs().end(),
+                    [&equation](const MacroOutput &candidate) { return candidate.nameKey() == equation.nameKey(); });
+                if (equation.nameKey() != macro.nameKey() && !output) {
+                    m_plan.m_localValueCapacity = ValueArena::defaultLocalValueCapacity;
+                    break;
+                }
             }
             m_macroDependencies.insert(macro.signature(), std::move(dependencies));
         }
         m_inMacro = false;
         m_locals.clear();
-        m_outputLocals.clear();
+        m_writableLocals.clear();
         for (const ModelElement &element : m_document.model().elements()) {
             if (element.kind() == ElementKind::Lookup)
                 continue;
@@ -967,10 +998,6 @@ private:
 
     std::unique_ptr<FormulaNode> reference(const ReferenceNode &node)
     {
-        if (m_outputLocals.contains(node.nameKey())) {
-            return std::make_unique<BoundReferenceNode>(ReferenceTargetKind::MacroOutput, node.nameKey(), 0,
-                m_outputLocals.value(node.nameKey()), node.span());
-        }
         if (m_locals.contains(node.nameKey()))
             return std::make_unique<LocalReferenceNode>(node.nameKey(), m_locals.value(node.nameKey()), node.span());
         if (const FunctionSignature *signature = findFunctionSignature(node.nameKey());
@@ -1037,11 +1064,12 @@ private:
             const auto *reference = static_cast<const ReferenceNode *>(output);
             BoundOutputTarget target;
             QString key;
-            if (m_outputLocals.contains(reference->nameKey())) {
-                target.kind = OutputTargetKind::MacroOutput;
-                target.output = m_outputLocals.value(reference->nameKey());
-                key = QStringLiteral("output:%1").arg(target.output);
-            } else if (m_locals.contains(reference->nameKey())) {
+            if (m_locals.contains(reference->nameKey())) {
+                if (!m_writableLocals.contains(reference->nameKey())) {
+                    addIssue(*m_result, m_owner, "Output argument must be a writable macro local",
+                        "invalid-output-target", reference->span());
+                    return false;
+                }
                 target.kind = OutputTargetKind::MacroLocal;
                 target.slot = m_locals.value(reference->nameKey());
                 key = QStringLiteral("local:%1").arg(target.slot);
@@ -1292,7 +1320,7 @@ private:
     QSet<SimulationMacroCall> m_lastInitializationMacroCalls;
     QMap<MacroSignature, SimulationMacroDependencies> m_macroDependencies;
     QHash<QString, int> m_locals;
-    QHash<QString, int> m_outputLocals;
+    QSet<QString> m_writableLocals;
     QHash<EntityId, EntityId> m_outputProducers;
     QVector<QString> m_dimensions;
     QVector<std::size_t> m_shape;
@@ -1339,7 +1367,8 @@ SimulationCompileResult compileSimulation(const Document &document)
     if (!settings.isValid())
         addIssue(result, 0, "Simulation settings are invalid", "invalid-simulation-settings");
     for (const MacroDefinition &macro : document.macros()) {
-        appendFormulaIssues(result, 0, macro.formula());
+        for (const MacroEquation &equation : macro.equations())
+            appendFormulaIssues(result, 0, equation.formula());
         for (const MacroParameter &parameter : macro.parameters())
             appendFormulaIssues(result, 0, parameter.defaultFormula());
     }
@@ -1739,6 +1768,7 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
                                IntegratedStateState &integrated) {
         resolved.target = &target;
         resolved.delays = &delays;
+        context.stateBase = target.base;
         context.integratedStateValues = &integrated.values;
         context.integratedStateInputs = &integrated.inputs;
         context.integratedStateAverageTimes = &integrated.averageTimes;

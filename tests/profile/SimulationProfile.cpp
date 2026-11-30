@@ -280,7 +280,7 @@ int main(int argc, char **argv)
     MacroDefinitionData scale;
     scale.displayName = "Scale";
     scale.parameters = {{"x", {}}, {"factor", "2"}};
-    scale.equation = "x * factor";
+    scale.equations = {{"Scale", "x * factor"}};
     macroDocument.defineMacro(scale);
     const EntityId macroOutput = macroDocument.createVariable(ElementKind::Variable);
     macroDocument.rename(macroOutput, "output");

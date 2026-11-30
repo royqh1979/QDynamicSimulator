@@ -39,7 +39,7 @@ class LocalReferenceNode final : public ReferenceNode
 {
 public:
     LocalReferenceNode(QString nameKey, std::size_t slot, SourceSpan span)
-        : ReferenceNode(ReferenceTargetKind::MacroParameter, std::move(nameKey), span)
+        : ReferenceNode(ReferenceTargetKind::MacroLocal, std::move(nameKey), span)
         , m_slot(slot)
     {
     }
@@ -52,14 +52,12 @@ private:
 
 enum class OutputTargetKind {
     ModelVariable,
-    MacroLocal,
-    MacroOutput
+    MacroLocal
 };
 
 struct BoundOutputTarget {
     OutputTargetKind kind = OutputTargetKind::ModelVariable;
     StateSlot state = 0;
-    std::size_t output = 0;
     std::size_t slot = 0;
 };
 
@@ -249,15 +247,20 @@ class CompiledMacroDefinition
 {
 public:
     const std::vector<CompiledMacroParameter> &parameters() const { return m_parameters; }
-    const std::vector<CompiledFormula> &outputs() const { return m_outputs; }
-    const CompiledFormula &formula() const { return m_formula; }
+    const std::vector<CompiledFormula> &equations() const { return m_equations; }
+    const QVector<std::size_t> &evaluationOrder() const { return m_evaluationOrder; }
+    std::size_t mainEquation() const { return m_mainEquation; }
+    std::size_t outputCount() const { return m_outputEquations.size(); }
+    std::size_t outputEquation(std::size_t position) const { return m_outputEquations[position]; }
 
 private:
     friend class SimulationCompiler;
 
     std::vector<CompiledMacroParameter> m_parameters;
-    CompiledFormula m_formula;
-    std::vector<CompiledFormula> m_outputs;
+    std::vector<CompiledFormula> m_equations;
+    QVector<std::size_t> m_evaluationOrder;
+    std::size_t m_mainEquation = 0;
+    QVector<std::size_t> m_outputEquations;
 };
 
 struct CompiledArrayElementFormula {

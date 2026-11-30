@@ -309,7 +309,7 @@ void TestSimulation::macrosAndResultAccess()
     MacroDefinitionData scale;
     scale.displayName = "Scale";
     scale.parameters = {{"x", {}}, {"factor", "offset"}};
-    scale.equation = "x * factor";
+    scale.equations = {{"Scale", "x * factor"}};
     QVERIFY(document.defineMacro(scale));
     const EntityId offset = document.createVariable(ElementKind::Variable);
     document.rename(offset, "offset");
@@ -336,8 +336,8 @@ void TestSimulation::outputParameters()
     MacroDefinitionData scale;
     scale.displayName = "Scale";
     scale.parameters = {{"x", {}}};
-    scale.equation = "x * 2";
-    scale.outputs = {{"low", "x - 1"}, {"high", "x + 1"}};
+    scale.equations = {{"Scale", "x * 2"}, {"low", "x - 1"}, {"high", "x + 1"}};
+    scale.outputs = {{"low"}, {"high"}};
     QVERIFY(document.defineMacro(scale));
     const EntityId input = document.createVariable(ElementKind::Variable);
     document.rename(input, "input");
@@ -360,14 +360,14 @@ void TestSimulation::outputParameters()
     MacroDefinitionData inner;
     inner.displayName = "Inner";
     inner.parameters = {{"x", {}}};
-    inner.equation = "x";
-    inner.outputs = {{"result", "x + 1"}};
+    inner.equations = {{"Inner", "x"}, {"result", "x + 1"}};
+    inner.outputs = {{"result"}};
     QVERIFY(nested.defineMacro(inner));
     MacroDefinitionData outer;
     outer.displayName = "Outer";
     outer.parameters = {{"x", {}}};
-    outer.equation = "Inner(x:result)";
-    outer.outputs = {{"result", "result"}};
+    outer.equations = {{"Outer", "Inner(x:result)"}, {"result", "result"}};
+    outer.outputs = {{"result"}};
     QVERIFY(nested.defineMacro(outer));
     const EntityId nestedMain = nested.createVariable(ElementKind::Variable);
     nested.rename(nestedMain, "main");
@@ -381,9 +381,9 @@ void TestSimulation::outputParameters()
     QVERIFY(forwardedNested.defineMacro(inner));
     MacroDefinitionData forwarding;
     forwarding.displayName = "Forwarding";
-    forwarding.parameters = {{"x", {}}, {"local", "0"}};
-    forwarding.equation = "Inner(x:local)";
-    forwarding.outputs = {{"result", "local"}};
+    forwarding.parameters = {{"x", {}}};
+    forwarding.equations = {{"temp", "0"}, {"Forwarding", "Inner(x:temp) + 0 * temp"}, {"result", "temp"}};
+    forwarding.outputs = {{"result"}};
     QVERIFY(forwardedNested.defineMacro(forwarding));
     const EntityId forwardingMain = forwardedNested.createVariable(ElementKind::Variable);
     forwardedNested.rename(forwardingMain, "main");
@@ -394,7 +394,33 @@ void TestSimulation::outputParameters()
     const SimulationRun forwardedRun = runModel(forwardedNested);
     QCOMPARE(forwardedRun.status(), SimulationRunStatus::Completed);
     QCOMPARE(forwardedRun.series("main"), QVector<double> {3.0});
-    QCOMPARE(forwardedRun.series("forwarded"), QVector<double> {4.0});
+    QCOMPARE(forwardedRun.series("forwarded").value(0, -1.0), 4.0);
+
+    Document arrays;
+    arrays.defineDimension("N", 2);
+    MacroDefinitionData local;
+    local.displayName = "LocalArray";
+    local.parameters = {{"x", {}}};
+    local.equations = {{"LocalArray", "shared + 1"}, {"extra", "shared - 1"}, {"shared", "x * 2"}};
+    local.outputs = {{"extra"}};
+    QVERIFY(arrays.defineMacro(local));
+    const EntityId arrayInput = arrays.createVariable(ElementKind::Variable);
+    arrays.rename(arrayInput, "input");
+    arrays.setDimensions(arrayInput, {"N"});
+    arrays.setEquation(arrayInput, "N");
+    const EntityId arrayMain = arrays.createVariable(ElementKind::Variable);
+    arrays.rename(arrayMain, "main");
+    arrays.setDimensions(arrayMain, {"N"});
+    arrays.setEquation(arrayMain, "LocalArray(input:extra_value)");
+    const EntityId extra = arrays.createVariable(ElementKind::Variable);
+    arrays.rename(extra, "extra_value");
+    arrays.setDimensions(extra, {"N"});
+    arrays.setSimulationSettings({0.0, 0.0, 1.0, 1.0});
+    const SimulationRun arrayRun = runModel(arrays);
+    QVERIFY2(arrayRun.status() == SimulationRunStatus::Completed,
+        arrayRun.issues().isEmpty() ? "No issue" : qPrintable(arrayRun.issues().front().message));
+    QCOMPARE(arrayRun.arraySeries("main").front().values(), (QVector<double> {3.0, 5.0}));
+    QCOMPARE(arrayRun.arraySeries("extra_value").front().values(), (QVector<double> {1.0, 3.0}));
 }
 
 void TestSimulation::arrayStockEulerAndResults()
@@ -811,7 +837,7 @@ void TestSimulation::boundAstOwnershipAndMacroRecursion()
     MacroDefinitionData fact;
     fact.displayName = "Fact";
     fact.parameters = {{"x", {}}};
-    fact.equation = "IF x <= 1 THEN 1 ELSE x * Fact(x - 1)";
+    fact.equations = {{"Fact", "IF x <= 1 THEN 1 ELSE x * Fact(x - 1)"}};
     QVERIFY(document.defineMacro(fact));
     const EntityId output = document.createVariable(ElementKind::Variable);
     QVERIFY(document.rename(output, "output"));
@@ -822,7 +848,7 @@ void TestSimulation::boundAstOwnershipAndMacroRecursion()
     const FormulaNode *sourceRoot = model->formula().root();
     const std::size_t sourceNodes = formulaNodeCount(sourceRoot);
     const MacroDefinition *sourceMacro = document.findMacro("Fact", 1);
-    const FormulaNode *sourceMacroRoot = sourceMacro->formula().root();
+    const FormulaNode *sourceMacroRoot = sourceMacro->equations().front().formula().root();
     const std::size_t sourceMacroNodes = formulaNodeCount(sourceMacroRoot);
     SimulationCompileResult compiled = compileSimulation(document);
     QVERIFY2(compiled.plan, "Compilation failed");
@@ -830,16 +856,16 @@ void TestSimulation::boundAstOwnershipAndMacroRecursion()
     QVERIFY(model->formula().root() == sourceRoot);
     QCOMPARE(formulaNodeCount(sourceRoot), sourceNodes);
     QCOMPARE(model->equation(), QString("Fact(5)"));
-    QVERIFY(sourceMacro->formula().root() == sourceMacroRoot);
+    QVERIFY(sourceMacro->equations().front().formula().root() == sourceMacroRoot);
     QCOMPARE(formulaNodeCount(sourceMacroRoot), sourceMacroNodes);
-    QCOMPARE(sourceMacro->equation(), fact.equation);
+    QCOMPARE(sourceMacro->equations().front().formula().source(), fact.equations.front().equation);
 
     SimulationPlan moved = std::move(*compiled.plan);
     const SimulationRun run = SimulationRunner(document, moved).run();
     QCOMPARE(run.status(), SimulationRunStatus::Completed);
     QCOMPARE(run.series("output"), QVector<double> {120.0});
     QCOMPARE(model->formula().root(), sourceRoot);
-    QCOMPARE(sourceMacro->formula().root(), sourceMacroRoot);
+    QCOMPARE(sourceMacro->equations().front().formula().root(), sourceMacroRoot);
 }
 
 void TestSimulation::lookupDefinitions()
@@ -1036,7 +1062,7 @@ void TestSimulation::randomFunctionsReproducibility()
     MacroDefinitionData noiseMacro;
     noiseMacro.displayName = "Noise";
     noiseMacro.parameters = {{"x", {}}};
-    noiseMacro.equation = "x + RANDOM(0, 1)";
+    noiseMacro.equations = {{noiseMacro.displayName, "x + RANDOM(0, 1)"}};
     QVERIFY(macros.defineMacro(noiseMacro));
     const EntityId output = macros.createVariable(ElementKind::Variable);
     macros.rename(output, "output");
@@ -1197,7 +1223,7 @@ void TestSimulation::initialFunctionState()
     MacroDefinitionData definition;
     definition.displayName = "StatefulInitial";
     definition.parameters = {{"x", {}}};
-    definition.equation = "INITIAL(x)";
+    definition.equations = {{definition.displayName, "INITIAL(x)"}};
     macro.defineMacro(definition);
     const EntityId macroOutput = macro.createVariable(ElementKind::Variable);
     macro.setEquation(macroOutput, "StatefulInitial(1)");
@@ -1223,7 +1249,7 @@ void TestSimulation::sampleIfTrueFunction()
     MacroDefinitionData definition;
     definition.displayName = "StatefulSample";
     definition.parameters = {{"x", {}}};
-    definition.equation = "sample_if_true(x > 0, x, 0)";
+    definition.equations = {{definition.displayName, "sample_if_true(x > 0, x, 0)"}};
     macro.defineMacro(definition);
     const EntityId macroOutput = macro.createVariable(ElementKind::Variable);
     macro.setEquation(macroOutput, "StatefulSample(1)");
@@ -1584,7 +1610,7 @@ void TestSimulation::delayFunctionBoundaries()
     MacroDefinitionData definition;
     definition.displayName = "Stateful";
     definition.parameters = {{"x", {}}};
-    definition.equation = "DELAY1(x, 2)";
+    definition.equations = {{definition.displayName, "DELAY1(x, 2)"}};
     macro.defineMacro(definition);
     const EntityId macroOutput = macro.createVariable(ElementKind::Variable);
     macro.setEquation(macroOutput, "Stateful(1)");

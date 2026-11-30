@@ -114,9 +114,10 @@ void TestDocument::reservedIdentifiers()
 
     MacroDefinitionData macro;
     macro.displayName = "SIN";
-    macro.equation = "1";
+    macro.equations = {{macro.displayName, "1"}};
     QVERIFY(!document.defineMacro(macro));
     macro.displayName = "custom macro";
+    macro.equations.front().displayName = macro.displayName;
     QVERIFY(document.defineMacro(macro));
     QVERIFY(!document.defineDimension("EXP", 2));
     QVERIFY(document.defineDimension("Control Group", 2));
@@ -291,7 +292,7 @@ void TestDocument::nameIndexAcrossInvokables()
     QVERIFY(source.defineDimension("Kind", 2));
     MacroDefinitionData macro;
     macro.displayName = "Scale";
-    macro.equation = "1";
+    macro.equations = {{macro.displayName, "1"}};
     QVERIFY(source.defineMacro(macro));
 
     Document moved = std::move(source);
@@ -319,6 +320,7 @@ void TestDocument::nameIndexAcrossInvokables()
     assigned.remove(lookup);
     QVERIFY(!assigned.findByName("Rate Table"));
     macro.displayName = "Rate Table";
+    macro.equations.front().displayName = macro.displayName;
     QVERIFY(assigned.defineMacro(macro));
     assigned.clear();
     QVERIFY(!assigned.findByName("Stock"));

@@ -29,6 +29,7 @@ add_library(qds-core STATIC
     src/formula/Function.cpp
     src/Identifier.cpp
     src/Lookup.cpp
+    src/Macro.cpp
     src/Model.cpp
     src/SimulationSettings.cpp
     src/simulation/Simulation.cpp

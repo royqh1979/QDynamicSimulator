@@ -341,8 +341,8 @@ void TestSimulationResults::macroOutputsModel()
     const MacroDefinition *macro = loaded.findMacro("add3", 3, 3);
     QVERIFY(macro);
     QCOMPARE(macro->outputs().size(), 2);
-    QCOMPARE(macro->outputs()[0].formula().source(), QStringLiteral("MIN(val1, MIN(val2, val3))"));
-    QCOMPARE(macro->outputs()[1].formula().source(), QStringLiteral("MAX(val1, MAX(val2, val3))"));
+    QCOMPARE(macro->equations()[1].formula().source(), QStringLiteral("MIN(val1, MIN(val2, val3))"));
+    QCOMPARE(macro->equations()[2].formula().source(), QStringLiteral("MAX(val1, MAX(val2, val3))"));
     const SimulationCompileResult compiled = compileSimulation(loaded);
     QVERIFY(compiled.plan);
     const SimulationRun run = SimulationRunner(loaded, *compiled.plan).run();

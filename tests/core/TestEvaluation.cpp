@@ -258,17 +258,6 @@ void TestEvaluation::executionStackStorageAndDerivation()
     QVERIFY(stack.pushFrame(0, static_cast<const MacroDefinition *>(nullptr)));
     stack.restore(empty);
 
-    Value output = 1.0;
-    OutputReferenceStack outputs;
-    const OutputReferenceStack::Mark outputMark = outputs.mark();
-    outputs.pushFrame();
-    QVERIFY(outputs.push({&output, 0, false}));
-    *outputs.reference(0).target = 7.0;
-    QCOMPARE(std::get<double>(output), 7.0);
-    outputs.restore(outputMark);
-    QCOMPARE(outputs.count(), std::size_t {0});
-    QCOMPARE(std::get<double>(output), 7.0);
-
     EvaluationContext source;
     source.time = 3.5;
     source.arrayStorageOrder = ArrayStorage::Order::Canonical;
