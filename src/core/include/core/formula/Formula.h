@@ -40,6 +40,7 @@ enum class ReferenceTargetKind {
     ModelVariable,
     Dimension,
     DimensionElement,
+    MacroParameter,
     MacroLocal,
     Time,
     Dt,

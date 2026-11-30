@@ -370,7 +370,7 @@ Document 以值对象保存 MacroDefinition；宏、参数、输出和局部定�
 2. 缺失实参使用对应默认表达式。默认表达式在进入当前宏调用帧后求值，可以引用该宏已经绑定的前参；每次调用只对实际使用的默认表达式求值一次。
 3. 被调宏的默认表达式和局部方程不能动态读取调用方的局部名称，只能访问自己的局部条目、允许的全局变量和共享求值上下文。
 4. 所有局部方程在编译期分配固定 slot，并以局部引用建立依赖 DAG，按稳定拓扑序计算；文本顺序不影响结果，局部代数环报告 `macro-algebraic-cycle`。Plan 保存该顺序，并以方程序号为下标直接保存输出位置；非输出使用哨兵值，不再保存正向输出方程表或在每次调用中线性查找。通用求值使用同一构建器生成短寿命顺序。
-5. ExecutionStack 的 StackEntry 是直接 Value 或 ValueSlot。主返回不占局部条目；内部依赖先完成，再求值主公式，最后执行输出。无输出时直接返回，有输出时只暂存 EvaluationResult 到输出完成。内部变量的实际 Value 位于 ValueArena，条目保存其 slot；输出条目保存实际目标的 ValueSlot。输入只读由编译器限制，运行期没有局部名称/ID 查询。
+5. ExecutionStack 的 StackEntry 是直接 Value 或 ValueSlot。LocalReferenceNode 以 MacroParameter/MacroLocal 明确语义和可写性，通用 value() 负责实际读取分派；已知类型的普通内置实参使用 directValue，输出和内部变量写回使用 slotValue，避免无意义的类型检查。主返回不占局部条目；内部依赖先完成，再求值主公式，最后执行输出。无输出时直接返回，有输出时只暂存 EvaluationResult 到输出完成。内部变量的实际 Value 位于 ValueArena，条目保存其 slot；输出条目保存实际目标的 ValueSlot。输入只读由编译器限制，运行期没有局部名称/ID 查询。
 6. 输出公式通过 slot 直接写当前阶段模型变量或 caller 局部值，没有独立输出引用栈或退出复制。嵌套输出直接沿用最终目标 slot；同一输出不得由嵌套调用和自身输出方程重复写入。数组结果直接替换 ArrayValue，标量结果在 slot 目标中按当前元素写入。
 7. 主返回继续由 EvaluationResult 返回。嵌套和递归调用共享时间、数组、维度及其它 Context 状态，各自拥有独立 entry base；退出分别恢复 entrySP、valueSP 和 frameCount。Plan 只在实际存在内部变量时分配配置的 Arena 局部容量，无内部变量模型不支付该区域成本。
 

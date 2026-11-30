@@ -65,7 +65,7 @@ Plan 以 `std::map<MacroSignature, unique_ptr<CompiledMacroDefinition>>` 等稳�
 显式 Bound 节点位于 `core/formula/Binding.h`：
 
 - 所有 Reference 的 FormulaNodeKind 都是 Reference；`BoundReferenceNode` 以 ReferenceTargetKind 绑定全局变量 StateSlot、Dimension、DimensionElement、TIME/DT/STARTTIME/STOPTIME/PI/INF 等语义。StateSlot 只定位配套 Plan 的运行状态，不取代 Document/Run 的 EntityId 身份。
-- `LocalReferenceNode` 的 target 为 MacroLocal，按宏内条目 slot 运行时读取 `currentFrame.base+slot`；条目是直接 Value 或 ValueArena 的 ValueSlot，不能绑定到同名全局实体或再做名称查表。
+- `LocalReferenceNode` 以 MacroParameter 表示只读实参/默认参数，以 MacroLocal 表示非主返回的内部变量和输出；编译器分别保存参数和可写局部映射，不再使用独立 writable 集合。LocalReference 统一按 `currentFrame.base+slot` 通过 `value()` 读取，variant 负责直接 Value/ValueSlot 分派；已知类型的普通内置实参使用 `directValue()`，输出和内部变量写回使用 `slotValue()`。主返回不是可寻址局部值，普通宏名引用按全局回退或未定义规则处理，递归仍使用 MacroCallNode。
 - 所有 Call 的 FormulaNodeKind 都是 Call；`BoundCallNode` 以 CallTargetKind 区分 Builtin/Macro/Lookup，以 FunctionStateKind 表示状态协议，并保存编译后的有序 BoundOutputTarget 列表，不再以 FormulaNodeKind 或 BoundCallKind 重复分类。
 - `BuiltinCallNode` 保存 FunctionSignature；Builtin 本身没有公式 AST。Delay/CachedValue 的调用目标仍是 Builtin。
 - `MacroCallNode` 指向 Plan 拥有的 CompiledMacroDefinition；全部局部方程、默认参数、主/输出位置及拓扑顺序均在 Plan 中完成绑定。Plan 以方程序号为下标直接保存输出位置，运行时不重复搜索输出方程。输出目标直接绑定模型 StateSlot 或可写 caller 局部 slot，不作为输入表达式求值。

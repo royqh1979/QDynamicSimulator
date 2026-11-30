@@ -40,8 +40,8 @@ private:
 class LocalReferenceNode final : public ReferenceNode
 {
 public:
-    LocalReferenceNode(QString nameKey, std::size_t slot, SourceSpan span)
-        : ReferenceNode(ReferenceTargetKind::MacroLocal, std::move(nameKey), span)
+    LocalReferenceNode(ReferenceTargetKind targetKind, QString nameKey, std::size_t slot, SourceSpan span)
+        : ReferenceNode(targetKind, std::move(nameKey), span)
         , m_slot(slot)
     {
     }

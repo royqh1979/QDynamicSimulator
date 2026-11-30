@@ -229,6 +229,30 @@ bool ExecutionStack::pushSlot(ValueSlot slot)
     return true;
 }
 
+Value &ExecutionStack::directValue(std::size_t index)
+{
+    Q_ASSERT(index < m_valueCount);
+    return std::get<Value>(m_values[index]);
+}
+
+const Value &ExecutionStack::directValue(std::size_t index) const
+{
+    Q_ASSERT(index < m_valueCount);
+    return std::get<Value>(m_values[index]);
+}
+
+Value &ExecutionStack::slotValue(std::size_t index)
+{
+    Q_ASSERT(index < m_valueCount);
+    return m_arena->value(std::get<ValueSlot>(m_values[index]));
+}
+
+const Value &ExecutionStack::slotValue(std::size_t index) const
+{
+    Q_ASSERT(index < m_valueCount);
+    return m_arena->value(std::get<ValueSlot>(m_values[index]));
+}
+
 Value &ExecutionStack::value(std::size_t index)
 {
     if (auto *direct = std::get_if<Value>(&m_values[index]))
@@ -613,6 +637,7 @@ public:
             switch (reference.targetKind()) {
             case ReferenceTargetKind::Unresolved:
                 return this->reference(reference);
+            case ReferenceTargetKind::MacroParameter:
             case ReferenceTargetKind::MacroLocal:
                 return localReference(*static_cast<const LocalReferenceNode *>(node));
             case ReferenceTargetKind::Self:
@@ -680,7 +705,12 @@ private:
         return checkedValue(m_context.readVariable(nameKey), nameKey, node);
     }
 
-    std::optional<std::size_t> localIndex(const QString &nameKey) const
+    struct LocalReference {
+        std::size_t slot;
+        ReferenceTargetKind kind;
+    };
+
+    std::optional<LocalReference> localIndex(const QString &nameKey) const
     {
         ExecutionStack &stack = m_context.executionStack;
         if (stack.frameCount() == 0)
@@ -689,18 +719,20 @@ private:
         if (frame.source) {
             for (std::size_t index = 0; index < frame.source->parameters().size(); ++index) {
                 if (frame.source->parameters()[index].nameKey() == nameKey)
-                    return index;
+                    return LocalReference {index, ReferenceTargetKind::MacroParameter};
             }
             const std::size_t base = frame.source->parameters().size();
             const std::size_t main = mainEquation(*frame.source);
             for (std::size_t index = 0; index < frame.source->equations().size(); ++index) {
-                if (index != main && frame.source->equations()[index].nameKey() == nameKey)
-                    return base + index - (index > main ? 1 : 0);
+                if (index != main && frame.source->equations()[index].nameKey() == nameKey) {
+                    return LocalReference {base + index - (index > main ? 1 : 0),
+                        ReferenceTargetKind::MacroLocal};
+                }
             }
         } else if (frame.compiled) {
             for (std::size_t index = 0; index < frame.compiled->parameters().size(); ++index) {
                 if (frame.compiled->parameters()[index].nameKey() == nameKey)
-                    return index;
+                    return LocalReference {index, ReferenceTargetKind::MacroParameter};
             }
         }
         return std::nullopt;
@@ -743,20 +775,36 @@ private:
         return failure(&node, "Unknown bound reference");
     }
 
+    Value &localValue(ExecutionStack &stack, const ExecutionStack::Frame &frame, const LocalReference &reference)
+    {
+#ifdef QT_DEBUG
+        const std::size_t parameters = frame.source ? frame.source->parameters().size()
+            : frame.compiled->parameters().size();
+        const std::size_t equations = frame.source ? frame.source->equations().size()
+            : frame.compiled->equations().size();
+        Q_ASSERT(reference.slot < parameters + (equations > 0 ? equations - 1 : 0));
+        if (reference.kind == ReferenceTargetKind::MacroParameter)
+            Q_ASSERT(reference.slot < parameters);
+        else
+            Q_ASSERT(reference.kind == ReferenceTargetKind::MacroLocal && reference.slot >= parameters);
+#endif
+        return stack.value(frame.base + reference.slot);
+    }
+
     EvaluationResult localReference(const LocalReferenceNode &node)
     {
         ExecutionStack &stack = m_context.executionStack;
         if (stack.frameCount() == 0)
             return failure(&node, "Unresolved macro parameter: " + node.nameKey());
         const ExecutionStack::Frame &frame = stack.currentFrame();
-        return success(stack.value(frame.base + node.slot()));
+        return success(localValue(stack, frame, {node.slot(), node.targetKind()}));
     }
 
     EvaluationResult reference(const ReferenceNode &node)
     {
         if (const auto index = localIndex(node.nameKey())) {
             const ExecutionStack::Frame &frame = m_context.executionStack.currentFrame();
-            return success(m_context.executionStack.value(frame.base + *index));
+            return success(localValue(m_context.executionStack, frame, *index));
         }
         if (const FunctionSignature *signature = findFunctionSignature(node.nameKey());
             signature && signature->minArguments == 0 && signature->maxArguments == 0) {
@@ -1386,10 +1434,10 @@ private:
         if (!result.value)
             return false;
         if (m_context.scope.indices.isEmpty()) {
-            stack.value(slot) = std::move(*result.value);
+            stack.slotValue(slot) = std::move(*result.value);
             return true;
         }
-        Value &target = stack.value(slot);
+        Value &target = stack.slotValue(slot);
         if (std::holds_alternative<ArrayValue>(*result.value)) {
             target = std::move(*result.value);
         } else if (!m_context.scope.indices.isEmpty()) {
@@ -1585,7 +1633,7 @@ private:
         std::array<double, ExecutionStack::maximumTimeFunctionArguments> values {};
         if (dimensions.isEmpty()) {
             for (int position = 0; position < node.argumentCount(); ++position)
-                values[position] = std::get<double>(stack.value(base + position));
+                values[position] = std::get<double>(stack.directValue(base + position));
             return mappedResult(node, operation(values));
         }
         const auto shape = shapeFor(dimensions);
@@ -1594,7 +1642,7 @@ private:
         QVector<ArrayElementView> arguments;
         arguments.reserve(node.argumentCount());
         for (int position = 0; position < node.argumentCount(); ++position) {
-            ArrayElementView view(m_context, stack.value(base + position), dimensions, *shape);
+            ArrayElementView view(m_context, stack.directValue(base + position), dimensions, *shape);
             if (!view.valid())
                 return failure(&node, "Array dimensions are incompatible");
             arguments.push_back(std::move(view));

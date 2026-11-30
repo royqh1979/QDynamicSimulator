@@ -232,7 +232,7 @@ void TestEvaluation::executionStackStorageAndDerivation()
     ArrayValue array {{"n"}, {1}, {7.0}};
     QVERIFY(stack.pushValue(array));
     array.values()[0] = 9.0;
-    QCOMPARE(std::get<ArrayValue>(stack.value(0)).values().front(), 7.0);
+    QCOMPARE(std::get<ArrayValue>(stack.directValue(0)).values().front(), 7.0);
     stack.restore(empty);
     QCOMPARE(stack.mark().values, std::size_t {0});
     QCOMPARE(stack.mark().frames, std::size_t {0});
@@ -240,8 +240,8 @@ void TestEvaluation::executionStackStorageAndDerivation()
     const auto local = arena.pushValue(4.0);
     QVERIFY(local);
     QVERIFY(stack.pushSlot(*local));
-    QCOMPARE(stack.value(0), Value(4.0));
-    stack.value(0) = 8.0;
+    QCOMPARE(stack.slotValue(0), Value(4.0));
+    stack.slotValue(0) = 8.0;
     QCOMPARE(arena.value(*local), Value(8.0));
     QCOMPARE(stack.mark().arenaValues, std::size_t {1});
     stack.restore(empty);

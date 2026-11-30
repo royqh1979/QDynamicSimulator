@@ -575,7 +575,7 @@ struct VariableState {
 
     Value &value(StateSlot slot) { return arena->value(base + slot); }
     const Value &value(StateSlot slot) const { return arena->value(base + slot); }
-#ifndef QT_NO_DEBUG
+#ifdef QT_DEBUG
     QVector<bool> initialized;
 #endif
 };
@@ -814,10 +814,11 @@ public:
         for (const MacroDefinition &macro : m_document.macros()) {
             CompiledMacroDefinition *compiled = m_plan.m_macros.find(macro.signature())->second.get();
             SimulationMacroDependencies dependencies;
+            m_parameters.clear();
             m_locals.clear();
-            m_writableLocals.clear();
+            m_mainName = macro.nameKey();
             for (int index = 0; index < macro.parameters().size(); ++index)
-                m_locals.insert(macro.parameters()[index].nameKey(), index);
+                m_parameters.insert(macro.parameters()[index].nameKey(), index);
             std::size_t mainIndex = 0;
             for (std::size_t index = 0; index < macro.equations().size(); ++index) {
                 if (macro.equations()[index].nameKey() == macro.nameKey())
@@ -827,9 +828,8 @@ public:
             for (int index = 0; index < macro.equations().size(); ++index) {
                 const MacroEquation &equation = macro.equations()[index];
                 const std::size_t slot = macro.parameters().size() + index - (index > mainIndex ? 1 : 0);
-                m_locals.insert(equation.nameKey(), slot);
                 if (index != mainIndex)
-                    m_writableLocals.insert(equation.nameKey());
+                    m_locals.insert(equation.nameKey(), slot);
             }
             for (const MacroOutput &output : macro.outputs()) {
                 for (const MacroEquation &equation : macro.equations()) {
@@ -887,8 +887,9 @@ public:
             m_macroDependencies.insert(macro.signature(), std::move(dependencies));
         }
         m_inMacro = false;
+        m_parameters.clear();
         m_locals.clear();
-        m_writableLocals.clear();
+        m_mainName.clear();
         for (const ModelElement &element : m_document.model().elements()) {
             if (element.kind() == ElementKind::Lookup)
                 continue;
@@ -1039,8 +1040,14 @@ private:
 
     std::unique_ptr<FormulaNode> reference(const ReferenceNode &node)
     {
-        if (m_locals.contains(node.nameKey()))
-            return std::make_unique<LocalReferenceNode>(node.nameKey(), m_locals.value(node.nameKey()), node.span());
+        if (m_parameters.contains(node.nameKey())) {
+            return std::make_unique<LocalReferenceNode>(ReferenceTargetKind::MacroParameter, node.nameKey(),
+                m_parameters.value(node.nameKey()), node.span());
+        }
+        if (m_locals.contains(node.nameKey())) {
+            return std::make_unique<LocalReferenceNode>(ReferenceTargetKind::MacroLocal, node.nameKey(),
+                m_locals.value(node.nameKey()), node.span());
+        }
         if (const FunctionSignature *signature = findFunctionSignature(node.nameKey());
             signature && signature->minArguments == 0 && signature->maxArguments == 0) {
             switch (signature->id) {
@@ -1106,14 +1113,13 @@ private:
             BoundOutputTarget target;
             QString key;
             if (m_locals.contains(reference->nameKey())) {
-                if (!m_writableLocals.contains(reference->nameKey())) {
-                    addIssue(*m_result, m_owner, "Output argument must be a writable macro local",
-                        "invalid-output-target", reference->span());
-                    return false;
-                }
                 target.kind = OutputTargetKind::MacroLocal;
                 target.slot = m_locals.value(reference->nameKey());
                 key = QStringLiteral("local:%1").arg(target.slot);
+            } else if (m_parameters.contains(reference->nameKey()) || reference->nameKey() == m_mainName) {
+                addIssue(*m_result, m_owner, "Output argument must be a writable macro local",
+                    "invalid-output-target", reference->span());
+                return false;
             } else if (const ModelElement *model = m_document.findByName(reference->nameKey())) {
                 target.kind = OutputTargetKind::ModelVariable;
                 target.state = m_plan.m_stateSlots.value(model->id());
@@ -1360,8 +1366,9 @@ private:
     QSet<SimulationMacroCall> m_lastMacroCalls;
     QSet<SimulationMacroCall> m_lastInitializationMacroCalls;
     QMap<MacroSignature, SimulationMacroDependencies> m_macroDependencies;
+    QHash<QString, int> m_parameters;
     QHash<QString, int> m_locals;
-    QSet<QString> m_writableLocals;
+    QString m_mainName;
     QHash<EntityId, EntityId> m_outputProducers;
     QVector<QString> m_dimensions;
     QVector<std::size_t> m_shape;
@@ -1708,7 +1715,7 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
         return run;
     }
     VariableState values {&context.valueArena, context.valueArena.globalBase(0)};
-#ifndef QT_NO_DEBUG
+#ifdef QT_DEBUG
     values.initialized.fill(false, m_plan.m_outputOrder.size());
 #endif
     DelayState delayState;
@@ -1739,7 +1746,7 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
             values.value(slot) = ArrayValue {layout->dimensions(), layout->shape(),
                 QVector<double>(static_cast<int>(layout->count()), 0.0)};
         }
-#ifndef QT_NO_DEBUG
+#ifdef QT_DEBUG
         values.initialized[slot] = true;
 #endif
     }
@@ -1797,7 +1804,7 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
     context.readState = [&resolved](StateSlot slot) -> std::optional<Value> {
         if (slot >= resolved.target->arena->globalCount())
             return std::nullopt;
-#ifndef QT_NO_DEBUG
+#ifdef QT_DEBUG
         Q_ASSERT(resolved.target->initialized[slot]);
 #endif
         return resolved.target->value(slot);
@@ -1805,7 +1812,7 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
     context.writeStateSlot = [&resolved](StateSlot slot) -> Value * {
         if (slot >= resolved.target->arena->globalCount())
             return nullptr;
-#ifndef QT_NO_DEBUG
+#ifdef QT_DEBUG
         Q_ASSERT(resolved.target->initialized[slot]);
 #endif
         return &resolved.target->value(slot);
@@ -1831,7 +1838,7 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
     };
     const auto copyState = [](const VariableState &source, VariableState &target) {
         target.arena->copyGlobals(source.base, target.base);
-#ifndef QT_NO_DEBUG
+#ifdef QT_DEBUG
         target.initialized = source.initialized;
 #endif
     };
@@ -1911,7 +1918,7 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
             }
             if (!finiteValue(target.value(stateSlot)))
                 return ModelIssue {id, IssueSeverity::Error, "Simulation formula produced a non-finite value", "non-finite-simulation-value", {}};
-#ifndef QT_NO_DEBUG
+#ifdef QT_DEBUG
             target.initialized[stateSlot] = true;
 #endif
         }
@@ -2293,7 +2300,7 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
             return failEvaluation(*issue);
         if (hasIntegratedValues) {
             std::swap(values.base, nextValues.base);
-#ifndef QT_NO_DEBUG
+#ifdef QT_DEBUG
             values.initialized.swap(nextValues.initialized);
 #endif
         }

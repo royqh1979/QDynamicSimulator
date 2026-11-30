@@ -137,6 +137,7 @@ private slots:
     void saveIntervalsAndTimeBounds();
     void macrosAndResultAccess();
     void outputParameters();
+    void outputTargetRoles();
     void arrayStockEulerAndResults();
     void arrayElementEquationsAndBroadcast();
     void arrayRungeKutta4AndConservation();
@@ -421,6 +422,28 @@ void TestSimulation::outputParameters()
         arrayRun.issues().isEmpty() ? "No issue" : qPrintable(arrayRun.issues().front().message));
     QCOMPARE(arrayRun.arraySeries("main").front().values(), (QVector<double> {3.0, 5.0}));
     QCOMPARE(arrayRun.arraySeries("extra_value").front().values(), (QVector<double> {1.0, 3.0}));
+}
+
+void TestSimulation::outputTargetRoles()
+{
+    Document document;
+    MacroDefinitionData macro;
+    macro.displayName = "Scale";
+    macro.parameters = {{"x", {}}};
+    macro.equations = {{"Scale", "x * 2"}, {"extra", "x"}};
+    macro.outputs = {{"extra"}};
+    QVERIFY(document.defineMacro(macro));
+    const EntityId main = document.createVariable(ElementKind::Variable);
+    document.rename(main, "main");
+
+    document.setEquation(main, "Scale(2:x)");
+    QVERIFY(hasIssue(compileSimulation(document), "invalid-output-target"));
+
+    document.setEquation(main, "Scale(2:Scale)");
+    QVERIFY(hasIssue(compileSimulation(document), "invalid-output-target"));
+
+    document.setEquation(main, "Scale");
+    QVERIFY(hasIssue(compileSimulation(document), "undefined-variable"));
 }
 
 void TestSimulation::arrayStockEulerAndResults()
