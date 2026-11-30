@@ -791,13 +791,29 @@ private:
         return stack.value(frame.base + reference.slot);
     }
 
-    EvaluationResult localReference(const LocalReferenceNode &node)
+    EvaluationResult localReference(std::size_t slot, const ReferenceNode &node)
     {
         ExecutionStack &stack = m_context.executionStack;
         if (stack.frameCount() == 0)
             return failure(&node, "Unresolved macro parameter: " + node.nameKey());
         const ExecutionStack::Frame &frame = stack.currentFrame();
-        return success(localValue(stack, frame, {node.slot(), node.targetKind()}));
+#ifdef QT_DEBUG
+        const std::size_t parameters = frame.source ? frame.source->parameters().size()
+            : frame.compiled->parameters().size();
+        const std::size_t equations = frame.source ? frame.source->equations().size()
+            : frame.compiled->equations().size();
+        Q_ASSERT(slot < parameters + (equations > 0 ? equations - 1 : 0));
+        if (node.targetKind() == ReferenceTargetKind::MacroParameter)
+            Q_ASSERT(slot < parameters);
+        else if (node.targetKind() == ReferenceTargetKind::MacroLocal)
+            Q_ASSERT(slot >= parameters);
+#endif
+        return success(stack.value(frame.base + slot));
+    }
+
+    EvaluationResult localReference(const LocalReferenceNode &node)
+    {
+        return localReference(node.slot(), node);
     }
 
     EvaluationResult reference(const ReferenceNode &node)
