@@ -19,19 +19,19 @@ class LookupDefinition;
 class BoundReferenceNode final : public ReferenceNode
 {
 public:
-    BoundReferenceNode(ReferenceTargetKind targetKind, QString nameKey, EntityId variable, std::size_t element,
+    BoundReferenceNode(ReferenceTargetKind targetKind, QString nameKey, StateSlot stateSlot, std::size_t element,
         SourceSpan span)
         : ReferenceNode(targetKind, std::move(nameKey), span)
-        , m_variable(variable)
+        , m_stateSlot(stateSlot)
         , m_element(element)
     {
     }
 
-    EntityId variable() const { return m_variable; }
+    StateSlot stateSlot() const { return m_stateSlot; }
     std::size_t element() const { return m_element; }
 
 private:
-    EntityId m_variable;
+    StateSlot m_stateSlot;
     std::size_t m_element;
 };
 
@@ -58,7 +58,7 @@ enum class OutputTargetKind {
 
 struct BoundOutputTarget {
     OutputTargetKind kind = OutputTargetKind::ModelVariable;
-    EntityId variable = 0;
+    StateSlot state = 0;
     std::size_t output = 0;
     std::size_t slot = 0;
 };

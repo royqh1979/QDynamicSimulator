@@ -77,13 +77,14 @@ private:
 };
 
 struct FlowRatePlan {
-    EntityId flow = 0;
+    StateSlot flow = 0;
     bool subtract = false;
     bool compatible = true;
 };
 
 struct StockFlows {
     EntityId stock = 0;
+    StateSlot stockSlot = 0;
     QVector<FlowRatePlan> flows;
 };
 
@@ -107,10 +108,11 @@ private:
 
     SimulationSettings m_settings;
     quint32 m_noiseSeed = RandomStreamState::defaultNoiseSeed;
-    QVector<EntityId> m_initializationOrder;
-    QVector<EntityId> m_evaluationOrder;
+    QVector<StateSlot> m_initializationOrder;
+    QVector<StateSlot> m_evaluationOrder;
     QVector<EntityId> m_outputOrder;
     QVector<EntityId> m_outputOnly;
+    QHash<EntityId, StateSlot> m_stateSlots;
     QHash<EntityId, QSet<EntityId>> m_references;
     QVector<StockFlows> m_stockFlows;
     QHash<EntityId, ArrayLayout> m_arrayLayouts;
@@ -173,9 +175,14 @@ private:
     SimulationRunStatus m_status = SimulationRunStatus::Failed;
     SimulationSettings m_settings;
     QVector<double> m_times;
-    QHash<EntityId, QVector<double>> m_series;
-    QHash<EntityId, QVector<ArrayValue>> m_arraySeries;
     bool m_canonicalArrayStorage = false;
+    struct VariableHistory {
+        QVector<double> scalar;
+        QVector<ArrayValue> array;
+    };
+
+    QHash<EntityId, StateSlot> m_stateSlots;
+    QVector<VariableHistory> m_histories;
     QVector<ModelIssue> m_issues;
     std::optional<double> m_endTime;
 };

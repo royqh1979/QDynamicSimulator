@@ -167,8 +167,8 @@ EvaluationContext EvaluationContext::derive() const
     result.arrayStorageOrder = arrayStorageOrder;
     result.initialization = initialization;
     result.readVariable = readVariable;
-    result.readEntity = readEntity;
-    result.writeEntitySlot = writeEntitySlot;
+    result.readState = readState;
+    result.writeStateSlot = writeStateSlot;
     result.readLookup = readLookup;
     result.readDimension = readDimension;
     result.readMacro = readMacro;
@@ -565,9 +565,9 @@ private:
     {
         switch (node.targetKind()) {
         case ReferenceTargetKind::ModelVariable:
-            if (!m_context.readEntity)
+            if (!m_context.readState)
                 return failure(&node, "No variable reader for: " + node.nameKey());
-            return checkedValue(m_context.readEntity(node.variable()), node.nameKey(), node);
+            return checkedValue(m_context.readState(node.stateSlot()), node.nameKey(), node);
         case ReferenceTargetKind::Dimension:
             for (std::size_t index = 0; index < m_context.scope.dimensions.size(); ++index) {
                 if (m_context.scope.dimensions[index] == node.nameKey()
@@ -1169,7 +1169,7 @@ private:
     std::optional<OutputReference> resolveOutput(const BoundOutputTarget &target)
     {
         if (target.kind == OutputTargetKind::ModelVariable) {
-            Value *value = m_context.writeEntitySlot ? m_context.writeEntitySlot(target.variable) : nullptr;
+            Value *value = m_context.writeStateSlot ? m_context.writeStateSlot(target.state) : nullptr;
             if (!value)
                 return std::nullopt;
             return OutputReference {value, m_context.scope.elementIndex, !m_context.scope.indices.isEmpty()};
