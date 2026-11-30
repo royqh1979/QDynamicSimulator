@@ -1,3 +1,5 @@
+#include "../ExpandedEvaluation.h"
+
 #include <core/formula/Analysis.h>
 #include <core/formula/Evaluation.h>
 #include <core/formula/Formula.h>
@@ -245,11 +247,12 @@ int main(int argc, char **argv)
             return 18;
         }
     }
-    std::unordered_map<EntityId, const FormulaNode *> macroFormulas;
-    for (const ModelElement &entry : macros.model().elements())
-        macroFormulas[entry.id()] = entry.formula().root();
+    timer.restart();
+    MacroExpansionResult macroExpanded = expandSimulationModel(macros);
+    const qint64 macroExpansionNs = timer.nsecsElapsed();
+    if (!macroExpanded.model)
+        return 19;
     EvaluationContext macroContext;
-    macroContext.readMacro = makeMacroReader(macros);
     macroContext.readVariable = [&macroValues](const QString &name) -> std::optional<Value> {
         const auto found = macroValues.find(name);
         return found == macroValues.end() ? std::nullopt : std::optional<Value>(found.value());
@@ -257,7 +260,7 @@ int main(int argc, char **argv)
     timer.restart();
     double macroChecksum = 0.0;
     for (const EntityId id : macroOutputs) {
-        const EvaluationResult evaluated = evaluateFormula(macroFormulas.at(id), macroContext);
+        const EvaluationResult evaluated = qds::test::evaluateExpanded(*macroExpanded.model, id, macroContext);
         const auto *value = evaluated.value ? std::get_if<double>(&*evaluated.value) : nullptr;
         if (!value) {
             QTextStream(stderr) << "Macro evaluation failed: " << (evaluated.error) << "\n";
@@ -269,42 +272,46 @@ int main(int argc, char **argv)
     if (!std::isfinite(macroChecksum))
         return 20;
 
-    Document recursiveMacros;
-    MacroDefinitionData recursive;
-    recursive.displayName = "Down";
-    recursive.parameters = {{"x", {}}};
-    recursive.equations = {{"Down", "IF x <= 0 THEN 0 ELSE Down(x - 1)"}};
-    if (!recursiveMacros.defineMacro(recursive))
-        return 21;
-    QVector<EntityId> recursiveOutputs;
+    Document nestedMacros;
+    for (int index = 1; index <= 4; ++index) {
+        MacroDefinitionData nested;
+        nested.displayName = "Identity" + QString::number(index);
+        nested.parameters = {{"x", {}}};
+        nested.equations = {{nested.displayName, index == 1 ? QStringLiteral("x")
+            : QStringLiteral("Identity%1(x)").arg(index - 1)}};
+        if (!nestedMacros.defineMacro(nested))
+            return 21;
+    }
+    QVector<EntityId> nestedOutputs;
     for (int index = 0; index < count; ++index) {
-        const EntityId output = recursiveMacros.createVariable(ElementKind::Variable);
-        recursiveMacros.setEquation(output, "Down(4)");
-        recursiveOutputs.push_back(output);
+        const EntityId output = nestedMacros.createVariable(ElementKind::Variable);
+        nestedMacros.setEquation(output, "Identity4(4)");
+        nestedOutputs.push_back(output);
     }
     timer.restart();
-    const AnalysisReport recursiveAnalysis = analyzeDocument(recursiveMacros);
-    const qint64 recursiveAnalysisNs = timer.nsecsElapsed();
-    EvaluationContext recursiveContext;
-    recursiveContext.readMacro = makeMacroReader(recursiveMacros);
-    std::size_t recursiveNodes = 0;
-    std::unordered_map<EntityId, const FormulaNode *> recursiveFormulas;
-    double recursiveChecksum = 0.0;
+    const AnalysisReport nestedAnalysis = analyzeDocument(nestedMacros);
+    const qint64 nestedAnalysisNs = timer.nsecsElapsed();
     timer.restart();
-    for (const ModelElement &entry : recursiveMacros.model().elements()) {
-        recursiveNodes += formulaNodeCount(entry.formula().root());
-        recursiveFormulas[entry.id()] = entry.formula().root();
-    }
-    for (const EntityId output : recursiveOutputs) {
-        const EvaluationResult evaluated = evaluateFormula(recursiveFormulas.at(output), recursiveContext);
+    MacroExpansionResult nestedExpanded = expandSimulationModel(nestedMacros);
+    const qint64 nestedExpansionNs = timer.nsecsElapsed();
+    if (!nestedExpanded.model)
+        return 22;
+    EvaluationContext nestedContext;
+    std::size_t nestedNodes = 0;
+    double nestedChecksum = 0.0;
+    for (const ModelElement &entry : nestedMacros.model().elements())
+        nestedNodes += formulaNodeCount(entry.formula().root());
+    timer.restart();
+    for (const EntityId output : nestedOutputs) {
+        const EvaluationResult evaluated = qds::test::evaluateExpanded(*nestedExpanded.model, output, nestedContext);
         if (!evaluated.value)
             return 22;
-        recursiveChecksum += *std::get_if<double>(&*evaluated.value);
+        nestedChecksum += *std::get_if<double>(&*evaluated.value);
     }
-    const qint64 recursiveEvaluationNs = timer.nsecsElapsed();
-    if (recursiveNodes != static_cast<std::size_t>(count) * 2 || !std::isfinite(recursiveChecksum)) {
-        QTextStream(stderr) << "Recursive profile mismatch: nodes " << recursiveNodes << " expected " << count
-                            << " checksum " << recursiveChecksum << "\n";
+    const qint64 nestedEvaluationNs = timer.nsecsElapsed();
+    if (nestedNodes != static_cast<std::size_t>(count) * 2 || !std::isfinite(nestedChecksum)) {
+        QTextStream(stderr) << "Nested macro profile mismatch: nodes " << nestedNodes << " expected " << count
+                            << " checksum " << nestedChecksum << "\n";
         return 23;
     }
     QTextStream(stdout) << "operation,count,total_ms,per_formula_us\n"
@@ -333,14 +340,18 @@ int main(int argc, char **argv)
                         << "array_literal_checksum," << literalChecksum << ",\n"
                         << "macro_analysis," << count << "," << macroNs / 1e6 << ","
                         << macroNs / 1000.0 / count << "\n"
+                        << "macro_expansion," << count << "," << macroExpansionNs / 1e6 << ","
+                        << macroExpansionNs / 1000.0 / count << "\n"
                         << "macro_evaluate," << count << "," << macroEvaluationNs / 1e6 << ","
                         << macroEvaluationNs / 1000.0 / count << "\n"
                         << "macro_checksum," << macroChecksum << ",\n"
-                        << "macro_recursive_analysis," << count << "," << recursiveAnalysisNs / 1e6 << ","
-                        << recursiveAnalysisNs / 1000.0 / count << "\n"
-                        << "macro_recursive_evaluate," << count << "," << recursiveEvaluationNs / 1e6 << ","
-                        << recursiveEvaluationNs / 1000.0 / count << "\n"
-                        << "macro_recursive_nodes," << recursiveNodes << ",\n"
-                        << "macro_recursive_checksum," << recursiveChecksum << ",\n";
+                        << "macro_nested_analysis," << count << "," << nestedAnalysisNs / 1e6 << ","
+                        << nestedAnalysisNs / 1000.0 / count << "\n"
+                        << "macro_nested_expansion," << count << "," << nestedExpansionNs / 1e6 << ","
+                        << nestedExpansionNs / 1000.0 / count << "\n"
+                        << "macro_nested_evaluate," << count << "," << nestedEvaluationNs / 1e6 << ","
+                        << nestedEvaluationNs / 1000.0 / count << "\n"
+                        << "macro_nested_nodes," << nestedNodes << ",\n"
+                        << "macro_nested_checksum," << nestedChecksum << ",\n";
     return 0;
 }

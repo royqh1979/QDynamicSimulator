@@ -16,6 +16,7 @@ add_library(qds-core STATIC
     include/core/Identifier.h
     include/core/Lookup.h
     include/core/Macro.h
+    include/core/MacroExpansion.h
     include/core/Model.h
     include/core/SimulationSettings.h
     include/core/simulation/Simulation.h
@@ -30,6 +31,7 @@ add_library(qds-core STATIC
     src/Identifier.cpp
     src/Lookup.cpp
     src/Macro.cpp
+    src/MacroExpansion.cpp
     src/Model.cpp
     src/SimulationSettings.cpp
     src/simulation/Simulation.cpp

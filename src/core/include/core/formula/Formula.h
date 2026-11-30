@@ -11,7 +11,6 @@
 namespace qds::core {
 
 using StateSlot = std::size_t;
-using ValueSlot = StateSlot;
 
 struct SourceSpan {
     int begin = 0;
@@ -40,8 +39,6 @@ enum class ReferenceTargetKind {
     ModelVariable,
     Dimension,
     DimensionElement,
-    MacroParameter,
-    MacroLocal,
     Time,
     Dt,
     StartTime,
@@ -54,7 +51,6 @@ enum class ReferenceTargetKind {
 enum class CallTargetKind {
     Unresolved,
     Builtin,
-    Macro,
     Lookup
 };
 

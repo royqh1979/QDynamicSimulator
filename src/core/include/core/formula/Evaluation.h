@@ -20,9 +20,6 @@
 
 namespace qds::core {
 
-struct MacroDefinition;
-class CompiledMacroDefinition;
-
 struct ArrayData {
     QVector<QString> dimensions;
     QVector<std::size_t> shape;
@@ -53,33 +50,22 @@ using StateSlotWriter = std::function<Value *(StateSlot slot)>;
 using LookupReader = std::function<std::optional<double>(const QString &nameKey, double input)>;
 using DimensionReader = std::function<const Dimension *(const QString &)>;
 
-struct MacroEvaluation {
-    const MacroDefinition *definition = nullptr;
-};
-using MacroReader = std::function<std::optional<MacroEvaluation>(const QString &, int, int)>;
-
 class ValueArena
 {
 public:
-    static constexpr std::size_t defaultLocalValueCapacity = 100000;
-
-    explicit ValueArena(std::size_t localValueCapacity = defaultLocalValueCapacity);
+    ValueArena() = default;
     ~ValueArena();
     ValueArena(const ValueArena &) = delete;
     ValueArena &operator=(const ValueArena &) = delete;
     ValueArena(ValueArena &&other) noexcept;
     ValueArena &operator=(ValueArena &&other) noexcept;
 
-    bool setLocalValueCapacity(std::size_t capacity);
     bool configureGlobals(StateSlot variableCount, StateSlot regionCount);
     StateSlot globalBase(StateSlot region) const { return region * m_globalCount; }
     StateSlot globalCount() const { return m_globalCount; }
-    std::size_t mark() const { return m_valueSP; }
-    std::optional<ValueSlot> pushValue(Value value);
-    void restore(std::size_t mark);
     void copyGlobals(StateSlot sourceBase, StateSlot targetBase);
-    Value &value(ValueSlot slot) { return m_values[slot]; }
-    const Value &value(ValueSlot slot) const { return m_values[slot]; }
+    Value &value(StateSlot slot) { return m_values[slot]; }
+    const Value &value(StateSlot slot) const { return m_values[slot]; }
 
 private:
     bool allocate();
@@ -87,61 +73,34 @@ private:
     Value *m_values = nullptr;
     StateSlot m_globalCount = 0;
     StateSlot m_globalValueCount = 0;
-    std::size_t m_localCapacity;
-    std::size_t m_valueSP = 0;
 };
-
-using StackEntry = std::variant<Value, ValueSlot>;
 
 class ExecutionStack
 {
 public:
-    static constexpr int maximumFrameDepth = 64;
     static constexpr std::size_t defaultEntryCapacity = 100000;
     static constexpr std::size_t maximumTimeFunctionArguments = 4;
 
     struct Mark {
         std::size_t values = 0;
-        std::size_t arenaValues = 0;
-        std::size_t frames = 0;
-    };
-    struct Frame {
-        std::size_t base = 0;
-        const MacroDefinition *source = nullptr;
-        const CompiledMacroDefinition *compiled = nullptr;
     };
 
-    explicit ExecutionStack(ValueArena &arena);
+    ExecutionStack() = default;
     ~ExecutionStack();
     ExecutionStack(const ExecutionStack &) = delete;
     ExecutionStack &operator=(const ExecutionStack &) = delete;
     ExecutionStack(ExecutionStack &&other) noexcept;
     ExecutionStack &operator=(ExecutionStack &&other) noexcept;
 
-    Mark mark() const { return {m_valueCount, m_arena->mark(), m_frameCount}; }
-    void restore(const Mark &mark);
+    Mark mark() const { return {m_valueCount}; }
+    void restore(Mark mark);
     bool pushValue(Value value);
-    bool pushLocalValue(Value value);
-    bool pushSlot(ValueSlot slot);
-    ValueSlot slot(std::size_t index) const { return std::get<ValueSlot>(m_values[index]); }
     Value &directValue(std::size_t index);
     const Value &directValue(std::size_t index) const;
-    Value &slotValue(std::size_t index);
-    const Value &slotValue(std::size_t index) const;
-    Value &value(std::size_t index);
-    const Value &value(std::size_t index) const;
-    bool pushFrame(std::size_t base, const MacroDefinition *source);
-    bool pushFrame(std::size_t base, const CompiledMacroDefinition *compiled);
-    std::size_t frameCount() const { return m_frameCount; }
-    const Frame &currentFrame() const { return m_frames[m_frameCount - 1]; }
-    void bindArena(ValueArena &arena) { m_arena = &arena; }
 
 private:
-    ValueArena *m_arena;
-    StackEntry *m_values = nullptr;
+    Value *m_values = nullptr;
     std::size_t m_valueCount = 0;
-    std::array<Frame, maximumFrameDepth> m_frames {};
-    std::size_t m_frameCount = 0;
 };
 
 class RandomStreamState
@@ -228,7 +187,6 @@ struct EvaluationContext {
     StateSlotWriter writeStateSlot;
     LookupReader readLookup;
     DimensionReader readDimension;
-    MacroReader readMacro;
     mutable ValueArena valueArena;
     mutable ExecutionStack executionStack;
     StateSlot stateBase = 0;
@@ -260,32 +218,6 @@ struct EvaluationResult {
     QString error;
     SourceSpan errorSpan;
 };
-
-#ifdef QDS_PROFILE_MACRO_TIMING
-enum class MacroProfilePhase {
-    Invoke,
-    Arguments,
-    Setup,
-    Main,
-    Outputs,
-    Assignment,
-    Count
-};
-
-void resetMacroProfileTimes();
-QVector<quint64> macroProfileTimes();
-
-class MacroProfileTimer
-{
-public:
-    explicit MacroProfileTimer(MacroProfilePhase phase);
-    ~MacroProfileTimer();
-
-private:
-    MacroProfilePhase m_phase;
-    quint64 m_start;
-};
-#endif
 
 EvaluationResult evaluateFormula(const FormulaNode *node, const EvaluationContext &context);
 

@@ -1,3 +1,5 @@
+#include "../ExpandedEvaluation.h"
+
 #include <core/Document.h>
 #include <core/formula/Evaluation.h>
 #include <core/formula/Formula.h>
@@ -74,6 +76,13 @@ int main(int argc, char **argv)
             return 3;
     }
 
+    const EntityId macroOutput = document.createVariable(ElementKind::Variable);
+    document.setDimensions(macroOutput, {"N"});
+    document.setEquation(macroOutput, "Identity16(input)");
+    MacroExpansionResult macroExpanded = expandSimulationModel(document);
+    if (!macroExpanded.model)
+        return 4;
+
     QVector<double> inputValues(arraySize);
     for (int index = 0; index < arraySize; ++index)
         inputValues[index] = index + 1.0;
@@ -109,16 +118,11 @@ int main(int argc, char **argv)
             return context.arrayStorageOrder == ArrayStorage::Order::Canonical ? canonicalRight : right;
         return std::nullopt;
     };
-    context.readMacro = [&document](const QString &name, int arguments, int) -> std::optional<MacroEvaluation> {
-        const MacroDefinition *definition = document.findMacro(name, arguments, 1);
-        return definition ? std::optional<MacroEvaluation>({definition}) : std::nullopt;
-    };
-
     const double inputSum = arraySize * (arraySize + 1.0) / 2.0;
     const double matrixSize = 3.0 * arraySize;
     const QVector<Scenario> scenarios {
         {"array_identity", "input", true, inputSum},
-        {"array_macro_nested_16", "Identity16(input)", true, inputSum},
+        {"array_expanded_macro_nested_16", "Identity16(input)", true, inputSum},
         {"array_broadcast", "input + 1", true, inputSum + arraySize},
         {"array_binary_same", "input + input", true, 2.0 * inputSum},
         {"array_subscript", "input[2]", false, 2.0},
@@ -139,7 +143,9 @@ int main(int argc, char **argv)
         timer.start();
         double checksum = 0.0;
         for (int iteration = 0; iteration < iterations; ++iteration) {
-            const EvaluationResult result = evaluateFormula(formula.root(), context);
+            const EvaluationResult result = scenario.name == "array_expanded_macro_nested_16"
+                ? qds::test::evaluateExpanded(*macroExpanded.model, macroOutput, context)
+                : evaluateFormula(formula.root(), context);
             if (!result.value) {
                 QTextStream(stderr) << scenario.name << ':' << result.error << '\n';
                 return 5;

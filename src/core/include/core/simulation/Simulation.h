@@ -3,6 +3,7 @@
 #include <core/SimulationSettings.h>
 #include <core/Lookup.h>
 #include <core/Macro.h>
+#include <core/MacroExpansion.h>
 #include <core/Validation.h>
 #include <core/formula/Binding.h>
 #include <core/formula/Evaluation.h>
@@ -66,7 +67,7 @@ public:
     std::optional<std::size_t> physicalIndex(const QVector<std::size_t> &indices) const;
 
 private:
-    friend SimulationCompileResult compileSimulation(const Document &document);
+    friend SimulationCompileResult compileSimulation(const Document &document, quint64 simulationRevision);
     ArrayLayout(QVector<QString> dimensions, QVector<std::size_t> shape);
 
     QVector<QString> m_dimensions;
@@ -98,23 +99,27 @@ public:
 
     const SimulationSettings &settings() const { return m_settings; }
     const QVector<EntityId> &outputOrder() const { return m_outputOrder; }
+    const ExpandedModel &model() const { return m_model; }
+    quint64 simulationRevision() const { return m_simulationRevision; }
     QVector<EntityId> references(EntityId dependent) const;
 
 private:
-    friend SimulationCompileResult compileSimulation(const Document &document);
+    friend SimulationCompileResult compileSimulation(const Document &document, quint64 simulationRevision);
     friend class SimulationCompiler;
     friend class SimulationRunner;
     SimulationPlan() = default;
 
+    ExpandedModel m_model;
     SimulationSettings m_settings;
+    quint64 m_simulationRevision = 0;
     quint32 m_noiseSeed = RandomStreamState::defaultNoiseSeed;
     QVector<StateSlot> m_initializationOrder;
     QVector<StateSlot> m_evaluationOrder;
     QVector<EntityId> m_outputOrder;
     QVector<EntityId> m_outputOnly;
     QHash<EntityId, StateSlot> m_stateSlots;
-    std::size_t m_localValueCapacity = 0;
     QHash<EntityId, QSet<EntityId>> m_references;
+    QHash<EntityId, QSet<EntityId>> m_sourceReferences;
     QVector<StockFlows> m_stockFlows;
     QHash<EntityId, ArrayLayout> m_arrayLayouts;
     QVector<DelayPlan> m_delays;
@@ -124,7 +129,6 @@ private:
     QVector<IntegratedStatePlan> m_integratedStates;
     std::size_t m_integratedStateSlots = 0;
     std::unordered_map<EntityId, CompiledElementFormula> m_formulas;
-    std::map<MacroSignature, std::unique_ptr<CompiledMacroDefinition>> m_macros;
 };
 
 struct SimulationCompileResult {
@@ -132,7 +136,7 @@ struct SimulationCompileResult {
     QVector<ModelIssue> issues;
 };
 
-SimulationCompileResult compileSimulation(const Document &document);
+SimulationCompileResult compileSimulation(const Document &document, quint64 simulationRevision = 0);
 
 enum class SimulationRunStatus {
     Completed,
@@ -209,11 +213,10 @@ class SimulationRunner
 public:
     using Cancellation = std::function<bool()>;
 
-    SimulationRunner(const Document &document, const SimulationPlan &plan);
+    explicit SimulationRunner(const SimulationPlan &plan);
     SimulationRun run(const Cancellation &cancelled = {});
 
 private:
-    const Document &m_document;
     const SimulationPlan &m_plan;
 };
 

@@ -3,7 +3,6 @@
 #include <core/formula/Binding.h>
 #include <core/formula/Function.h>
 #include <core/Lookup.h>
-#include <core/Macro.h>
 
 #include <QHash>
 
@@ -14,47 +13,13 @@
 #include <numeric>
 #include <type_traits>
 #include <utility>
-#ifdef QDS_PROFILE_MACRO_TIMING
-#include <x86intrin.h>
-#endif
 
 namespace qds::core {
 
 constexpr int maximumRandomAttempts = 2000;
 
-#ifdef QDS_PROFILE_MACRO_TIMING
-std::array<quint64, static_cast<std::size_t>(MacroProfilePhase::Count)> macroTimes {};
-
-void resetMacroProfileTimes()
-{
-    macroTimes.fill(0);
-}
-
-QVector<quint64> macroProfileTimes()
-{
-    return QVector<quint64>(macroTimes.begin(), macroTimes.end());
-}
-
-MacroProfileTimer::MacroProfileTimer(MacroProfilePhase phase)
-    : m_phase(phase)
-    , m_start(__rdtsc())
-{
-}
-
-MacroProfileTimer::~MacroProfileTimer()
-{
-    macroTimes[static_cast<std::size_t>(m_phase)] += __rdtsc() - m_start;
-}
-#endif
-
-ValueArena::ValueArena(std::size_t localValueCapacity)
-    : m_localCapacity(localValueCapacity)
-{
-}
-
 ValueArena::~ValueArena()
 {
-    restore(0);
     for (StateSlot slot = 0; slot < m_globalValueCount; ++slot)
         m_values[slot].~Value();
     ::operator delete(m_values);
@@ -64,32 +29,25 @@ ValueArena::ValueArena(ValueArena &&other) noexcept
     : m_values(other.m_values)
     , m_globalCount(other.m_globalCount)
     , m_globalValueCount(other.m_globalValueCount)
-    , m_localCapacity(other.m_localCapacity)
-    , m_valueSP(other.m_valueSP)
 {
     other.m_values = nullptr;
     other.m_globalCount = 0;
     other.m_globalValueCount = 0;
-    other.m_valueSP = 0;
 }
 
 ValueArena &ValueArena::operator=(ValueArena &&other) noexcept
 {
     if (this == &other)
         return *this;
-    restore(0);
     for (StateSlot slot = 0; slot < m_globalValueCount; ++slot)
         m_values[slot].~Value();
     ::operator delete(m_values);
     m_values = other.m_values;
     m_globalCount = other.m_globalCount;
     m_globalValueCount = other.m_globalValueCount;
-    m_localCapacity = other.m_localCapacity;
-    m_valueSP = other.m_valueSP;
     other.m_values = nullptr;
     other.m_globalCount = 0;
     other.m_globalValueCount = 0;
-    other.m_valueSP = 0;
     return *this;
 }
 
@@ -97,22 +55,11 @@ bool ValueArena::allocate()
 {
     if (m_values)
         return true;
-    if (m_localCapacity > std::numeric_limits<std::size_t>::max() - m_globalValueCount)
+    if (m_globalValueCount > std::numeric_limits<std::size_t>::max() / sizeof(Value))
         return false;
-    const std::size_t count = m_globalValueCount + m_localCapacity;
-    if (count > std::numeric_limits<std::size_t>::max() / sizeof(Value))
-        return false;
-    m_values = static_cast<Value *>(::operator new(count * sizeof(Value)));
+    m_values = static_cast<Value *>(::operator new(m_globalValueCount * sizeof(Value)));
     for (StateSlot slot = 0; slot < m_globalValueCount; ++slot)
         new (m_values + slot) Value(0.0);
-    return true;
-}
-
-bool ValueArena::setLocalValueCapacity(std::size_t capacity)
-{
-    if (m_values)
-        return false;
-    m_localCapacity = capacity;
     return true;
 }
 
@@ -125,80 +72,46 @@ bool ValueArena::configureGlobals(StateSlot variableCount, StateSlot regionCount
     return allocate();
 }
 
-std::optional<ValueSlot> ValueArena::pushValue(Value value)
-{
-    if (m_valueSP >= m_localCapacity || !allocate())
-        return std::nullopt;
-    const ValueSlot slot = m_globalValueCount + m_valueSP;
-    new (m_values + slot) Value(std::move(value));
-    ++m_valueSP;
-    return slot;
-}
-
-void ValueArena::restore(std::size_t mark)
-{
-    Q_ASSERT(mark <= m_valueSP);
-    while (m_valueSP > mark) {
-        --m_valueSP;
-        m_values[m_globalValueCount + m_valueSP].~Value();
-    }
-}
-
 void ValueArena::copyGlobals(StateSlot sourceBase, StateSlot targetBase)
 {
     for (StateSlot slot = 0; slot < m_globalCount; ++slot)
         m_values[targetBase + slot] = m_values[sourceBase + slot];
 }
 
-ExecutionStack::ExecutionStack(ValueArena &arena)
-    : m_arena(&arena)
-{
-}
-
 ExecutionStack::~ExecutionStack()
 {
-    restore({0, 0, 0});
+    restore({0});
     ::operator delete(m_values);
 }
 
 ExecutionStack::ExecutionStack(ExecutionStack &&other) noexcept
-    : m_arena(other.m_arena)
-    , m_values(other.m_values)
+    : m_values(other.m_values)
     , m_valueCount(other.m_valueCount)
-    , m_frames(other.m_frames)
-    , m_frameCount(other.m_frameCount)
 {
     other.m_values = nullptr;
     other.m_valueCount = 0;
-    other.m_frameCount = 0;
 }
 
 ExecutionStack &ExecutionStack::operator=(ExecutionStack &&other) noexcept
 {
     if (this == &other)
         return *this;
-    restore({0, 0, 0});
+    restore({0});
     ::operator delete(m_values);
-    m_arena = other.m_arena;
     m_values = other.m_values;
     m_valueCount = other.m_valueCount;
-    m_frames = other.m_frames;
-    m_frameCount = other.m_frameCount;
     other.m_values = nullptr;
     other.m_valueCount = 0;
-    other.m_frameCount = 0;
     return *this;
 }
 
-void ExecutionStack::restore(const Mark &mark)
+void ExecutionStack::restore(Mark mark)
 {
-    Q_ASSERT(mark.values <= m_valueCount && mark.frames <= m_frameCount);
+    Q_ASSERT(mark.values <= m_valueCount);
     while (m_valueCount > mark.values) {
         --m_valueCount;
-        m_values[m_valueCount].~StackEntry();
+        m_values[m_valueCount].~Value();
     }
-    m_arena->restore(mark.arenaValues);
-    m_frameCount = mark.frames;
 }
 
 bool ExecutionStack::pushValue(Value value)
@@ -206,25 +119,8 @@ bool ExecutionStack::pushValue(Value value)
     if (m_valueCount >= defaultEntryCapacity)
         return false;
     if (!m_values)
-        m_values = static_cast<StackEntry *>(::operator new(defaultEntryCapacity * sizeof(StackEntry)));
-    new (m_values + m_valueCount) StackEntry(std::move(value));
-    ++m_valueCount;
-    return true;
-}
-
-bool ExecutionStack::pushLocalValue(Value value)
-{
-    const auto slot = m_arena->pushValue(std::move(value));
-    return slot && pushSlot(*slot);
-}
-
-bool ExecutionStack::pushSlot(ValueSlot slot)
-{
-    if (m_valueCount >= defaultEntryCapacity)
-        return false;
-    if (!m_values)
-        m_values = static_cast<StackEntry *>(::operator new(defaultEntryCapacity * sizeof(StackEntry)));
-    new (m_values + m_valueCount) StackEntry(slot);
+        m_values = static_cast<Value *>(::operator new(defaultEntryCapacity * sizeof(Value)));
+    new (m_values + m_valueCount) Value(std::move(value));
     ++m_valueCount;
     return true;
 }
@@ -232,55 +128,13 @@ bool ExecutionStack::pushSlot(ValueSlot slot)
 Value &ExecutionStack::directValue(std::size_t index)
 {
     Q_ASSERT(index < m_valueCount);
-    return std::get<Value>(m_values[index]);
+    return m_values[index];
 }
 
 const Value &ExecutionStack::directValue(std::size_t index) const
 {
     Q_ASSERT(index < m_valueCount);
-    return std::get<Value>(m_values[index]);
-}
-
-Value &ExecutionStack::slotValue(std::size_t index)
-{
-    Q_ASSERT(index < m_valueCount);
-    return m_arena->value(std::get<ValueSlot>(m_values[index]));
-}
-
-const Value &ExecutionStack::slotValue(std::size_t index) const
-{
-    Q_ASSERT(index < m_valueCount);
-    return m_arena->value(std::get<ValueSlot>(m_values[index]));
-}
-
-Value &ExecutionStack::value(std::size_t index)
-{
-    if (auto *direct = std::get_if<Value>(&m_values[index]))
-        return *direct;
-    return m_arena->value(std::get<ValueSlot>(m_values[index]));
-}
-
-const Value &ExecutionStack::value(std::size_t index) const
-{
-    if (const auto *direct = std::get_if<Value>(&m_values[index]))
-        return *direct;
-    return m_arena->value(std::get<ValueSlot>(m_values[index]));
-}
-
-bool ExecutionStack::pushFrame(std::size_t base, const MacroDefinition *source)
-{
-    if (m_frameCount >= m_frames.size())
-        return false;
-    m_frames[m_frameCount++] = {base, source, nullptr};
-    return true;
-}
-
-bool ExecutionStack::pushFrame(std::size_t base, const CompiledMacroDefinition *compiled)
-{
-    if (m_frameCount >= m_frames.size())
-        return false;
-    m_frames[m_frameCount++] = {base, nullptr, compiled};
-    return true;
+    return m_values[index];
 }
 
 void RandomStreamState::setDefaultSeed(quint32 seed)
@@ -297,10 +151,7 @@ std::mt19937 &RandomStreamState::stream(quint32 id)
     return found.value();
 }
 
-EvaluationContext::EvaluationContext()
-    : executionStack(valueArena)
-{
-}
+EvaluationContext::EvaluationContext() = default;
 
 EvaluationContext::EvaluationContext(EvaluationContext &&other) noexcept
     : EvaluationContext()
@@ -325,10 +176,8 @@ EvaluationContext &EvaluationContext::operator=(EvaluationContext &&other) noexc
     writeStateSlot = std::move(other.writeStateSlot);
     readLookup = std::move(other.readLookup);
     readDimension = std::move(other.readDimension);
-    readMacro = std::move(other.readMacro);
     executionStack = std::move(other.executionStack);
     valueArena = std::move(other.valueArena);
-    executionStack.bindArena(valueArena);
     stateBase = other.stateBase;
     randomStreams = std::move(other.randomStreams);
     delayPlans = other.delayPlans;
@@ -371,7 +220,6 @@ EvaluationContext EvaluationContext::derive() const
     result.writeStateSlot = writeStateSlot;
     result.readLookup = readLookup;
     result.readDimension = readDimension;
-    result.readMacro = readMacro;
     result.delayPlans = delayPlans;
     result.delayLevels = delayLevels;
     result.delayInputs = delayInputs;
@@ -637,9 +485,6 @@ public:
             switch (reference.targetKind()) {
             case ReferenceTargetKind::Unresolved:
                 return this->reference(reference);
-            case ReferenceTargetKind::MacroParameter:
-            case ReferenceTargetKind::MacroLocal:
-                return localReference(*static_cast<const LocalReferenceNode *>(node));
             case ReferenceTargetKind::Self:
                 return readVariable(m_context.scope.self, reference);
             default:
@@ -705,44 +550,6 @@ private:
         return checkedValue(m_context.readVariable(nameKey), nameKey, node);
     }
 
-    struct LocalReference {
-        std::size_t slot;
-        ReferenceTargetKind kind;
-    };
-
-    std::optional<LocalReference> localIndex(const QString &nameKey) const
-    {
-        ExecutionStack &stack = m_context.executionStack;
-        if (stack.frameCount() == 0)
-            return std::nullopt;
-        const ExecutionStack::Frame &frame = stack.currentFrame();
-        if (frame.source) {
-            for (std::size_t index = 0; index < frame.source->parameters().size(); ++index) {
-                if (frame.source->parameters()[index].nameKey() == nameKey)
-                    return LocalReference {index, ReferenceTargetKind::MacroParameter};
-            }
-            const std::size_t base = frame.source->parameters().size();
-            const std::size_t main = mainEquation(*frame.source);
-            for (std::size_t index = 0; index < frame.source->equations().size(); ++index) {
-                if (index != main && frame.source->equations()[index].nameKey() == nameKey) {
-                    return LocalReference {base + index - (index > main ? 1 : 0),
-                        ReferenceTargetKind::MacroLocal};
-                }
-            }
-        } else if (frame.compiled) {
-            for (std::size_t index = 0; index < frame.compiled->parameters().size(); ++index) {
-                if (frame.compiled->parameters()[index].nameKey() == nameKey)
-                    return LocalReference {index, ReferenceTargetKind::MacroParameter};
-            }
-        }
-        return std::nullopt;
-    }
-
-    bool hasLocal(const QString &nameKey) const
-    {
-        return localIndex(nameKey).has_value();
-    }
-
     EvaluationResult boundReference(const BoundReferenceNode &node)
     {
         switch (node.targetKind()) {
@@ -775,53 +582,8 @@ private:
         return failure(&node, "Unknown bound reference");
     }
 
-    Value &localValue(ExecutionStack &stack, const ExecutionStack::Frame &frame, const LocalReference &reference)
-    {
-#ifdef QT_DEBUG
-        const std::size_t parameters = frame.source ? frame.source->parameters().size()
-            : frame.compiled->parameters().size();
-        const std::size_t equations = frame.source ? frame.source->equations().size()
-            : frame.compiled->equations().size();
-        Q_ASSERT(reference.slot < parameters + (equations > 0 ? equations - 1 : 0));
-        if (reference.kind == ReferenceTargetKind::MacroParameter)
-            Q_ASSERT(reference.slot < parameters);
-        else
-            Q_ASSERT(reference.kind == ReferenceTargetKind::MacroLocal && reference.slot >= parameters);
-#endif
-        return stack.value(frame.base + reference.slot);
-    }
-
-    EvaluationResult localReference(std::size_t slot, const ReferenceNode &node)
-    {
-        ExecutionStack &stack = m_context.executionStack;
-        if (stack.frameCount() == 0)
-            return failure(&node, "Unresolved macro parameter: " + node.nameKey());
-        const ExecutionStack::Frame &frame = stack.currentFrame();
-#ifdef QT_DEBUG
-        const std::size_t parameters = frame.source ? frame.source->parameters().size()
-            : frame.compiled->parameters().size();
-        const std::size_t equations = frame.source ? frame.source->equations().size()
-            : frame.compiled->equations().size();
-        Q_ASSERT(slot < parameters + (equations > 0 ? equations - 1 : 0));
-        if (node.targetKind() == ReferenceTargetKind::MacroParameter)
-            Q_ASSERT(slot < parameters);
-        else if (node.targetKind() == ReferenceTargetKind::MacroLocal)
-            Q_ASSERT(slot >= parameters);
-#endif
-        return success(stack.value(frame.base + slot));
-    }
-
-    EvaluationResult localReference(const LocalReferenceNode &node)
-    {
-        return localReference(node.slot(), node);
-    }
-
     EvaluationResult reference(const ReferenceNode &node)
     {
-        if (const auto index = localIndex(node.nameKey())) {
-            const ExecutionStack::Frame &frame = m_context.executionStack.currentFrame();
-            return success(localValue(m_context.executionStack, frame, *index));
-        }
         if (const FunctionSignature *signature = findFunctionSignature(node.nameKey());
             signature && signature->minArguments == 0 && signature->maxArguments == 0) {
             if (signature->id == FunctionId::Self)
@@ -1153,36 +915,25 @@ private:
                         dimensionName = referenceNode->nameKey();
                         resolved = true;
                     } else if (referenceNode->targetKind() == ReferenceTargetKind::Unresolved) {
-                        if (hasLocal(referenceNode->nameKey())) {
+                        const Dimension *dimension = m_context.readDimension
+                            ? m_context.readDimension(input->dimensions()[position]) : nullptr;
+                        if (!dimension)
+                            return failure(indexNode, "Unknown array dimension: " + input->dimensions()[position]);
+                        if (referenceNode->nameKey() == dimension->nameKey) {
+                            dimensionName = dimension->nameKey;
+                            resolved = true;
+                        } else if (const DimensionElement *element = dimension->findElement(referenceNode->nameKey())) {
+                            selection.begin = selection.end = static_cast<std::size_t>(element - dimension->elements.data());
+                            resolved = true;
+                        } else if (referenceNode->nameKey().contains(QChar('.'))) {
                             EvaluationResult value = reference(*referenceNode);
                             if (!value.value)
                                 return value;
-                            const auto *number = std::get_if<double>(&*value.value);
-                            if (!number || !subscriptIndex(*number, input->shape()[position], selection.begin))
+                            const double number = *std::get_if<double>(&*value.value);
+                            if (!subscriptIndex(number, input->shape()[position], selection.begin))
                                 return success(0.0);
                             selection.end = selection.begin;
                             resolved = true;
-                        } else {
-                            const Dimension *dimension = m_context.readDimension
-                                ? m_context.readDimension(input->dimensions()[position]) : nullptr;
-                            if (!dimension)
-                                return failure(indexNode, "Unknown array dimension: " + input->dimensions()[position]);
-                            if (referenceNode->nameKey() == dimension->nameKey) {
-                                dimensionName = dimension->nameKey;
-                                resolved = true;
-                            } else if (const DimensionElement *element = dimension->findElement(referenceNode->nameKey())) {
-                                selection.begin = selection.end = static_cast<std::size_t>(element - dimension->elements.data());
-                                resolved = true;
-                            } else if (referenceNode->nameKey().contains(QChar('.'))) {
-                                EvaluationResult value = reference(*referenceNode);
-                                if (!value.value)
-                                    return value;
-                                const double number = *std::get_if<double>(&*value.value);
-                                if (!subscriptIndex(number, input->shape()[position], selection.begin))
-                                    return success(0.0);
-                                selection.end = selection.begin;
-                                resolved = true;
-                            }
                         }
                     }
                 }
@@ -1377,226 +1128,6 @@ private:
         return success(static_cast<double>(order[rankIndex] + 1));
     }
 
-    std::size_t outputCount(const MacroDefinition &definition) const { return definition.outputs().size(); }
-    std::size_t outputCount(const CompiledMacroDefinition &definition) const { return definition.outputCount(); }
-
-    const FormulaNode *equationRoot(const MacroDefinition &definition, std::size_t index) const
-    {
-        return definition.equations()[index].formula().root();
-    }
-    const FormulaNode *equationRoot(const CompiledMacroDefinition &definition, std::size_t index) const
-    {
-        return definition.equations()[index].root();
-    }
-
-    QVector<std::size_t> evaluationOrder(const MacroDefinition &definition) const
-    {
-        return macroExecutionOrder(definition).equations;
-    }
-    const QVector<std::size_t> &evaluationOrder(const CompiledMacroDefinition &definition) const
-    {
-        return definition.evaluationOrder();
-    }
-
-    std::size_t mainEquation(const MacroDefinition &definition) const
-    {
-        for (std::size_t index = 0; index < definition.equations().size(); ++index) {
-            if (definition.equations()[index].nameKey() == definition.nameKey())
-                return index;
-        }
-        return 0;
-    }
-    std::size_t mainEquation(const CompiledMacroDefinition &definition) const
-    {
-        return definition.mainEquation();
-    }
-
-    std::size_t entrySlot(const MacroDefinition &definition, std::size_t equation) const
-    {
-        const std::size_t main = mainEquation(definition);
-        return definition.parameters().size() + equation - (equation > main ? 1 : 0);
-    }
-    std::size_t entrySlot(const CompiledMacroDefinition &definition, std::size_t equation) const
-    {
-        const std::size_t main = mainEquation(definition);
-        return definition.parameters().size() + equation - (equation > main ? 1 : 0);
-    }
-
-    std::optional<std::size_t> outputPosition(const MacroDefinition &definition, std::size_t equation) const
-    {
-        for (std::size_t position = 0; position < definition.outputs().size(); ++position) {
-            if (definition.equations()[equation].nameKey() == definition.outputs()[position].nameKey())
-                return position;
-        }
-        return std::nullopt;
-    }
-    std::optional<std::size_t> outputPosition(const CompiledMacroDefinition &definition, std::size_t equation) const
-    {
-        return definition.outputPosition(equation);
-    }
-
-    std::optional<ValueSlot> resolveOutput(const BoundOutputTarget &target, std::size_t callerBase)
-    {
-        if (target.kind == OutputTargetKind::ModelVariable) {
-            if (!m_context.writeStateSlot || !m_context.writeStateSlot(target.state))
-                return std::nullopt;
-            return m_context.stateBase + target.state;
-        }
-        return m_context.executionStack.slot(callerBase + target.slot);
-    }
-
-    bool assignStackValue(ExecutionStack &stack, std::size_t slot, EvaluationResult result)
-    {
-        if (!result.value)
-            return false;
-        if (m_context.scope.indices.isEmpty()) {
-            stack.slotValue(slot) = std::move(*result.value);
-            return true;
-        }
-        Value &target = stack.slotValue(slot);
-        if (std::holds_alternative<ArrayValue>(*result.value)) {
-            target = std::move(*result.value);
-        } else if (!m_context.scope.indices.isEmpty()) {
-            auto *array = std::get_if<ArrayValue>(&target);
-            const auto *value = std::get_if<double>(&*result.value);
-            if (!array || !value || m_context.scope.elementIndex >= array->values().size())
-                return false;
-            array->values()[m_context.scope.elementIndex] = *value;
-        } else {
-            target = std::move(*result.value);
-        }
-        return true;
-    }
-
-    bool pushLocalValue(ExecutionStack &stack)
-    {
-        if (m_context.scope.indices.isEmpty())
-            return stack.pushLocalValue(0.0);
-        const auto shape = shapeFor(m_context.scope.dimensions);
-        if (!shape)
-            return false;
-        return stack.pushLocalValue(ArrayValue {m_context.scope.dimensions, *shape,
-            QVector<double>(elementCount(*shape), 0.0)});
-    }
-
-    template <bool WithOutputs, bool WithDefinitions, typename Call, typename Definition>
-    EvaluationResult invokeMacroImpl(const Call &node, const Definition &definition)
-    {
-#ifdef QDS_PROFILE_MACRO_TIMING
-        MacroProfileTimer invokeTimer(MacroProfilePhase::Invoke);
-#endif
-        ExecutionStack &stack = m_context.executionStack;
-        if (stack.frameCount() >= ExecutionStack::maximumFrameDepth)
-            return failure(&node, "Macro recursion depth limit exceeded");
-        if constexpr (WithOutputs && std::is_base_of_v<BoundCallNode, Call>) {
-            if (node.boundOutputCount() != outputCount(definition))
-                return failure(&node, "Invalid macro output count");
-        }
-        const std::size_t callerBase = stack.frameCount() > 0 ? stack.currentFrame().base : 0;
-        const ExecutionStackGuard guard(stack);
-        const std::size_t base = stack.mark().values;
-        {
-#if defined(QDS_PROFILE_MACRO_TIMING) && !defined(QDS_PROFILE_MACRO_TIMING_INVOKE_ONLY)
-            MacroProfileTimer timer(MacroProfilePhase::Arguments);
-#endif
-        for (int position = 0; position < node.argumentCount(); ++position) {
-            EvaluationResult value = evaluate(node.argument(position));
-            if (!value.value)
-                return value;
-            if (!stack.pushValue(std::move(*value.value)))
-                return failure(&node, "Execution stack overflow");
-        }
-        }
-
-        const std::size_t main = mainEquation(definition);
-        {
-#if defined(QDS_PROFILE_MACRO_TIMING) && !defined(QDS_PROFILE_MACRO_TIMING_INVOKE_ONLY)
-            MacroProfileTimer timer(MacroProfilePhase::Setup);
-#endif
-        if (!stack.pushFrame(base, &definition))
-            return failure(&node, "Execution stack frame overflow");
-        for (int index = int(node.argumentCount()); index < definition.parameters().size(); ++index) {
-            EvaluationResult evaluated = evaluate(definition.parameters()[index].defaultFormula().root());
-            if (!evaluated.value)
-                return evaluated;
-            if (!stack.pushValue(std::move(*evaluated.value)))
-                return failure(&node, "Execution stack overflow");
-        }
-        if constexpr (!WithDefinitions)
-            return evaluate(equationRoot(definition, main));
-        for (std::size_t index = 0; index < definition.equations().size(); ++index) {
-            if (index == main)
-                continue;
-            std::optional<std::size_t> output;
-            if constexpr (WithOutputs)
-                output = outputPosition(definition, index);
-            if (output) {
-                if constexpr (std::is_base_of_v<BoundCallNode, Call>) {
-                    const auto target = resolveOutput(node.outputTarget(*output), callerBase);
-                    if (!target || !stack.pushSlot(*target))
-                        return failure(&node, "Invalid output target or execution stack overflow");
-                } else {
-                    return failure(&node, "Output arguments require bound evaluation");
-                }
-            } else if (!pushLocalValue(stack)) {
-                return failure(&node, "Execution stack overflow");
-            }
-        }
-        }
-        const QVector<std::size_t> &order = evaluationOrder(definition);
-        if (order.size() != definition.equations().size())
-            return failure(&node, "Macro contains an algebraic dependency cycle");
-        EvaluationResult mainResult;
-        for (const std::size_t index : order) {
-            if (index == main) {
-                if constexpr (WithOutputs) {
-                    {
-#if defined(QDS_PROFILE_MACRO_TIMING) && !defined(QDS_PROFILE_MACRO_TIMING_INVOKE_ONLY)
-                        MacroProfileTimer timer(MacroProfilePhase::Main);
-#endif
-                    mainResult = evaluate(equationRoot(definition, index));
-                    }
-                    if (!mainResult.value)
-                        return std::move(mainResult);
-                } else {
-                    return evaluate(equationRoot(definition, index));
-                }
-                continue;
-            }
-            EvaluationResult evaluated;
-            {
-#if defined(QDS_PROFILE_MACRO_TIMING) && !defined(QDS_PROFILE_MACRO_TIMING_INVOKE_ONLY)
-                MacroProfileTimer timer(MacroProfilePhase::Outputs);
-#endif
-            evaluated = evaluate(equationRoot(definition, index));
-            }
-            if (!evaluated.value)
-                return evaluated;
-            {
-#if defined(QDS_PROFILE_MACRO_TIMING) && !defined(QDS_PROFILE_MACRO_TIMING_INVOKE_ONLY)
-                MacroProfileTimer timer(MacroProfilePhase::Assignment);
-#endif
-            if (!assignStackValue(stack, base + entrySlot(definition, index), std::move(evaluated)))
-                return failure(&node, "Invalid macro local or output value");
-            }
-        }
-        if constexpr (WithOutputs)
-            return std::move(mainResult);
-        return failure(&node, "Macro main equation was not evaluated");
-    }
-
-    template <typename Call, typename Definition>
-    EvaluationResult invokeMacro(const Call &node, const Definition &definition)
-    {
-        if constexpr (std::is_base_of_v<BoundCallNode, Call>) {
-            if (node.boundOutputCount() != 0 || outputCount(definition) != 0)
-                return invokeMacroImpl<true, true>(node, definition);
-        }
-        if (definition.equations().size() == 1)
-            return invokeMacroImpl<false, false>(node, definition);
-        return invokeMacroImpl<false, true>(node, definition);
-    }
-
     template <typename Call, typename Reader>
     EvaluationResult lookup(const Call &node, Reader evaluateOne)
     {
@@ -1729,14 +1260,6 @@ private:
             }
             if (node.outputCount() > 0)
                 return failure(&node, "Output arguments require bound evaluation");
-            if (m_context.readMacro) {
-                const auto macro = m_context.readMacro(node.nameKey(), node.argumentCount(), 1 + int(node.outputCount()));
-                if (macro) {
-                    if (!macro->definition)
-                        return failure(&node, "Invalid macro definition");
-                    return invokeMacro(node, *macro->definition);
-                }
-            }
             if (m_context.readLookup && node.argumentCount() == 1) {
                 return lookup(node, [this, &node](double value) -> std::optional<double> {
                     return m_context.readLookup(node.nameKey(), value);
@@ -1761,10 +1284,6 @@ private:
                 return integratedState(static_cast<const IntegratedStateNode &>(node));
             }
             break;
-        case CallTargetKind::Macro: {
-            const auto &macro = static_cast<const MacroCallNode &>(node);
-            return macro.macro() ? invokeMacro(macro, *macro.macro()) : failure(&node, "Invalid macro definition");
-        }
         case CallTargetKind::Lookup: {
             const auto &lookupCall = static_cast<const LookupCallNode &>(node);
             if (!lookupCall.lookup())
@@ -2098,8 +1617,7 @@ private:
             return failure(&node, "Invalid delay array element");
         Value *pipelineTarget = nullptr;
         if (node.boundOutputCount() > 0) {
-            if (node.nameKey() != "delayp" || node.boundOutputCount() != 1
-                || node.outputTarget(0).kind != OutputTargetKind::ModelVariable)
+            if (node.nameKey() != "delayp" || node.boundOutputCount() != 1)
                 return failure(&node, "Invalid delay output count");
             pipelineTarget = m_context.writeStateSlot
                 ? m_context.writeStateSlot(node.outputTarget(0).state) : nullptr;

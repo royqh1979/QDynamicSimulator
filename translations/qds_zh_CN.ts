@@ -812,22 +812,22 @@
 <context>
     <name>SimulationController</name>
     <message>
-        <location filename="../src/app/SimulationController.cpp" line="116"/>
+        <location filename="../src/app/SimulationController.cpp" line="114"/>
         <source>A simulation is already running.</source>
         <translation>已有模拟正在运行。</translation>
     </message>
     <message>
-        <location filename="../src/app/SimulationController.cpp" line="121"/>
+        <location filename="../src/app/SimulationController.cpp" line="119"/>
         <source>The document is no longer available.</source>
         <translation>文档已不可用。</translation>
     </message>
     <message>
-        <location filename="../src/app/SimulationController.cpp" line="126"/>
+        <location filename="../src/app/SimulationController.cpp" line="124"/>
         <source>Run name cannot be empty.</source>
         <translation>运行名称不能为空。</translation>
     </message>
     <message>
-        <location filename="../src/app/SimulationController.cpp" line="130"/>
+        <location filename="../src/app/SimulationController.cpp" line="128"/>
         <source>A run with this name already exists.</source>
         <translation>已存在同名运行。</translation>
     </message>

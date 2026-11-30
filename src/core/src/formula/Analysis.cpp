@@ -404,14 +404,4 @@ AnalysisReport analyzeDocument(const Document &document)
     return result.finish();
 }
 
-MacroReader makeMacroReader(const Document &document)
-{
-    return [&document](const QString &name, int argumentCount, int outputCount) -> std::optional<MacroEvaluation> {
-        const MacroDefinition *macro = document.findMacro(name, argumentCount, outputCount);
-        if (!macro)
-            return std::nullopt;
-        return MacroEvaluation {macro};
-    };
-}
-
 } // namespace qds::core

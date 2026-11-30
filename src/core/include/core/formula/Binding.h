@@ -5,9 +5,7 @@
 #include <core/formula/Function.h>
 
 #include <cstddef>
-#include <limits>
 #include <memory>
-#include <optional>
 #include <QString>
 #include <QVector>
 #include <utility>
@@ -15,7 +13,6 @@
 
 namespace qds::core {
 
-class CompiledMacroDefinition;
 class LookupDefinition;
 
 class BoundReferenceNode final : public ReferenceNode
@@ -37,30 +34,8 @@ private:
     std::size_t m_element;
 };
 
-class LocalReferenceNode final : public ReferenceNode
-{
-public:
-    LocalReferenceNode(ReferenceTargetKind targetKind, QString nameKey, std::size_t slot, SourceSpan span)
-        : ReferenceNode(targetKind, std::move(nameKey), span)
-        , m_slot(slot)
-    {
-    }
-
-    std::size_t slot() const { return m_slot; }
-
-private:
-    std::size_t m_slot;
-};
-
-enum class OutputTargetKind {
-    ModelVariable,
-    MacroLocal
-};
-
 struct BoundOutputTarget {
-    OutputTargetKind kind = OutputTargetKind::ModelVariable;
     StateSlot state = 0;
-    std::size_t slot = 0;
 };
 
 class BoundCallNode : public CallNode
@@ -99,24 +74,6 @@ public:
 
 private:
     FunctionSignature m_signature;
-};
-
-class MacroCallNode final : public BoundCallNode
-{
-public:
-    MacroCallNode(QString nameKey, const CompiledMacroDefinition *macro,
-        std::vector<std::unique_ptr<FormulaNode>> arguments, SourceSpan span,
-        QVector<BoundOutputTarget> outputTargets = {})
-        : BoundCallNode(CallTargetKind::Macro, FunctionStateKind::None, std::move(nameKey), std::move(arguments), span,
-            std::move(outputTargets))
-        , m_macro(macro)
-    {
-    }
-
-    const CompiledMacroDefinition *macro() const { return m_macro; }
-
-private:
-    const CompiledMacroDefinition *m_macro;
 };
 
 class LookupCallNode final : public BoundCallNode
@@ -230,46 +187,6 @@ private:
     std::unique_ptr<FormulaNode> m_root;
     QVector<const CachedValueNode *> m_initialCalls;
     QVector<const CachedValueNode *> m_previousCalls;
-};
-
-class CompiledMacroParameter
-{
-public:
-    const QString &nameKey() const { return m_nameKey; }
-    const CompiledFormula &defaultFormula() const { return m_defaultFormula; }
-
-private:
-    friend class SimulationCompiler;
-
-    QString m_nameKey;
-    CompiledFormula m_defaultFormula;
-};
-
-class CompiledMacroDefinition
-{
-public:
-    const std::vector<CompiledMacroParameter> &parameters() const { return m_parameters; }
-    const std::vector<CompiledFormula> &equations() const { return m_equations; }
-    const QVector<std::size_t> &evaluationOrder() const { return m_evaluationOrder; }
-    std::size_t mainEquation() const { return m_mainEquation; }
-    std::size_t outputCount() const { return m_outputCount; }
-    std::optional<std::size_t> outputPosition(std::size_t equation) const
-    {
-        const std::size_t position = m_outputPositions[equation];
-        return position == noOutput ? std::nullopt : std::optional<std::size_t>(position);
-    }
-
-private:
-    friend class SimulationCompiler;
-
-    static constexpr std::size_t noOutput = std::numeric_limits<std::size_t>::max();
-
-    std::vector<CompiledMacroParameter> m_parameters;
-    std::vector<CompiledFormula> m_equations;
-    QVector<std::size_t> m_evaluationOrder;
-    std::size_t m_mainEquation = 0;
-    std::size_t m_outputCount = 0;
-    QVector<std::size_t> m_outputPositions;
 };
 
 struct CompiledArrayElementFormula {

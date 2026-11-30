@@ -101,6 +101,8 @@ target_compile_definitions(test-simulation-results PRIVATE
     QDS_PIPELINE_OUTPUT_PATH="${CMAKE_SOURCE_DIR}/3rdparty/test-models/tests/delay_pipeline/output.tab"
     QDS_MACRO_OUTPUTS_MDL_PATH="${CMAKE_SOURCE_DIR}/tests/data/macro-outputs.mdl"
     QDS_MACRO_OUTPUTS_OUTPUT_PATH="${CMAKE_SOURCE_DIR}/tests/data/macro-outputs-output.csv"
+    QDS_STATIC_MACRO_STATES_MDL_PATH="${CMAKE_SOURCE_DIR}/tests/data/static-macro-states.mdl"
+    QDS_STATIC_MACRO_STATES_OUTPUT_PATH="${CMAKE_SOURCE_DIR}/tests/data/static-macro-states-output.csv"
 )
 add_test(NAME io-simulation-results COMMAND test-simulation-results)
 add_dependencies(all-test-targets test-simulation-results)
