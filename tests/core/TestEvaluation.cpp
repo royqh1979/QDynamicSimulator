@@ -226,7 +226,8 @@ void TestEvaluation::initialState()
 
 void TestEvaluation::executionStackStorageAndDerivation()
 {
-    ExecutionStack stack;
+    ValueArena arena;
+    ExecutionStack stack(arena);
     const ExecutionStack::Mark empty = stack.mark();
     ArrayValue array {{"n"}, {1}, {7.0}};
     QVERIFY(stack.pushValue(array));
@@ -236,7 +237,17 @@ void TestEvaluation::executionStackStorageAndDerivation()
     QCOMPARE(stack.mark().values, std::size_t {0});
     QCOMPARE(stack.mark().frames, std::size_t {0});
 
-    for (std::size_t index = 0; index < ExecutionStack::valueCapacity; ++index)
+    const auto local = arena.pushValue(4.0);
+    QVERIFY(local);
+    QVERIFY(stack.pushSlot(*local));
+    QCOMPARE(stack.value(0), Value(4.0));
+    stack.value(0) = 8.0;
+    QCOMPARE(arena.value(*local), Value(8.0));
+    QCOMPARE(stack.mark().arenaValues, std::size_t {1});
+    stack.restore(empty);
+    QCOMPARE(arena.mark(), std::size_t {0});
+
+    for (std::size_t index = 0; index < ExecutionStack::defaultEntryCapacity; ++index)
         QVERIFY(stack.pushValue(static_cast<double>(index)));
     QVERIFY(!stack.pushValue(0.0));
     for (std::size_t index = 0; index < ExecutionStack::maximumFrameDepth; ++index)

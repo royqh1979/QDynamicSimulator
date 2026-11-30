@@ -58,18 +58,50 @@ struct MacroEvaluation {
 };
 using MacroReader = std::function<std::optional<MacroEvaluation>(const QString &, int, int)>;
 
+class ValueArena
+{
+public:
+    static constexpr std::size_t defaultLocalValueCapacity = 100000;
+
+    explicit ValueArena(std::size_t localValueCapacity = defaultLocalValueCapacity);
+    ~ValueArena();
+    ValueArena(const ValueArena &) = delete;
+    ValueArena &operator=(const ValueArena &) = delete;
+    ValueArena(ValueArena &&other) noexcept;
+    ValueArena &operator=(ValueArena &&other) noexcept;
+
+    bool configureGlobals(StateSlot variableCount, StateSlot regionCount);
+    StateSlot globalBase(StateSlot region) const { return region * m_globalCount; }
+    StateSlot globalCount() const { return m_globalCount; }
+    std::size_t mark() const { return m_valueSP; }
+    std::optional<ValueSlot> pushValue(Value value);
+    void restore(std::size_t mark);
+    void copyGlobals(StateSlot sourceBase, StateSlot targetBase);
+    Value &value(ValueSlot slot) { return m_values[slot]; }
+    const Value &value(ValueSlot slot) const { return m_values[slot]; }
+
+private:
+    bool allocate();
+
+    Value *m_values = nullptr;
+    StateSlot m_globalCount = 0;
+    StateSlot m_globalValueCount = 0;
+    std::size_t m_localCapacity;
+    std::size_t m_valueSP = 0;
+};
+
+using StackEntry = std::variant<Value, ValueSlot>;
+
 class ExecutionStack
 {
 public:
     static constexpr int maximumFrameDepth = 64;
-    static constexpr std::size_t bytesPerMebibyte = 1024 * 1024;
-    static constexpr std::size_t runValueStorageMebibytes = 4;
-    static constexpr std::size_t runValueStorageBytes = runValueStorageMebibytes * bytesPerMebibyte;
-    static constexpr std::size_t valueCapacity = runValueStorageBytes / sizeof(Value);
+    static constexpr std::size_t defaultEntryCapacity = 100000;
     static constexpr std::size_t maximumTimeFunctionArguments = 4;
 
     struct Mark {
         std::size_t values = 0;
+        std::size_t arenaValues = 0;
         std::size_t frames = 0;
     };
     struct Frame {
@@ -78,25 +110,28 @@ public:
         const CompiledMacroDefinition *compiled = nullptr;
     };
 
-    ExecutionStack() = default;
+    explicit ExecutionStack(ValueArena &arena);
     ~ExecutionStack();
     ExecutionStack(const ExecutionStack &) = delete;
     ExecutionStack &operator=(const ExecutionStack &) = delete;
     ExecutionStack(ExecutionStack &&other) noexcept;
     ExecutionStack &operator=(ExecutionStack &&other) noexcept;
 
-    Mark mark() const { return {m_valueCount, m_frameCount}; }
+    Mark mark() const { return {m_valueCount, m_arena->mark(), m_frameCount}; }
     void restore(const Mark &mark);
     bool pushValue(Value value);
-    Value &value(std::size_t index) { return m_values[index]; }
-    const Value &value(std::size_t index) const { return m_values[index]; }
+    bool pushSlot(ValueSlot slot);
+    Value &value(std::size_t index);
+    const Value &value(std::size_t index) const;
     bool pushFrame(std::size_t base, const MacroDefinition *source);
     bool pushFrame(std::size_t base, const CompiledMacroDefinition *compiled);
     std::size_t frameCount() const { return m_frameCount; }
     const Frame &currentFrame() const { return m_frames[m_frameCount - 1]; }
+    void bindArena(ValueArena &arena) { m_arena = &arena; }
 
 private:
-    Value *m_values = nullptr;
+    ValueArena *m_arena;
+    StackEntry *m_values = nullptr;
     std::size_t m_valueCount = 0;
     std::array<Frame, maximumFrameDepth> m_frames {};
     std::size_t m_frameCount = 0;
@@ -111,7 +146,8 @@ struct OutputReference {
 class OutputReferenceStack
 {
 public:
-    static constexpr std::size_t storageBytes = ExecutionStack::bytesPerMebibyte;
+    static constexpr std::size_t bytesPerMebibyte = 1024 * 1024;
+    static constexpr std::size_t storageBytes = bytesPerMebibyte;
     static constexpr std::size_t capacity = storageBytes / sizeof(OutputReference);
 
     struct Mark {
@@ -208,12 +244,12 @@ struct EvaluationScope {
 };
 
 struct EvaluationContext {
-    EvaluationContext() = default;
+    EvaluationContext();
     ~EvaluationContext() = default;
     EvaluationContext(const EvaluationContext &) = delete;
     EvaluationContext &operator=(const EvaluationContext &) = delete;
-    EvaluationContext(EvaluationContext &&) = default;
-    EvaluationContext &operator=(EvaluationContext &&) = default;
+    EvaluationContext(EvaluationContext &&other) noexcept;
+    EvaluationContext &operator=(EvaluationContext &&other) noexcept;
 
     EvaluationContext derive() const;
 
@@ -231,6 +267,7 @@ struct EvaluationContext {
     LookupReader readLookup;
     DimensionReader readDimension;
     MacroReader readMacro;
+    mutable ValueArena valueArena;
     mutable ExecutionStack executionStack;
     mutable OutputReferenceStack outputReferences;
     mutable RandomStreamState randomStreams;
