@@ -80,6 +80,14 @@ bool ValueArena::allocate()
     return true;
 }
 
+bool ValueArena::setLocalValueCapacity(std::size_t capacity)
+{
+    if (m_values)
+        return false;
+    m_localCapacity = capacity;
+    return true;
+}
+
 bool ValueArena::configureGlobals(StateSlot variableCount, StateSlot regionCount)
 {
     if (m_values || (regionCount != 0 && variableCount > std::numeric_limits<StateSlot>::max() / regionCount))

@@ -113,6 +113,7 @@ private:
     QVector<EntityId> m_outputOrder;
     QVector<EntityId> m_outputOnly;
     QHash<EntityId, StateSlot> m_stateSlots;
+    std::size_t m_localValueCapacity = 0;
     QHash<EntityId, QSet<EntityId>> m_references;
     QVector<StockFlows> m_stockFlows;
     QHash<EntityId, ArrayLayout> m_arrayLayouts;

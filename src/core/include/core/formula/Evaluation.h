@@ -70,6 +70,7 @@ public:
     ValueArena(ValueArena &&other) noexcept;
     ValueArena &operator=(ValueArena &&other) noexcept;
 
+    bool setLocalValueCapacity(std::size_t capacity);
     bool configureGlobals(StateSlot variableCount, StateSlot regionCount);
     StateSlot globalBase(StateSlot region) const { return region * m_globalCount; }
     StateSlot globalCount() const { return m_globalCount; }

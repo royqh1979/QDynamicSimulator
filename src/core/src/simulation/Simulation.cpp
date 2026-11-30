@@ -1625,7 +1625,8 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
     }
 
     EvaluationContext context;
-    if (!context.valueArena.configureGlobals(m_plan.m_outputOrder.size(), 3)) {
+    if (!context.valueArena.setLocalValueCapacity(m_plan.m_localValueCapacity)
+        || !context.valueArena.configureGlobals(m_plan.m_outputOrder.size(), 3)) {
         run.m_status = SimulationRunStatus::Failed;
         run.m_issues.push_back({0, IssueSeverity::Error, "Cannot allocate simulation value storage",
             "simulation-value-allocation", {}});

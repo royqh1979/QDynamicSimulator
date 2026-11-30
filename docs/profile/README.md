@@ -18,6 +18,7 @@ cmake --build <RELEASE_BUILD_DIR> --target all-profile-targets --parallel
 <RELEASE_BUILD_DIR>/tests/profile/profile-builtins.exe 1000000 4
 <RELEASE_BUILD_DIR>/tests/profile/profile-integrated-state.exe 100 1000 16
 <RELEASE_BUILD_DIR>/tests/profile/profile-output-parameters.exe 1000 1000
+<RELEASE_BUILD_DIR>/tests/profile/profile-lookup-state.exe 1000 1000
 <RELEASE_BUILD_DIR>/tests/profile/profile-mdl.exe 50
 <RELEASE_BUILD_DIR>/tests/profile/random-samples.exe 20000 > random-samples.csv
 python tests/profile/check_random_samples.py random-samples.csv
