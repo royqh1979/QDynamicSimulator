@@ -337,14 +337,14 @@ void TestSimulation::outputParameters()
     scale.displayName = "Scale";
     scale.parameters = {{"x", {}}};
     scale.equations = {{"Scale", "x * 2"}, {"low", "x - 1"}, {"high", "x + 1"}};
-    scale.outputs = {{"low"}, {"high"}};
+    scale.outputs = {{"high"}, {"low"}};
     QVERIFY(document.defineMacro(scale));
     const EntityId input = document.createVariable(ElementKind::Variable);
     document.rename(input, "input");
     document.setEquation(input, "4");
     const EntityId main = document.createVariable(ElementKind::Variable);
     document.rename(main, "main");
-    document.setEquation(main, "Scale(input:low_value, high_value)");
+    document.setEquation(main, "Scale(input:high_value, low_value)");
     const EntityId low = document.createVariable(ElementKind::Variable);
     document.rename(low, "low_value");
     const EntityId high = document.createVariable(ElementKind::Variable);

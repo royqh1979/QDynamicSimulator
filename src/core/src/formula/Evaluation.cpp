@@ -1368,11 +1368,7 @@ private:
     }
     std::optional<std::size_t> outputPosition(const CompiledMacroDefinition &definition, std::size_t equation) const
     {
-        for (std::size_t position = 0; position < definition.outputCount(); ++position) {
-            if (definition.outputEquation(position) == equation)
-                return position;
-        }
-        return std::nullopt;
+        return definition.outputPosition(equation);
     }
 
     std::optional<ValueSlot> resolveOutput(const BoundOutputTarget &target, std::size_t callerBase)
@@ -1436,7 +1432,7 @@ private:
         const ExecutionStackGuard guard(stack);
         const std::size_t base = stack.mark().values;
         {
-#ifdef QDS_PROFILE_MACRO_TIMING
+#if defined(QDS_PROFILE_MACRO_TIMING) && !defined(QDS_PROFILE_MACRO_TIMING_INVOKE_ONLY)
             MacroProfileTimer timer(MacroProfilePhase::Arguments);
 #endif
         for (int position = 0; position < node.argumentCount(); ++position) {
@@ -1450,7 +1446,7 @@ private:
 
         const std::size_t main = mainEquation(definition);
         {
-#ifdef QDS_PROFILE_MACRO_TIMING
+#if defined(QDS_PROFILE_MACRO_TIMING) && !defined(QDS_PROFILE_MACRO_TIMING_INVOKE_ONLY)
             MacroProfileTimer timer(MacroProfilePhase::Setup);
 #endif
         if (!stack.pushFrame(base, &definition))
@@ -1491,7 +1487,7 @@ private:
             if (index == main) {
                 if constexpr (WithOutputs) {
                     {
-#ifdef QDS_PROFILE_MACRO_TIMING
+#if defined(QDS_PROFILE_MACRO_TIMING) && !defined(QDS_PROFILE_MACRO_TIMING_INVOKE_ONLY)
                         MacroProfileTimer timer(MacroProfilePhase::Main);
 #endif
                     mainResult = evaluate(equationRoot(definition, index));
@@ -1505,7 +1501,7 @@ private:
             }
             EvaluationResult evaluated;
             {
-#ifdef QDS_PROFILE_MACRO_TIMING
+#if defined(QDS_PROFILE_MACRO_TIMING) && !defined(QDS_PROFILE_MACRO_TIMING_INVOKE_ONLY)
                 MacroProfileTimer timer(MacroProfilePhase::Outputs);
 #endif
             evaluated = evaluate(equationRoot(definition, index));
@@ -1513,7 +1509,7 @@ private:
             if (!evaluated.value)
                 return evaluated;
             {
-#ifdef QDS_PROFILE_MACRO_TIMING
+#if defined(QDS_PROFILE_MACRO_TIMING) && !defined(QDS_PROFILE_MACRO_TIMING_INVOKE_ONLY)
                 MacroProfileTimer timer(MacroProfilePhase::Assignment);
 #endif
             if (!assignStackValue(stack, base + entrySlot(definition, index), std::move(evaluated)))

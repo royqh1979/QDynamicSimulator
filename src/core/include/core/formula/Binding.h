@@ -5,7 +5,9 @@
 #include <core/formula/Function.h>
 
 #include <cstddef>
+#include <limits>
 #include <memory>
+#include <optional>
 #include <QString>
 #include <QVector>
 #include <utility>
@@ -250,17 +252,24 @@ public:
     const std::vector<CompiledFormula> &equations() const { return m_equations; }
     const QVector<std::size_t> &evaluationOrder() const { return m_evaluationOrder; }
     std::size_t mainEquation() const { return m_mainEquation; }
-    std::size_t outputCount() const { return m_outputEquations.size(); }
-    std::size_t outputEquation(std::size_t position) const { return m_outputEquations[position]; }
+    std::size_t outputCount() const { return m_outputCount; }
+    std::optional<std::size_t> outputPosition(std::size_t equation) const
+    {
+        const std::size_t position = m_outputPositions[equation];
+        return position == noOutput ? std::nullopt : std::optional<std::size_t>(position);
+    }
 
 private:
     friend class SimulationCompiler;
+
+    static constexpr std::size_t noOutput = std::numeric_limits<std::size_t>::max();
 
     std::vector<CompiledMacroParameter> m_parameters;
     std::vector<CompiledFormula> m_equations;
     QVector<std::size_t> m_evaluationOrder;
     std::size_t m_mainEquation = 0;
-    QVector<std::size_t> m_outputEquations;
+    std::size_t m_outputCount = 0;
+    QVector<std::size_t> m_outputPositions;
 };
 
 struct CompiledArrayElementFormula {

@@ -103,3 +103,4 @@
 - 新增宏输出参数与 DELAYP：调用方通过非拥有输出引用直接接收结果，输出变量纳入依赖图；DELAYP 复用三阶连续延迟并提供管线总量，支持 MDL/QDS 持久化及 Euler/RK4。
 - 仿真变量在编译期分配固定 StateSlot，公式读写、Stock/Flow、Euler/RK4、历史采样和 Run 元数据共用连续下标，移除执行热路径中的 EntityId 哈希寻址。
 - 宏支持多条局部公式和内部变量，按依赖拓扑执行；输入、内部变量和输出统一使用 ExecutionStack/ValueArena 的固定 slot，输出直接写调用方目标，并支持 MDL/QDS 完整往返。
+- 宏输出位置映射改为 Plan 编译期固定表，移除每次调用的输出方程线性查找；多输出 profile 覆盖 1～5 个输出及等价非 invoke 场景。

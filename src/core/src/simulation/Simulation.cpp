@@ -10,8 +10,46 @@
 #include <functional>
 #include <limits>
 #include <utility>
+#ifdef QDS_PROFILE_SIMULATION_TIMING
+#include <array>
+#include <x86intrin.h>
+#endif
 
 namespace qds::core {
+
+#ifdef QDS_PROFILE_SIMULATION_TIMING
+std::array<quint64, static_cast<std::size_t>(SimulationProfilePhase::Count)> simulationTimes {};
+
+void resetSimulationProfileTimes()
+{
+    simulationTimes.fill(0);
+}
+
+QVector<quint64> simulationProfileTimes()
+{
+    return QVector<quint64>(simulationTimes.begin(), simulationTimes.end());
+}
+
+class SimulationProfileTimer
+{
+public:
+    explicit SimulationProfileTimer(SimulationProfilePhase phase)
+        : m_phase(phase)
+        , m_start(__rdtsc())
+    {
+    }
+
+    ~SimulationProfileTimer()
+    {
+        simulationTimes[static_cast<std::size_t>(m_phase)] += __rdtsc() - m_start;
+    }
+
+private:
+    SimulationProfilePhase m_phase;
+    quint64 m_start;
+};
+#endif
+
 namespace {
 
 void addIssue(SimulationCompileResult &result, EntityId id, const QString &message, const QString &code,
@@ -820,10 +858,13 @@ public:
                 dependencies.calls.unite(m_lastMacroCalls);
                 compiled->m_equations.push_back(std::move(compiledEquation));
             }
-            for (const MacroOutput &output : macro.outputs()) {
+            compiled->m_outputCount = macro.outputs().size();
+            compiled->m_outputPositions.fill(CompiledMacroDefinition::noOutput, macro.equations().size());
+            for (std::size_t position = 0; position < macro.outputs().size(); ++position) {
+                const MacroOutput &output = macro.outputs()[position];
                 for (std::size_t index = 0; index < macro.equations().size(); ++index) {
                     if (macro.equations()[index].nameKey() == output.nameKey()) {
-                        compiled->m_outputEquations.push_back(index);
+                        compiled->m_outputPositions[index] = position;
                         break;
                     }
                 }
@@ -1639,6 +1680,11 @@ SimulationRunner::SimulationRunner(const Document &document, const SimulationPla
 
 SimulationRun SimulationRunner::run(const Cancellation &cancelled)
 {
+#ifdef QDS_PROFILE_SIMULATION_TIMING
+    SimulationProfileTimer runTimer(SimulationProfilePhase::Run);
+    std::optional<SimulationProfileTimer> setupTimer;
+    setupTimer.emplace(SimulationProfilePhase::Setup);
+#endif
     SimulationRun run;
     run.m_settings = m_plan.settings();
     run.m_canonicalArrayStorage = true;
@@ -1792,6 +1838,11 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
     const auto evaluate = [&](const QVector<StateSlot> &order, double time, double dt,
                             VariableState &target, DelayState &delays,
                             IntegratedStateState &integrated) -> std::optional<ModelIssue> {
+#ifdef QDS_PROFILE_SIMULATION_TIMING
+        std::optional<SimulationProfileTimer> profileTimer;
+        if (!context.initialization)
+            profileTimer.emplace(SimulationProfilePhase::Evaluation);
+#endif
         evaluationTime = time;
         context.time = time;
         context.dt = dt;
@@ -2019,6 +2070,11 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
 
     if (cancelled && cancelled())
         return stopWithIssue(SimulationRunStatus::Cancelled, 0, "Simulation cancelled", "simulation-cancelled");
+#ifdef QDS_PROFILE_SIMULATION_TIMING
+    setupTimer.reset();
+    {
+        SimulationProfileTimer initializationTimer(SimulationProfilePhase::Initialization);
+#endif
     context.initialization = true;
     std::optional<ModelIssue> initializationIssue = evaluate(
         m_plan.m_initializationOrder, currentTime, m_plan.settings().dt(), values, delayState, integratedState);
@@ -2027,6 +2083,9 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
     context.initialization = false;
     if (initializationIssue)
         return failEvaluation(*initializationIssue);
+#ifdef QDS_PROFILE_SIMULATION_TIMING
+    }
+#endif
 
     const bool hasIntegratedValues = !m_plan.m_stockFlows.empty()
         || std::any_of(m_plan.m_integratedStates.begin(), m_plan.m_integratedStates.end(),
@@ -2049,14 +2108,24 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
         context.inputDt = dt;
         if (const auto issue = evaluate(m_plan.m_evaluationOrder, currentTime, dt, values, delayState, integratedState))
             return failEvaluation(*issue);
+#ifdef QDS_PROFILE_SIMULATION_TIMING
+        std::optional<SimulationProfileTimer> ratesTimer;
+        ratesTimer.emplace(SimulationProfilePhase::Rates);
+#endif
         DelayRateResult delayK1 = delayRates(m_plan.m_delays, delayState, DelayRateStage::ActualStep);
         if (delayK1.issue)
             return failEvaluation(*delayK1.issue);
         const IntegratedRateResult integratedK1 = integratedRates();
         if (integratedK1.issue)
             return failEvaluation(*integratedK1.issue);
+#ifdef QDS_PROFILE_SIMULATION_TIMING
+        ratesTimer.reset();
+#endif
 
         if (firstPoint || currentTime + timeTolerance >= nextSave || remaining <= 0.0) {
+#ifdef QDS_PROFILE_SIMULATION_TIMING
+            SimulationProfileTimer historyTimer(SimulationProfilePhase::History);
+#endif
             if (run.m_times.isEmpty() || run.m_times.back() != currentTime) {
                 run.m_times.push_back(currentTime);
                 for (int index = 0; index < m_plan.m_outputOrder.size(); ++index) {
@@ -2075,6 +2144,10 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
         if (remaining <= 0.0)
             break;
 
+#ifdef QDS_PROFILE_SIMULATION_TIMING
+        {
+            SimulationProfileTimer advanceTimer(SimulationProfilePhase::Advance);
+#endif
         VariableState nextValues {values.arena, values.arena->globalBase(1)};
         if (hasIntegratedValues)
             copyState(values, nextValues);
@@ -2226,6 +2299,9 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
         }
         delayState = std::move(nextDelays);
         integratedState = std::move(nextIntegrated);
+#ifdef QDS_PROFILE_SIMULATION_TIMING
+        }
+#endif
         const double previousTime = currentTime;
         ++stepIndex;
         currentTime = std::min(m_plan.settings().stopTime(),
