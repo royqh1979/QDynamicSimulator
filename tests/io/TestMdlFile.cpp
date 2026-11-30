@@ -203,7 +203,7 @@ void TestMdlFile::absModel()
     QCOMPARE(document.simulationSettings().timeUnit(), QString("Month"));
     const SimulationCompileResult compiled = compileSimulation(document);
     QVERIFY(compiled.plan);
-    const SimulationRun run = SimulationRunner(document, *compiled.plan).run();
+    const SimulationRun run = SimulationRunner(*compiled.plan).run();
     QCOMPARE(run.status(), SimulationRunStatus::Completed);
     QCOMPARE(run.series("test_abs").front(), 10.0);
 }
@@ -240,7 +240,7 @@ void TestMdlFile::teacupModel()
             qWarning() << issue.code << issue.message;
     }
     QVERIFY(compiled.plan);
-    const SimulationRun run = SimulationRunner(document, *compiled.plan).run();
+    const SimulationRun run = SimulationRunner(*compiled.plan).run();
     QCOMPARE(run.status(), SimulationRunStatus::Completed);
     const QVector<double> temperature = run.series("teacup_temperature");
     QVERIFY(!temperature.isEmpty());
@@ -291,7 +291,7 @@ void TestMdlFile::rabbitModel()
     QCOMPARE(comments, 1);
     const SimulationCompileResult compiled = compileSimulation(document);
     QVERIFY(compiled.plan);
-    const SimulationRun run = SimulationRunner(document, *compiled.plan).run();
+    const SimulationRun run = SimulationRunner(*compiled.plan).run();
     QCOMPARE(run.status(), SimulationRunStatus::Completed);
     QCOMPARE(run.series("population").front(), 100.0);
 }
@@ -442,15 +442,11 @@ void TestMdlFile::macroModel()
     QCOMPARE(output->equation(), QString("\"EXPRESSION MACRO\"(\"macro input\",\"macro parameter\")"));
     QVERIFY(output->formula().root());
     QVERIFY(output->formula().issues().isEmpty());
-    EvaluationContext context;
-    context.readMacro = makeMacroReader(document);
-    context.readVariable = [&document](const QString &name) -> std::optional<double> {
-        const ModelElement *element = document.findByName(name);
-        return element ? element->equation().toDouble() : std::optional<double> {};
-    };
-    const EvaluationResult result = evaluateFormula(output->formula().root(), context);
-    QVERIFY(result.value);
-    QCOMPARE(std::get<double>(*result.value), 5.5);
+    const SimulationCompileResult compiled = compileSimulation(document);
+    QVERIFY(compiled.plan);
+    const SimulationRun run = SimulationRunner(*compiled.plan).run();
+    QCOMPARE(run.status(), SimulationRunStatus::Completed);
+    QCOMPARE(run.series(output->nameKey()).front(), 5.5);
 
     Document multi = import(QStringLiteral(":MACRO: M(x)\nM=x+internal value~~|\ninternal value=3~~|\n:END OF MACRO:\ny=M(2)~~|"));
     const MacroDefinition &withLocal = *multi.macros().begin();
@@ -458,11 +454,11 @@ void TestMdlFile::macroModel()
     QCOMPARE(withLocal.equations()[0].formula().source(), QString("x+\"internal value\""));
     const ModelElement *evaluated = multi.findByName("y");
     QVERIFY(evaluated);
-    EvaluationContext localContext;
-    localContext.readMacro = makeMacroReader(multi);
-    const EvaluationResult localResult = evaluateFormula(evaluated->formula().root(), localContext);
-    QVERIFY(localResult.value);
-    QCOMPARE(std::get<double>(*localResult.value), 5.0);
+    const SimulationCompileResult localCompiled = compileSimulation(multi);
+    QVERIFY(localCompiled.plan);
+    const SimulationRun localRun = SimulationRunner(*localCompiled.plan).run();
+    QCOMPARE(localRun.status(), SimulationRunStatus::Completed);
+    QCOMPARE(localRun.series(evaluated->nameKey()).front(), 5.0);
 }
 
 void TestMdlFile::specialCharacterModel()
@@ -489,7 +485,7 @@ void TestMdlFile::complexNetRate()
     QCOMPARE(document.find(net->endpoints().to)->id(), stock->id());
     const SimulationCompileResult compiled = compileSimulation(document);
     QVERIFY(compiled.plan);
-    const SimulationRun run = SimulationRunner(document, *compiled.plan).run();
+    const SimulationRun run = SimulationRunner(*compiled.plan).run();
     QCOMPARE(run.status(), SimulationRunStatus::Completed);
     QCOMPARE(run.series("stock").front(), 10.0);
 }

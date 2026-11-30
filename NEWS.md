@@ -92,16 +92,15 @@
 - 新增 XIDZ/ZIDZ 安全除法，支持标量/数组零分母回退和维度广播；提供独立 profile、完整单元测试及 PySD 同模型逐时刻结果验证。
 - 新增 Vensim INITIAL 与 XMILE INIT：独立 InitialNode 在初始化阶段保存各调用点和数组元素结果，条件短路节点也会在运行前完成初始化；支持 Euler/RK4、随机初值和 PySD 逐时刻结果验证。
 - 仿真内部统一数组物理存储顺序，不同声明顺序的同维度数组不再逐步重排；逻辑下标、归约/RANK/随机顺序及 Run 输出保持不变，异序二元 profile 消除一次重复分配。
-- ExecutionStack 改为固定 4 MiB 连续存储和 SP，压栈显式检查容量，消除 QVector resize 开销；EvaluationContext 通过 derive() 创建独立配置和全新空栈，两个参数入栈/恢复 profile 提升约 22%。
-- 绑定调用 AST 拆分为 Builtin/Macro/Lookup/Delay/CachedValue 节点，移除平行 BoundCallKind；各状态协议独立持有计划和 Run 内状态。
-- 新增 SAMPLE IF TRUE、PREVIOUS 和 REINITIAL：支持标量/数组、Euler/RK4、条件采样保持、上一完整 DT 前值及初始化缓存；PREVIOUS 的 SELF 自反馈和带状态宏仍明确拒绝。
+- ExecutionStack 改为固定连续存储和 SP，压栈显式检查容量，消除 QVector resize 开销；EvaluationContext 通过 derive() 创建独立配置和全新空栈，两个参数入栈/恢复 profile 提升约 22%。
+- 绑定调用 AST 按 Builtin/Lookup/Delay/CachedValue/IntegratedState 分类，移除平行 BoundCallKind；各状态协议独立持有计划和 Run 内状态。
+- 新增 SAMPLE IF TRUE、PREVIOUS 和 REINITIAL：支持标量/数组、Euler/RK4、条件采样保持、上一完整 DT 前值及初始化缓存；PREVIOUS 的 SELF 自反馈仍明确拒绝。
 - 公式节点按结构、引用目标、调用目标和状态协议正交分派；内置函数运行期不再比较名称字符串，Compiler 在绑定时直接生成依赖供拓扑和 Causes 使用。
 - 修复 SAMPLE IF TRUE 和 DELAY N/SMOOTH N 嵌套在其它函数参数中时漏掉整个右端公式检查的问题。
 - 新增 INTEG/INTEGR、FORCST/FORECAST 和 TREND：支持独立标量/数组状态、分阶段依赖及 Euler/RK4；Stock 与显式 INTEG 共用积分内核，并通过 PySD/Vensim 参考序列验证。
 - SDXorg/test-models 改为随项目完整保存的固定快照，保留上游提交和 MIT 许可证；全新环境无需初始化 submodule，上游更新不会静默改变测试输入。
 - 新增 Vensim DELAY FIXED 导入与执行：MDL 中规范为 delay_fixed，与 XMILE Fixed DELAY 共用状态机，支持最短 DT 截断、可变延迟表达式及完整 Vensim 参考验证。
-- 新增宏输出参数与 DELAYP：调用方通过非拥有输出引用直接接收结果，输出变量纳入依赖图；DELAYP 复用三阶连续延迟并提供管线总量，支持 MDL/QDS 持久化及 Euler/RK4。
+- 新增宏输出参数与 DELAYP：输出目标纳入展开变量公式和依赖图；DELAYP 复用三阶连续延迟并提供管线总量，支持 MDL/QDS 持久化及 Euler/RK4。
 - 仿真变量在编译期分配固定 StateSlot，公式读写、Stock/Flow、Euler/RK4、历史采样和 Run 元数据共用连续下标，移除执行热路径中的 EntityId 哈希寻址。
-- 宏支持多条局部公式和内部变量，按依赖拓扑执行；输入、内部变量和输出统一使用 ExecutionStack/ValueArena 的固定 slot，输出直接写调用方目标，并支持 MDL/QDS 完整往返。
-- 宏输出位置映射改为 Plan 编译期固定表，移除每次调用的输出方程线性查找；多输出 profile 覆盖 1～5 个输出及等价非 invoke 场景。
-- 宏参数与局部引用显式区分 MacroParameter/MacroLocal，删除独立可写局部集合；直接实参和输出写回使用明确访问器，主返回不再作为可寻址局部变量。
+- 宏统一改为编译期静态展开：参数、内部变量、输出和状态函数按调用实例生成普通执行变量，支持嵌套、IF、数组及 Euler/RK4；直接/间接自递归在编译期拒绝，删除运行时宏 Frame、MacroReader 和局部引用栈。
+- 展开变量 ID/nameKey 索引改为增量维护，消除每次新增变量后的全表重建；千次普通/嵌套宏展开 profile 分别由约 1093/3651 µs 降至约 2.68/5.86 µs，并提供 PySD 状态宏参考模型与结果验证。

@@ -140,17 +140,17 @@ int main(int argc, char **argv)
 
     const QVector<Scenario> scenarios {
         {"macro_without_outputs", false, false, false, IntegrationMethod::Euler},
-        {"without_invoke_single", false, false, false, IntegrationMethod::Euler, true},
+        {"direct_single", false, false, false, IntegrationMethod::Euler, true},
         {"macro_with_output", true, false, false, IntegrationMethod::Euler},
-        {"without_invoke", true, false, false, IntegrationMethod::Euler, true},
+        {"direct_output", true, false, false, IntegrationMethod::Euler, true},
         {"macro_with_two_outputs", true, false, false, IntegrationMethod::Euler, false, 1},
-        {"without_invoke_two_outputs", true, false, false, IntegrationMethod::Euler, true, 1},
+        {"direct_two_outputs", true, false, false, IntegrationMethod::Euler, true, 1},
         {"macro_with_three_outputs", true, false, false, IntegrationMethod::Euler, false, 2},
-        {"without_invoke_three_outputs", true, false, false, IntegrationMethod::Euler, true, 2},
+        {"direct_three_outputs", true, false, false, IntegrationMethod::Euler, true, 2},
         {"macro_with_four_outputs", true, false, false, IntegrationMethod::Euler, false, 3},
-        {"without_invoke_four_outputs", true, false, false, IntegrationMethod::Euler, true, 3},
+        {"direct_four_outputs", true, false, false, IntegrationMethod::Euler, true, 3},
         {"macro_with_five_outputs", true, false, false, IntegrationMethod::Euler, false, 4},
-        {"without_invoke_five_outputs", true, false, false, IntegrationMethod::Euler, true, 4},
+        {"direct_five_outputs", true, false, false, IntegrationMethod::Euler, true, 4},
         {"delayp", false, true, false, IntegrationMethod::Euler},
         {"macro_without_outputs_rk4", false, false, false, IntegrationMethod::RungeKutta4},
         {"macro_with_output_rk4", true, false, false, IntegrationMethod::RungeKutta4},
@@ -183,9 +183,6 @@ int main(int argc, char **argv)
 
         allocationCount.store(0);
         allocationBytes.store(0);
-#ifdef QDS_PROFILE_MACRO_TIMING
-        resetMacroProfileTimes();
-#endif
 #ifdef QDS_PROFILE_SIMULATION_TIMING
         resetSimulationProfileTimes();
         quint64 checksumCycles = 0;
@@ -193,7 +190,7 @@ int main(int argc, char **argv)
         timer.restart();
         double result = 0.0;
         for (int index = 0; index < runs; ++index) {
-            const SimulationRun run = SimulationRunner(document, *compiled.plan).run();
+            const SimulationRun run = SimulationRunner(*compiled.plan).run();
             if (run.status() != SimulationRunStatus::Completed)
                 return 4;
 #ifdef QDS_PROFILE_SIMULATION_TIMING
@@ -221,13 +218,6 @@ int main(int argc, char **argv)
                 << QString::number(simulationTimes[index] / double(runs * steps), 'f', 6) << '\n';
         out << "simulation_timing,checksum," << checksumCycles << ','
             << QString::number(checksumCycles / double(runs * steps), 'f', 6) << '\n';
-#endif
-#ifdef QDS_PROFILE_MACRO_TIMING
-        const QVector<QString> phases {"invoke", "arguments", "setup", "main", "outputs", "assignment"};
-        const QVector<quint64> times = macroProfileTimes();
-        for (int index = 0; index < phases.size(); ++index)
-            out << "macro_timing," << phases[index] << ',' << times[index] << ','
-                << QString::number(times[index] / double(runs * steps), 'f', 6) << '\n';
 #endif
     }
     return 0;

@@ -25,7 +25,7 @@ int main(int argc, char **argv)
     const SimulationCompileResult compiled = compileSimulation(document);
     if (!compiled.plan)
         return 3;
-    const SimulationRun run = SimulationRunner(document, *compiled.plan).run();
+    const SimulationRun run = SimulationRunner(*compiled.plan).run();
     if (run.status() != SimulationRunStatus::Completed || run.times().size() != count)
         return 4;
 

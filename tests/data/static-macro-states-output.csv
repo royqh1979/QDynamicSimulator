@@ -1,0 +1,4 @@
+Time,first smooth,second smooth,initial output,sample output,nested output,conditional output,array smooth[A],array smooth[B],delay reference
+0,0.0,0.0,0,0,0.0,0.0,0.0,0.0,1.0
+1,0.0,0.0,0,1,0.0,0.0,0.0,0.0,1.0
+2,1.5,2.5,0,2,9.0,1.5,1.5,2.5,1.0

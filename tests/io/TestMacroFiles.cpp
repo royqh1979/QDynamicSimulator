@@ -1,5 +1,5 @@
 #include <core/formula/Analysis.h>
-#include <core/formula/Evaluation.h>
+#include <core/simulation/Simulation.h>
 #include <io/DocumentFile.h>
 #include <io/XmileFile.h>
 
@@ -36,12 +36,11 @@ void verifyMacro(const Document &document)
             output = &entry;
     }
     QVERIFY(output);
-    EvaluationContext context;
-    context.readMacro = makeMacroReader(document);
-    const EvaluationResult result = evaluateFormula(output->formula().root(), context);
-    const auto *scalar = result.value ? std::get_if<double>(&*result.value) : nullptr;
-    QVERIFY(scalar);
-    QCOMPARE(*scalar, 10.0);
+    const SimulationCompileResult compiled = compileSimulation(document);
+    QVERIFY(compiled.plan);
+    const SimulationRun run = SimulationRunner(*compiled.plan).run();
+    QCOMPARE(run.status(), SimulationRunStatus::Completed);
+    QCOMPARE(run.series(output->nameKey()).front(), 10.0);
 }
 
 void TestMacroFiles::macroRoundTrips()
@@ -87,11 +86,11 @@ void TestMacroFiles::macroRoundTrips()
     QCOMPARE(loaded.equations()[1].displayName(), QString("offset"));
     const ModelElement *multipleOutput = multiple.findByName("variable1");
     QVERIFY(multipleOutput);
-    EvaluationContext multipleContext;
-    multipleContext.readMacro = makeMacroReader(multiple);
-    const EvaluationResult multipleResult = evaluateFormula(multipleOutput->formula().root(), multipleContext);
-    QVERIFY(multipleResult.value);
-    QCOMPARE(std::get<double>(*multipleResult.value), 11.0);
+    const SimulationCompileResult multipleCompiled = compileSimulation(multiple);
+    QVERIFY(multipleCompiled.plan);
+    const SimulationRun multipleRun = SimulationRunner(*multipleCompiled.plan).run();
+    QCOMPARE(multipleRun.status(), SimulationRunStatus::Completed);
+    QCOMPARE(multipleRun.series(multipleOutput->nameKey()).front(), 11.0);
     QVERIFY(!qds::io::XmileFile::exportFile(xmilePath, multiple, &error));
     QVERIFY(!error.isEmpty());
 }

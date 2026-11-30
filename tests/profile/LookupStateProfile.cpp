@@ -131,7 +131,7 @@ int main(int argc, char **argv)
         timer.start();
         double checksum = 0.0;
         for (int index = 0; index < runs; ++index) {
-            const SimulationRun run = SimulationRunner(document, *compiled.plan).run();
+            const SimulationRun run = SimulationRunner(*compiled.plan).run();
             if (run.status() != SimulationRunStatus::Completed)
                 return 4;
             checksum += run.series("output").back();

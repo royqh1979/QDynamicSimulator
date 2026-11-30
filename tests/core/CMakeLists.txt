@@ -60,3 +60,10 @@ add_executable(test-macros
 target_link_libraries(test-macros PRIVATE QDS::Core Qt5::Test)
 add_test(NAME core-macros COMMAND test-macros)
 add_dependencies(all-test-targets test-macros)
+
+add_executable(test-macro-expansion
+    TestMacroExpansion.cpp
+)
+target_link_libraries(test-macro-expansion PRIVATE QDS::Core Qt5::Test)
+add_test(NAME core-macro-expansion COMMAND test-macro-expansion)
+add_dependencies(all-test-targets test-macro-expansion)

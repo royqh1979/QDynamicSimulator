@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <new>
+#include <utility>
 
 using namespace qds::core;
 
@@ -22,6 +23,7 @@ struct Scenario {
     QString equation;
     IntegrationMethod method = IntegrationMethod::Euler;
     bool array = false;
+    bool stateMacro = false;
 };
 
 } // namespace
@@ -83,6 +85,13 @@ Document integratedDocument(const Scenario &scenario, int steps, int arraySize, 
         document.setDimensions(output, {"N"});
     }
     document.setEquation(input, scenario.input);
+    if (scenario.stateMacro) {
+        MacroDefinitionData smooth;
+        smooth.displayName = "VSMOOTH";
+        smooth.parameters = {{"input", {}}, {"time", {}}};
+        smooth.equations = {{"VSMOOTH", "INTEG((input - VSMOOTH) / time, input)"}};
+        document.defineMacro(std::move(smooth));
+    }
     document.setEquation(output, scenario.equation);
     const double dt = 0.01;
     const double stop = steps * dt;
@@ -131,7 +140,11 @@ int main(int argc, char **argv)
                 {"integral" + suffix, array ? "N + TIME" : "TIME", "INTEG(input, 1)", method, array},
                 {"forecast" + suffix, array ? "10 + N + TIME" : "10 + TIME", "FORECAST(input, 2, 3)", method, array},
                 {"trend" + suffix, array ? "10 + N + SIN(TIME)" : "10 + SIN(TIME)",
-                    "TREND(input, 2, 0.1)", method, array}
+                    "TREND(input, 2, 0.1)", method, array},
+                {"smooth_direct" + suffix, array ? "N + TIME" : "TIME",
+                    "INTEG((input - output) / 2, input)", method, array},
+                {"smooth_macro" + suffix, array ? "N + TIME" : "TIME",
+                    "VSMOOTH(input, 2)", method, array, true}
             };
             for (const Scenario &scenario : scenarios) {
                 int elements = 1;
@@ -154,7 +167,7 @@ int main(int argc, char **argv)
                 timer.restart();
                 double checksum = 0.0;
                 for (int index = 0; index < runs; ++index) {
-                    const SimulationRun run = SimulationRunner(document, *compiled.plan).run();
+                    const SimulationRun run = SimulationRunner(*compiled.plan).run();
                     if (run.status() != SimulationRunStatus::Completed)
                         return 4;
                     checksum += finalChecksum(run, array);

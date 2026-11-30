@@ -50,8 +50,8 @@ QPointer 只负责发现 QObject 已完成销毁，不延长寿命，也不替�
 QPointer 不适用于 QVector、Document、SimulationRun 等非 QObject 数据。此类指针优先通过缩短持有时间或明确值/共享所有权消除：
 
 - `SimulationTableModel` 不得长期保存指向另一份 Run 内部 QVector 的 `values` 裸指针，也不必为了读取时间和序列而保留整个 Run。每个列直接以值语义保存 `runName`、`times` 和 `values`，单元格读取继续使用列内时间序列做二分查找。QVector 写时复制使设置列时通常不深度复制数值缓冲区，但表模型持有的是明确的容器值，不再依赖指向其它 Run 节点的地址；无需逐单元格按 nameKey 重复查询，也无需额外的 `shared_ptr<SimulationRun>`。
-- Worker 的 Document、SimulationRunRequest、SimulationRun 和取消标记继续使用 `shared_ptr<const ...>` 或明确共享对象，不与 Qt QObject 所有权混用。
-- `MacroEvaluation::definition`、Dimension/Formula/Document 查找结果只在同步求值或当前调用栈中使用；Document 修改后重新获取。
+- Worker 的 SimulationRunRequest、SimulationPlan、SimulationRun 和取消标记继续使用 `shared_ptr<const ...>` 或明确共享对象，不与 Qt QObject 所有权混用；Plan 自包含执行数据，Worker 不再持有 Document。
+- ExpandedModel/Dimension/Formula/Document 查找结果只在同步展开、求值或当前调用栈中使用；Document 修改后重新获取，Plan 发布后不可变。
 - QVector 的隐式共享是容器实现能力，不作为跨对象指针所有权协议。
 
 ## 3. 析构期规则
@@ -130,8 +130,8 @@ MainWindow 关闭时可以显式 reset 以完成正常会话收尾，但内存�
 | `Document::find/findByName/findDimension/findMacro/findMutable`、`Model::findByName`、`Dimension::findElement` | 保留。对象多态、不可复制或需要按地址保持身份；Document 修改、移动、清空后必须重新查询，禁止长期保存 |
 | `DiagramScene::selectedModelElement/selectedComment` | 保留。返回 Document 所有的当前选择对象，仅在当前刷新/提交调用中使用；Controller/Scene 本身的寿命另由 QPointer 保护 |
 | `SimulationRun::variable` | 保留。私有、Run 发布后不可变，只用于当前查询 |
-| `DimensionReader`、`MacroEvaluation::definition` | 保留。通用同步求值期间 Document 保持存活，指针不得逃逸到长期表或异步任务 |
-| SimulationPlan 的 Bound 节点及 CompiledMacroDefinition/LookupDefinition const 指针 | 受控例外。Plan 唯一拥有执行 AST 和编译宏，内部指针使用稳定堆身份；Lookup 指针只指向配套不可变 Document 副本。SimulationRunRequest 共同持有副本和 Plan，寿命覆盖 Worker。历史 Run 不保留这些指针 |
+| `DimensionReader`、ExpandedModel 查找结果 | 保留。同步展开/求值期间所有者保持存活，指针不得逃逸到长期表或异步任务 |
+| SimulationPlan 的 Bound 节点及 LookupDefinition const 指针 | 受控例外。Plan 唯一拥有 ExpandedModel 和执行 AST，内部节点使用稳定堆身份；Lookup 指针只指向同一 Plan 内的不可变定义。SimulationRunRequest 共享持有 Plan，寿命覆盖 Worker。历史 Run 不保留这些指针 |
 | `Evaluation.cpp::arrayOf` | 保留。std::variant 的即时 alternative 访问，Value 在递归求值调用栈中存活 |
 | `XmileFile.cpp::findElementByName/findFlowLayout` | 保留。文件内同步查询，Document/routes 在导入调用栈中存活；不为消除指针而复制完整模型或布局 |
 

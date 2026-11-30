@@ -4,17 +4,17 @@
 
 using namespace qds::core;
 
-QVector<EntityId> directSimulationCauses(const Document &document, const SimulationPlan &plan, EntityId dependent)
+QVector<EntityId> directSimulationCauses(const ExpandedModel &model, const SimulationPlan &plan, EntityId dependent)
 {
     QSet<EntityId> unique;
-    const DocumentElement *element = document.find(dependent);
+    const ExpandedVariable *element = model.find(dependent);
     if (!element)
         return {};
     if (element->kind() == ElementKind::Stock) {
-        for (const ModelElement &candidate : document.model().elements()) {
+        for (const ExpandedVariable &candidate : model.variables()) {
             if (candidate.kind() != ElementKind::Flow)
                 continue;
-            const FlowEndpoints endpoints = static_cast<const Flow &>(candidate).endpoints();
+            const FlowEndpoints endpoints = candidate.flowEndpoints();
             if (endpoints.from == dependent || endpoints.to == dependent)
                 unique.insert(candidate.id());
         }

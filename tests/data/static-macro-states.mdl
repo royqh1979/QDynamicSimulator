@@ -1,0 +1,125 @@
+{UTF-8}
+:MACRO: VSMOOTH(input,time)
+VSMOOTH = INTEG((input - VSMOOTH) / time, input)
+~
+~
+|
+:END OF MACRO:
+
+:MACRO: StatefulInitial(x)
+StatefulInitial = INITIAL(x)
+~
+~
+|
+:END OF MACRO:
+
+:MACRO: StatefulSample(x)
+StatefulSample = SAMPLE IF TRUE(x > 0, x, 0)
+~
+~
+|
+:END OF MACRO:
+
+:MACRO: Middle(input,time)
+Middle = VSMOOTH(input,time)
+~
+~
+|
+:END OF MACRO:
+
+:MACRO: Outer(input,time)
+first_branch = Middle(input,time)
+~
+~
+|
+second_branch = Middle(2 * input,time)
+~
+~
+|
+third_branch = Middle(3 * input,time)
+~
+~
+|
+Outer = first_branch + second_branch + third_branch
+~
+~
+|
+:END OF MACRO:
+
+:MACRO: ConditionalSmooth(input,time,active)
+state = VSMOOTH(input,time)
+~
+~
+|
+ConditionalSmooth = IF_THEN_ELSE(active, state, 0)
+~
+~
+|
+:END OF MACRO:
+
+first smooth = VSMOOTH(STEP(3, 1), 2)
+~
+~
+|
+second smooth = VSMOOTH(STEP(5, 1), 2)
+~
+~
+|
+initial output = StatefulInitial(TIME)
+~
+~
+|
+sample output = StatefulSample(TIME)
+~
+~
+|
+nested output = Outer(STEP(3, 1), 2)
+~
+~
+|
+conditional output = ConditionalSmooth(STEP(3, 1), 2, STEP(1, 2))
+~
+~
+|
+N: A,B
+~
+~
+|
+array input[A] = STEP(3, 1)
+~
+~
+|
+array input[B] = STEP(5, 1)
+~
+~
+|
+array smooth[N] = VSMOOTH(array input[N],2)
+~
+~
+|
+delay reference = DELAY1(1, 2)
+~
+~
+|
+********************************************************
+	.Control
+********************************************************~
+	Simulation Control Parameters
+|
+
+FINAL TIME = 2
+~ Month
+~
+|
+INITIAL TIME = 0
+~ Month
+~
+|
+TIME STEP = 1
+~ Month
+~
+|
+SAVEPER = TIME STEP
+~ Month
+~
+|

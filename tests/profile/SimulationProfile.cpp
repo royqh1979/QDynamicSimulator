@@ -114,7 +114,7 @@ int main(int argc, char **argv)
     double runChecksum = 0.0;
     int savedPoints = 0;
     for (int index = 0; index < count; ++index) {
-        const SimulationRun run = SimulationRunner(exponential, *compiled.plan).run();
+        const SimulationRun run = SimulationRunner(*compiled.plan).run();
         if (run.status() != SimulationRunStatus::Completed || run.times().size() != steps + 1) {
             QTextStream(stderr) << "Euler profile failed: status=" << int(run.status())
                                 << " samples=" << run.times().size() << " expected=" << steps + 1 << "\n";
@@ -136,7 +136,7 @@ int main(int argc, char **argv)
         return 11;
     }
 
-    const SimulationRun lookupRun = SimulationRunner(exponential, *compiled.plan).run();
+    const SimulationRun lookupRun = SimulationRunner(*compiled.plan).run();
     timer.restart();
     double lookupChecksum = 0.0;
     for (int index = 0; index < count; ++index) {
@@ -155,7 +155,7 @@ int main(int argc, char **argv)
     int rk4Count = 0;
     double rk4Checksum = 0.0;
     for (int index = 0; index < count; ++index) {
-        const SimulationRun run = SimulationRunner(exponential, *rk4Compiled.plan).run();
+        const SimulationRun run = SimulationRunner(*rk4Compiled.plan).run();
         if (run.status() != SimulationRunStatus::Completed || run.times().size() != steps + 1)
             return 14;
         rk4Checksum += run.series("stock").back();
@@ -189,7 +189,7 @@ int main(int argc, char **argv)
     int arraySavedValues = 0;
     double arrayChecksum = 0.0;
     for (int index = 0; index < count; ++index) {
-        const SimulationRun run = SimulationRunner(arrayDocument, *arrayCompiled.plan).run();
+        const SimulationRun run = SimulationRunner(*arrayCompiled.plan).run();
         const QVector<ArrayValue> series = run.arraySeries("stock");
         if (run.status() != SimulationRunStatus::Completed || run.times().size() != steps + 1
             || series.isEmpty() || series.size() != steps + 1)
@@ -204,7 +204,7 @@ int main(int argc, char **argv)
     for (int element = 1; element <= arraySize; ++element)
         arrayExpected += std::pow(1.0 + element * 0.01, steps);
     if (std::abs(arrayChecksum / arrayRunCount - arrayExpected) > 1e-8 * arrayExpected) {
-        const SimulationRun diagnostic = SimulationRunner(arrayDocument, *arrayCompiled.plan).run();
+        const SimulationRun diagnostic = SimulationRunner(*arrayCompiled.plan).run();
         QTextStream(stderr) << "Array checksum mismatch: actual=" << arrayChecksum / arrayRunCount
                             << " expected=" << arrayExpected << " first=" << diagnostic.arraySeries("stock").back().values().front()
                             << " last=" << diagnostic.arraySeries("stock").back().values().back() << "\n";
@@ -236,7 +236,7 @@ int main(int argc, char **argv)
     int lookupRunCount = 0;
     double solverChecksum = 0.0;
     for (int index = 0; index < count; ++index) {
-        const SimulationRun run = SimulationRunner(lookupDocument, *lookupCompiled.plan).run();
+        const SimulationRun run = SimulationRunner(*lookupCompiled.plan).run();
         if (run.status() != SimulationRunStatus::Completed || run.times().size() != steps + 1)
             return 22;
         solverChecksum += run.series("output").back();
@@ -264,7 +264,7 @@ int main(int argc, char **argv)
     int timeInputRunCount = 0;
     double timeInputChecksum = 0.0;
     for (int index = 0; index < count; ++index) {
-        const SimulationRun run = SimulationRunner(timeInputDocument, *timeInputCompiled.plan).run();
+        const SimulationRun run = SimulationRunner(*timeInputCompiled.plan).run();
         if (run.status() != SimulationRunStatus::Completed || run.times().size() != steps + 1)
             return 25;
         for (const QString &name : {QStringLiteral("step_output"), QStringLiteral("pulse_output"),
@@ -301,7 +301,7 @@ int main(int argc, char **argv)
     int macroRunCount = 0;
     double macroChecksum = 0.0;
     for (int index = 0; index < count; ++index) {
-        const SimulationRun run = SimulationRunner(macroDocument, *macroCompiled.plan).run();
+        const SimulationRun run = SimulationRunner(*macroCompiled.plan).run();
         if (run.status() != SimulationRunStatus::Completed || run.times().size() != steps + 1)
             return 30;
         macroChecksum += run.series("output").back();
@@ -339,7 +339,7 @@ int main(int argc, char **argv)
     double randomChecksum = 0.0;
     double randomExpected = 0.0;
     for (int index = 0; index < count; ++index) {
-        const SimulationRun run = SimulationRunner(randomDocument, *randomCompiled.plan).run();
+        const SimulationRun run = SimulationRunner(*randomCompiled.plan).run();
         if (run.status() != SimulationRunStatus::Completed || run.times().size() != steps + 1)
             return 34;
         double checksum = 0.0;
@@ -468,7 +468,7 @@ int main(int argc, char **argv)
         timer.restart();
         double checksum = 0.0;
         for (int runIndex = 0; runIndex < count; ++runIndex) {
-            const SimulationRun run = SimulationRunner(document, *compiled.plan).run();
+            const SimulationRun run = SimulationRunner(*compiled.plan).run();
             if (run.status() != SimulationRunStatus::Completed)
                 return 37;
             for (const auto &entry : scenario.equations)

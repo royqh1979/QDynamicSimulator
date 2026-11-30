@@ -145,7 +145,7 @@ void verifyReferenceModel(const QString &modelPath, const QString &referencePath
         QVERIFY(compiled.plan.has_value());
         return;
     }
-    const SimulationRun run = SimulationRunner(document, *compiled.plan).run();
+    const SimulationRun run = SimulationRunner(*compiled.plan).run();
     compareReference(document, run, reference);
 }
 
@@ -163,7 +163,7 @@ void verifyMdlReferenceModel(const QString &modelPath, const QString &referenceP
         QVERIFY(compiled.plan.has_value());
         return;
     }
-    const SimulationRun run = SimulationRunner(document, *compiled.plan).run();
+    const SimulationRun run = SimulationRunner(*compiled.plan).run();
     compareReference(document, run, reference, toleranceFloor);
 }
 
@@ -195,6 +195,7 @@ private slots:
     void delayFixedModel();
     void pipelineDelayModel();
     void macroOutputsModel();
+    void staticMacroStatesModel();
 };
 
 void TestSimulationResults::absModel()
@@ -225,7 +226,7 @@ void TestSimulationResults::sirModel()
     QVERIFY(XmileFile::importFile(QStringLiteral(QDS_SIR_MODEL_XMILE_PATH), document, &error));
     const SimulationCompileResult compiled = compileSimulation(document);
     QVERIFY(compiled.plan);
-    const SimulationRun run = SimulationRunner(document, *compiled.plan).run();
+    const SimulationRun run = SimulationRunner(*compiled.plan).run();
     const QVector<double> susceptible = run.series("susceptible");
     const QVector<double> infectious = run.series("infectious");
     const QVector<double> recovered = run.series("recovered");
@@ -345,11 +346,17 @@ void TestSimulationResults::macroOutputsModel()
     QCOMPARE(macro->equations()[2].formula().source(), QStringLiteral("MAX(val1, MAX(val2, val3))"));
     const SimulationCompileResult compiled = compileSimulation(loaded);
     QVERIFY(compiled.plan);
-    const SimulationRun run = SimulationRunner(loaded, *compiled.plan).run();
+    const SimulationRun run = SimulationRunner(*compiled.plan).run();
     QCOMPARE(run.status(), SimulationRunStatus::Completed);
     QCOMPARE(run.series("main_output"), QVector<double> {6.0});
     QCOMPARE(run.series("minimum"), QVector<double> {1.0});
     QCOMPARE(run.series("maximum"), QVector<double> {3.0});
+}
+
+void TestSimulationResults::staticMacroStatesModel()
+{
+    verifyMdlReferenceModel(QStringLiteral(QDS_STATIC_MACRO_STATES_MDL_PATH),
+        QStringLiteral(QDS_STATIC_MACRO_STATES_OUTPUT_PATH));
 }
 
 } // namespace

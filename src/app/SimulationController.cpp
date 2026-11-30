@@ -16,11 +16,10 @@ using namespace qds::core;
 class SimulationRunRequest
 {
 public:
-    SimulationRunRequest(std::shared_ptr<const Document> model, SimulationPlan plan, QString runName,
+    SimulationRunRequest(SimulationPlan plan, QString runName,
         quint64 modelRevision, QVector<RunVariableInfo> variables,
         QHash<EntityId, QVector<EntityId>> causes)
-        : model(std::move(model))
-        , plan(std::move(plan))
+        : plan(std::move(plan))
         , runName(std::move(runName))
         , modelRevision(modelRevision)
         , variables(std::move(variables))
@@ -28,7 +27,6 @@ public:
     {
     }
 
-    std::shared_ptr<const Document> model;
     SimulationPlan plan;
     QString runName;
     quint64 modelRevision = 0;
@@ -53,7 +51,7 @@ public:
 
     void execute()
     {
-        const SimulationRun result = SimulationRunner(*m_request->model, m_request->plan).run([this]() {
+        const SimulationRun result = SimulationRunner(m_request->plan).run([this]() {
             return m_cancelRequested->load();
         });
         emit finished(std::make_shared<const SimulationRun>(result), m_generation);
@@ -144,7 +142,7 @@ bool SimulationController::start(const QString &runName, bool overwrite)
         return false;
     }
     auto model = std::make_shared<const Document>(std::move(copied));
-    SimulationCompileResult compiled = compileSimulation(*model);
+    SimulationCompileResult compiled = compileSimulation(*model, m_documentController->simulationRevision());
     if (!compiled.plan) {
         setStatus(SimulationSessionStatus::Failed);
         emit compilationFailed(compiled.issues);
@@ -154,13 +152,13 @@ bool SimulationController::start(const QString &runName, bool overwrite)
     QVector<RunVariableInfo> variables;
     QHash<EntityId, QVector<EntityId>> causes;
     for (EntityId id : compiled.plan->outputOrder()) {
-        const auto *element = dynamic_cast<const ModelElement *>(model->find(id));
+        const ExpandedVariable *element = compiled.plan->model().find(id);
         if (element)
             variables.push_back(RunVariableInfo(id, element->displayName(), element->nameKey(), element->unit(), element->kind(),
-                element->kind() == ElementKind::Variable && isConstantFormula(element->equation())));
-        causes.insert(id, directSimulationCauses(*model, *compiled.plan, id));
+                element->kind() == ElementKind::Variable && isConstantFormula(element->formula().source())));
+        causes.insert(id, directSimulationCauses(compiled.plan->model(), *compiled.plan, id));
     }
-    m_activeRequest = std::make_shared<SimulationRunRequest>(std::move(model), std::move(*compiled.plan), name,
+    m_activeRequest = std::make_shared<SimulationRunRequest>(std::move(*compiled.plan), name,
         m_documentController->simulationRevision(), std::move(variables), std::move(causes));
     m_cancelRequested = std::make_shared<std::atomic_bool>(false);
     const quint64 generation = ++m_generation;

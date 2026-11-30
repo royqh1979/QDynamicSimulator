@@ -1102,7 +1102,7 @@ int main(int argc, char **argv)
     SimulationCompileResult chartCompiled = compileSimulation(chartDocument);
     if (!chartCompiled.plan)
         return 62;
-    auto chartRun = std::make_shared<const SimulationRun>(SimulationRunner(chartDocument, *chartCompiled.plan).run());
+    auto chartRun = std::make_shared<const SimulationRun>(SimulationRunner(*chartCompiled.plan).run());
     if (chartRun->status() != SimulationRunStatus::Completed || chartRun->times().size() != 100000)
         return 63;
     QVector<RunVariableInfo> chartVariables;

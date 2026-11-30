@@ -24,8 +24,13 @@
 | array_literal_evaluate | 1000 | 0.187 | 0.187 |
 | array_literal_values | 6000 | — | — |
 | array_literal_checksum | 21000 | — | — |
-| macro_analysis | 1000 | 11.369 | 11.369 |
-| macro_evaluate | 1000 | 0.503 | 0.503 |
+| macro_analysis | 1000 | 1.5826 | 1.5826 |
+| macro_expansion | 1000 | 2.6849 | 2.6849 |
+| macro_evaluate | 1000 | 0.9378 | 0.9378 |
 | macro_checksum | 12000 | — | — |
+| macro_nested_analysis | 1000 | 0.9946 | 0.9946 |
+| macro_nested_expansion | 1000 | 5.8585 | 5.8585 |
+| macro_nested_evaluate | 1000 | 1.7298 | 1.7298 |
+| macro_nested_checksum | 4000 | — | — |
 
-`constant_formula_classification` 每轮分别确认一元正号数值为常量、含引用表达式不是常量，覆盖完整解析和 AST 判断。`formula_analyze` 只覆盖标量 Lexer、Pratt Parser、AST 所有权和节点遍历；`document_analysis` 覆盖完整模型的 AST、nameKey 符号解析、诊断、结构使用和依赖图构建；`formula_evaluate` 只覆盖就绪 AST 的递归求值和变量读取，不包含解析或符号分析；`array_analysis` 覆盖 1000 个数组的 6000 个逐元素公式分析，其单公式耗时以 6000 为分母；`array_evaluate` 覆盖 1000 个整体 Apply-to-All 数组求值，以 1000 为分母；`array_literal_evaluate` 覆盖 1000 个六元素初始化列表求值，同样以 1000 为分母；`macro_analysis` 和 `macro_evaluate` 分别以 1000 个宏调用为分母，前者包含 AST 展开与依赖分析，后者只包含展开后求值。各阶段是同一次运行的独立计时，不能相加。当前未引入缓存或派生索引。
+`constant_formula_classification` 每轮分别确认一元正号数值为常量、含引用表达式不是常量，覆盖完整解析和 AST 判断。`formula_analyze` 只覆盖标量 Lexer、Pratt Parser、AST 所有权和节点遍历；`document_analysis` 覆盖完整模型的 AST、nameKey 符号解析、诊断、结构使用和依赖图构建；`formula_evaluate` 只覆盖就绪 AST 的递归求值和变量读取，不包含解析或符号分析；`array_analysis` 覆盖 1000 个数组的 6000 个逐元素公式分析，其单公式耗时以 6000 为分母；`array_evaluate` 覆盖 1000 个整体 Apply-to-All 数组求值，以 1000 为分母；`array_literal_evaluate` 覆盖 1000 个六元素初始化列表求值，同样以 1000 为分母。`macro_analysis` 只包含源级分析，`macro_expansion` 单独测量静态展开，`macro_evaluate` 只包含展开后求值；nested 行为四层嵌套调用。展开数据为三轮均值，修改前二次复杂度及增量索引对照见 [宏静态展开正确性与性能记录](static-macro-expansion.md)。各阶段是独立计时，不能相加。当前未引入跨编辑缓存。

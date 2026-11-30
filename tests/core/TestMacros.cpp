@@ -1,3 +1,5 @@
+#include "../ExpandedEvaluation.h"
+
 #include <core/formula/Analysis.h>
 #include <core/formula/Evaluation.h>
 #include <core/Identifier.h>
@@ -26,11 +28,7 @@ bool hasIssue(const AnalysisReport &analysis, const QString &code)
 
 EvaluationResult evaluate(const Document &document, EntityId id, const EvaluationContext &context = {})
 {
-    EvaluationContext actual = context.derive();
-    actual.readMacro = makeMacroReader(document);
-    const auto *model = dynamic_cast<const ModelElement *>(document.find(id));
-    Q_ASSERT(model);
-    return evaluateFormula(model->formula().root(), actual);
+    return qds::test::evaluateExpanded(document, id, context);
 }
 
 void expectScalar(const Document &document, EntityId id, const EvaluationContext &context, double expected)
@@ -55,10 +53,10 @@ private slots:
     void definitionsAndOverloads();
     void expansionAndEvaluation();
     void recursionAndErrors();
-    void runtimeScopesAndRecursion();
+    void expandedScopesAndOverloads();
     void dependencyClosure();
     void multipleEquations();
-    void depthAndModification();
+    void recursionRejectionAndModification();
 };
 
 void TestMacros::definitionsAndOverloads()
@@ -154,13 +152,24 @@ void TestMacros::recursionAndErrors()
     const AnalysisReport analysis = analyzeDocument(document);
     QVERIFY(!hasIssue(analysis, "recursive-macro"));
     QVERIFY(!hasIssue(analysis, "unknown-function"));
-    expectScalar(document, output, 6.0);
+    const EvaluationResult recursive = evaluate(document, output);
+    QVERIFY(!recursive.value);
+    QVERIFY(recursive.error.contains("Recursive macro"));
+
+    MacroDefinitionData even {"Even", {parameter("x")}, "Odd(x)"};
+    MacroDefinitionData odd {"Odd", {parameter("x")}, "Even(x)"};
+    QVERIFY(document.defineMacro(even));
+    QVERIFY(document.defineMacro(odd));
+    document.setEquation(output, "Even(3)");
+    const EvaluationResult indirect = evaluate(document, output);
+    QVERIFY(!indirect.value);
+    QVERIFY(indirect.error.contains("Recursive macro"));
 
     document.setEquation(output, "MissingMacro(1)");
     QVERIFY(hasIssue(analyzeDocument(document), "unknown-function"));
 }
 
-void TestMacros::runtimeScopesAndRecursion()
+void TestMacros::expandedScopesAndOverloads()
 {
     Document document;
     document.defineDimension("N", 3);
@@ -174,9 +183,6 @@ void TestMacros::runtimeScopesAndRecursion()
     document.rename(values, "Values");
     const EntityId output = document.createVariable(ElementKind::Variable);
 
-    MacroDefinitionData fact {"Fact", {parameter("x")}, "IF x <= 1 THEN 1 ELSE x * Fact(x - 1)"};
-    MacroDefinitionData even {"Even", {parameter("x")}, "IF x <= 0 THEN 1 ELSE Odd(x - 1)"};
-    MacroDefinitionData odd {"Odd", {parameter("x")}, "IF x <= 0 THEN 0 ELSE Even(x - 1)"};
     MacroDefinitionData twice {"Twice", {parameter("x")}, "x + x"};
     MacroDefinitionData addScaled {"AddScaled", {parameter("x"), parameter("y", "x * 2")}, "x + y"};
     MacroDefinitionData shadow {"Shadow", {parameter("Offset")}, "Offset * 2"};
@@ -184,20 +190,15 @@ void TestMacros::runtimeScopesAndRecursion()
     MacroDefinitionData caller {"Caller", {parameter("a")}, "Callee(1)"};
     MacroDefinitionData total {"Total", {parameter("x")}, "SUM(x)"};
     MacroDefinitionData overloadedOne {"Overloaded", {parameter("x")}, "Overloaded(x, 2)"};
-    MacroDefinitionData overloadedTwo {"Overloaded", {parameter("x"), parameter("y")},
-        "IF y <= 1 THEN x ELSE Overloaded(x, y - 1)"};
-    for (const MacroDefinitionData &macro : {fact, even, odd, twice, addScaled, shadow, callee, caller, total,
+    MacroDefinitionData overloadedTwo {"Overloaded", {parameter("x"), parameter("y")}, "x + y"};
+    for (const MacroDefinitionData &macro : {twice, addScaled, shadow, callee, caller, total,
              overloadedOne, overloadedTwo})
         QVERIFY(document.defineMacro(macro));
 
-    document.setEquation(output, "Fact(5)");
-    expectScalar(document, output, 120.0);
-    document.setEquation(output, "Even(10) + Odd(9)");
-    expectScalar(document, output, 2.0);
     document.setEquation(output, "AddScaled(4)");
     expectScalar(document, output, 12.0);
     document.setEquation(output, "Overloaded(3)");
-    expectScalar(document, output, 3.0);
+    expectScalar(document, output, 5.0);
 
     int inputReads = 0;
     const ArrayValue inputArray {{"n"}, {3}, {1.0, 2.0, 3.0}};
@@ -309,7 +310,7 @@ void TestMacros::multipleEquations()
     document.setEquation(output, "Cycle()");
     const EvaluationResult invalid = evaluate(document, output);
     QVERIFY(!invalid.value);
-    QVERIFY(invalid.error.contains("dependency cycle"));
+    QVERIFY(!invalid.error.isEmpty());
 
     MacroDefinitionData duplicate = multi;
     duplicate.displayName = "Duplicate";
@@ -321,7 +322,7 @@ void TestMacros::multipleEquations()
     QVERIFY(!document.defineMacro(inputDefinition));
 }
 
-void TestMacros::depthAndModification()
+void TestMacros::recursionRejectionAndModification()
 {
     Document document;
     const EntityId output = document.createVariable(ElementKind::Variable);
@@ -330,12 +331,10 @@ void TestMacros::depthAndModification()
     QVERIFY(document.defineMacro(down));
     QVERIFY(document.defineMacro(scale));
 
-    document.setEquation(output, "Down(63)");
-    expectScalar(document, output, 0.0);
-    document.setEquation(output, "Down(64)");
-    const EvaluationResult exceeded = evaluate(document, output);
-    QVERIFY(!exceeded.value);
-    QVERIFY(exceeded.error.contains("depth limit"));
+    document.setEquation(output, "Down(1)");
+    const EvaluationResult rejected = evaluate(document, output);
+    QVERIFY(!rejected.value);
+    QVERIFY(rejected.error.contains("Recursive macro"));
 
     document.setEquation(output, "Scale(3)");
     expectScalar(document, output, 6.0);

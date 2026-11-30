@@ -4,9 +4,9 @@
 
 按状态所有权、历史需求和推进方式分类，不按函数名称或“是否有状态”分类。一个类别只有在协议相同的情况下才共用一个 NodeType，不因函数名称增加类型。
 
-普通数学、时间、数组和 Lookup 函数由当前输入决定，分别使用 BuiltinCallNode、MacroCallNode、LookupCallNode，不进入以下状态类型。
+普通数学、时间、数组和 Lookup 函数由当前输入决定，分别使用 BuiltinCallNode、LookupCallNode，不进入以下状态类型。宏调用在编译期静态展开，不再是运行时 CallTargetKind；宏内状态函数与宏外使用相同节点和状态协议。
 
-一类独立状态协议只对应一种节点职责，不为每个函数增加类型。FormulaNodeKind 只表示 Call 等表达式结构；CallTargetKind 表示 Builtin/Macro/Lookup，FunctionStateKind 表示 None/Delay/CachedValue 等状态协议，三者不得混用。BoundCallNode 统一 nameKey、arguments、SourceSpan 和状态协议；具体节点只持有自己的绑定信息，不再保留 BoundCallKind 平行分类。调用节点迁移见 [调用节点体系重构方案](../history/2026-11-29-call-node-hierarchy-done.md)，正交 Kind 体系见 [公式节点与函数分派重构](../history/2026-11-29-function-dispatch-done.md)。
+一类独立状态协议只对应一种节点职责，不为每个函数增加类型。FormulaNodeKind 只表示 Call 等表达式结构；CallTargetKind 表示 Unresolved/Builtin/Lookup，FunctionStateKind 表示 None/Delay/CachedValue 等状态协议，三者不得混用。BoundCallNode 统一 nameKey、arguments、SourceSpan 和状态协议；具体节点只持有自己的绑定信息，不再保留 BoundCallKind 平行分类。调用节点迁移见 [调用节点体系重构方案](../history/2026-11-29-call-node-hierarchy-done.md)，正交 Kind 体系见 [公式节点与函数分派重构](../history/2026-11-29-function-dispatch-done.md)。
 
 ## 2. CachedValue：轻量缓存值
 
@@ -103,10 +103,10 @@ REINITIAL 不属于此类，仍属于 CachedValue。
 
 RANDOM/NORMAL/LOGNORMAL/POISSON/EXPRND 等使用 Run 内 RandomStreamState，按 Stream ID 管理，不需要 CachedValueNode 或其它 AST 状态类型。
 
-Macro 和 Lookup 已有独立 Binding，不属于以上状态分类。带状态宏目前继续以 `unsupported-stateful-macro` 拒绝；未来支持时需要“公式调用点 + 数组元素 + 宏调用路径”的状态身份，不能直接复用当前调用点槽位。
+Macro 和 Lookup 不属于以上状态分类。Macro 在展开期为每个静态调用实例生成独立变量，宏内 INTEG/DELAY/CachedValue 直接使用对应普通状态槽；不需要“运行时宏调用路径”或动态状态身份。直接和间接自递归在展开期拒绝。
 
 ## 10. 当前实施边界
 
-INITIAL 已完成迁移，SAMPLE IF TRUE、PREVIOUS 和 REINITIAL 已实现。PREVIOUS 首参数必须绑定为模型变量，表达式、TIME 和 Dimension 不作为变量接受；XMILE 的 `PREVIOUS(SELF, initial)` 及由此形成的自反馈仍沿用当前仿真 SELF 拒绝边界，留待独立设计依赖断环语义。带状态宏同样继续拒绝。
+INITIAL 已完成迁移，SAMPLE IF TRUE、PREVIOUS 和 REINITIAL 已实现。PREVIOUS 首参数必须绑定为模型变量，表达式、TIME 和 Dimension 不作为变量接受；XMILE 的 `PREVIOUS(SELF, initial)` 及由此形成的自反馈仍沿用当前仿真 SELF 拒绝边界，留待独立设计依赖断环语义。状态宏已通过静态展开支持，并覆盖多调用点、嵌套、IF、数组和 Euler/RK4。
 
 ArrayShift、ActiveInitial、DataSeries 和 QueueState 只确定分类，不提前实现或创建空壳类型。SAMPLE IF TRUE 使用 SDXorg/PySD 同模型参考；PySD 3.14.2 未实现 PREVIOUS/REINITIAL，因此后两者以 XMILE/Vensim 协议黄金结果、Euler/RK4 和数组回归验证，不伪造外部参考。

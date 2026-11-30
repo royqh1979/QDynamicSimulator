@@ -48,6 +48,5 @@ private:
 };
 
 AnalysisReport analyzeDocument(const Document &document);
-MacroReader makeMacroReader(const Document &document);
 
 } // namespace qds::core

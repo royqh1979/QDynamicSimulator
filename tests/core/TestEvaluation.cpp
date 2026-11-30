@@ -227,7 +227,14 @@ void TestEvaluation::initialState()
 void TestEvaluation::executionStackStorageAndDerivation()
 {
     ValueArena arena;
-    ExecutionStack stack(arena);
+    QVERIFY(arena.configureGlobals(2, 2));
+    QCOMPARE(arena.globalCount(), StateSlot {2});
+    QCOMPARE(arena.globalBase(1), StateSlot {2});
+    arena.value(0) = 4.0;
+    arena.copyGlobals(0, arena.globalBase(1));
+    QCOMPARE(arena.value(2), Value(4.0));
+
+    ExecutionStack stack;
     const ExecutionStack::Mark empty = stack.mark();
     ArrayValue array {{"n"}, {1}, {7.0}};
     QVERIFY(stack.pushValue(array));
@@ -235,27 +242,12 @@ void TestEvaluation::executionStackStorageAndDerivation()
     QCOMPARE(std::get<ArrayValue>(stack.directValue(0)).values().front(), 7.0);
     stack.restore(empty);
     QCOMPARE(stack.mark().values, std::size_t {0});
-    QCOMPARE(stack.mark().frames, std::size_t {0});
-
-    const auto local = arena.pushValue(4.0);
-    QVERIFY(local);
-    QVERIFY(stack.pushSlot(*local));
-    QCOMPARE(stack.slotValue(0), Value(4.0));
-    stack.slotValue(0) = 8.0;
-    QCOMPARE(arena.value(*local), Value(8.0));
-    QCOMPARE(stack.mark().arenaValues, std::size_t {1});
-    stack.restore(empty);
-    QCOMPARE(arena.mark(), std::size_t {0});
 
     for (std::size_t index = 0; index < ExecutionStack::defaultEntryCapacity; ++index)
         QVERIFY(stack.pushValue(static_cast<double>(index)));
     QVERIFY(!stack.pushValue(0.0));
-    for (std::size_t index = 0; index < ExecutionStack::maximumFrameDepth; ++index)
-        QVERIFY(stack.pushFrame(index, static_cast<const MacroDefinition *>(nullptr)));
-    QVERIFY(!stack.pushFrame(0, static_cast<const MacroDefinition *>(nullptr)));
     stack.restore(empty);
     QVERIFY(stack.pushValue(1.0));
-    QVERIFY(stack.pushFrame(0, static_cast<const MacroDefinition *>(nullptr)));
     stack.restore(empty);
 
     EvaluationContext source;
@@ -268,7 +260,6 @@ void TestEvaluation::executionStackStorageAndDerivation()
     QCOMPARE(derived.time, 3.5);
     QCOMPARE(derived.arrayStorageOrder, source.arrayStorageOrder);
     QCOMPARE(derived.executionStack.mark().values, std::size_t {0});
-    QCOMPARE(derived.executionStack.mark().frames, std::size_t {0});
     QCOMPARE(derived.randomStreams.defaultSeed(), quint32 {123});
     const auto value = derived.readVariable(QStringLiteral("input"));
     QVERIFY(value);
