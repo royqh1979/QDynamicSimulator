@@ -30,7 +30,7 @@ int profileInitial(int iterations, int arraySize, bool array, CachedValueKind ki
     int inputReads = 0;
     EvaluationContext context;
     context.readDimension = [&document](const QString &name) { return document.findDimension(name); };
-    context.readEntity = [&input, &inputReads](EntityId id) -> std::optional<Value> {
+    context.readState = [&input, &inputReads](StateSlot id) -> std::optional<Value> {
         ++inputReads;
         return id == 1 ? std::optional<Value>(input) : std::nullopt;
     };
@@ -98,7 +98,7 @@ int profileSample(int iterations, int arraySize, bool array, bool update, QTextS
     int inputReads = 0;
     int initialReads = 0;
     EvaluationContext context;
-    context.readEntity = [&](EntityId id) -> std::optional<Value> {
+    context.readState = [&](StateSlot id) -> std::optional<Value> {
         if (id == 1) {
             ++conditionReads;
             return update ? 1.0 : 0.0;
@@ -180,7 +180,7 @@ int profilePrevious(int iterations, int arraySize, bool array, QTextStream &out)
     int inputReads = 0;
     int initialReads = 0;
     EvaluationContext context;
-    context.readEntity = [&](EntityId id) -> std::optional<Value> {
+    context.readState = [&](StateSlot id) -> std::optional<Value> {
         if (id == 1) {
             ++inputReads;
             return 9.0;

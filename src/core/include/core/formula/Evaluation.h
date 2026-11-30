@@ -48,8 +48,8 @@ private:
 
 using Value = std::variant<double, ArrayValue>;
 using VariableReader = std::function<std::optional<Value>(const QString &nameKey)>;
-using EntityReader = std::function<std::optional<Value>(EntityId id)>;
-using EntitySlotWriter = std::function<Value *(EntityId id)>;
+using StateReader = std::function<std::optional<Value>(StateSlot slot)>;
+using StateSlotWriter = std::function<Value *(StateSlot slot)>;
 using LookupReader = std::function<std::optional<double>(const QString &nameKey, double input)>;
 using DimensionReader = std::function<const Dimension *(const QString &)>;
 
@@ -179,6 +179,7 @@ class IntegratedStateNode;
 struct IntegratedStatePlan {
     EntityId owner = 0;
     const IntegratedStateNode *call = nullptr;
+    StateSlot ownerSlot = 0;
     std::size_t count = 1;
     std::size_t base = 0;
     QVector<QString> dimensions;
@@ -225,8 +226,8 @@ struct EvaluationContext {
     ArrayStorage::Order arrayStorageOrder = ArrayStorage::Order::Logical;
     bool initialization = false;
     VariableReader readVariable;
-    EntityReader readEntity;
-    EntitySlotWriter writeEntitySlot;
+    StateReader readState;
+    StateSlotWriter writeStateSlot;
     LookupReader readLookup;
     DimensionReader readDimension;
     MacroReader readMacro;

@@ -184,8 +184,10 @@ void TestEvaluation::shortCircuit()
 void TestEvaluation::initialState()
 {
     std::vector<std::unique_ptr<FormulaNode>> arguments;
-    arguments.push_back(std::make_unique<BoundReferenceNode>(
-        ReferenceTargetKind::ModelVariable, QStringLiteral("input"), 7, 0, SourceSpan {}));
+    auto reference = std::make_unique<BoundReferenceNode>(
+        ReferenceTargetKind::ModelVariable, QStringLiteral("input"), 7, 0, SourceSpan {});
+    QCOMPARE(reference->stateSlot(), StateSlot {7});
+    arguments.push_back(std::move(reference));
     const CachedValueNode formula(QStringLiteral("initial"), CachedValueKind::Initial, std::size_t {0},
         std::move(arguments), SourceSpan {});
     QCOMPARE(formula.nameKey(), QStringLiteral("initial"));
@@ -201,7 +203,7 @@ void TestEvaluation::initialState()
     context.cachedValuePlans = &plans;
     context.cachedValues = &cachedValues;
     context.cachedValueInitialized = &initialized;
-    context.readEntity = [&input, &reads](EntityId id) -> std::optional<Value> {
+    context.readState = [&input, &reads](StateSlot id) -> std::optional<Value> {
         ++reads;
         return id == 7 ? std::optional<Value>(input) : std::nullopt;
     };

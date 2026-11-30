@@ -101,3 +101,4 @@
 - SDXorg/test-models 改为随项目完整保存的固定快照，保留上游提交和 MIT 许可证；全新环境无需初始化 submodule，上游更新不会静默改变测试输入。
 - 新增 Vensim DELAY FIXED 导入与执行：MDL 中规范为 delay_fixed，与 XMILE Fixed DELAY 共用状态机，支持最短 DT 截断、可变延迟表达式及完整 Vensim 参考验证。
 - 新增宏输出参数与 DELAYP：调用方通过非拥有输出引用直接接收结果，输出变量纳入依赖图；DELAYP 复用三阶连续延迟并提供管线总量，支持 MDL/QDS 持久化及 Euler/RK4。
+- 仿真变量在编译期分配固定 StateSlot，公式读写、Stock/Flow、Euler/RK4、历史采样和 Run 元数据共用连续下标，移除执行热路径中的 EntityId 哈希寻址。

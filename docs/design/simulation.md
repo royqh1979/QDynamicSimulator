@@ -124,7 +124,7 @@ SimulationRun                     一次运行的完整不可变记录
 ├─ RunId / runName / modelRevision
 ├─ settings / method
 ├─ times
-├─ EntityId → 标量时间序列 / ArrayValue 时间序列
+├─ StateSlot → 标量时间序列 / ArrayValue 时间序列（与 Plan 变量布局一致）
 ├─ 完成/取消/失败状态与诊断
 ├─ RunVariableInfo：EntityId、displayName、nameKey、unit、kind
 └─ causes：EntityId → 直接原因 EntityId 列表
@@ -151,6 +151,8 @@ SimulationRun                     一次运行的完整不可变记录
 - 全局变量、Dimension、DimensionElement、TIME/DT/STARTTIME/STOPTIME/PI/INF 和调用在编译时转换为显式绑定节点，取代 ReferenceBinding；SELF 仿真仍明确拒绝。运行期不再按 nameKey 查询全局引用；宏局部帧仍优先，变量状态按 EntityId 读取。
 - 内置函数注册项直接提供 FunctionId、FunctionStateKind 和 simulationSupported。运行期按 FunctionId 执行具体操作，按 CallTargetKind/FunctionStateKind 选择调用与状态协议，不再进行字符串函数分派。
 - 每个 FlowRatePlan 固定 Flow、加减方向和兼容性。相同维度集合在 Canonical 物理布局下直接平铺，不再保存重排映射；不兼容布局保留运行时 `incompatible-stock-flow` 和失败前缀，不改写成编译失败。
+- Plan 为全部可输出模型变量分配固定 StateSlot，保留 `QHash<EntityId,StateSlot>` 仅用于编译绑定和外部身份边界；初始化/运行期顺序、BoundReferenceNode、Stock/Flow 和显式积分 owner 都保存 slot。每个 Run 的当前 DT、下一 DT、RK4 阶段及 NetRateResult 使用同布局连续 Value 容器，读写不再按 EntityId 查询。Release 依赖私有 Plan 的拓扑和失败即停止保证先写后读；Debug 以 initialized + Q_ASSERT 检查该内部不变量。
+- SimulationRun 的标量/数组历史及变量元数据使用与 Plan 相同的 slot 下标，采样直接写入 `histories[slot]`，不另做 EntityId 历史表查询。StateSlot 不进入持久化、跨 Run 身份或公开结果接口；公开查询仍使用 nameKey，并在访问边界定位 slot。
 - EvaluationContext、ExecutionStack、OutputReferenceStack、当前下标和阶段 Value 作为单次 run() 的局部可变状态复用，不写回 Plan、不跨 Run/Worker、不进入历史结果。Context 的 ArrayStorage::Order 标明仿真使用 Canonical 物理布局，通用求值默认 Logical。Run 的 ExecutionStack 使用固定 4 MiB 连续 Value 存储和 SP，参数和宏局部变量使用连续 slot 与 base index，压栈时检查容量，不再使用 QVector 扩容或 resize；ExecutionStack 禁止复制，具体迁移见 [固定存储重构计划](../history/2026-11-29-execution-stack-fixed-storage-done.md)。输出引用栈只在首次遇到输出时分配固定 1 MiB 原始存储，元素是 caller 所有 Value 的非拥有引用；caller 压栈并恢复 SP，不析构目标。无输出宏的编译期实例不包含该路径。每次 evaluate 只更新 time、实际 DT 和当前 target 指针，每个变量仍清空并重设 scope。绑定 AST 不再需要运行期宏 reader 或名称引用 reader。
 - ArrayValue 以共享 ArrayData 堆句柄在 ExecutionStack、变量状态和 Run 采样间传递；求值参数只读，新结果独立分配，非 const 可变访问在句柄不唯一时克隆。发布到 Run 后不再写入，SimulationRunRequest、SimulationRun 和 Document/Formula 的其它所有权不变；每次模型运行仍重新编译，不使用需要手工失效的全局缓存。
 
