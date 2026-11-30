@@ -1392,7 +1392,7 @@ private:
         Value &target = stack.value(slot);
         if (std::holds_alternative<ArrayValue>(*result.value)) {
             target = std::move(*result.value);
-        } else if (stack.isSlot(slot) && !m_context.scope.indices.isEmpty()) {
+        } else if (!m_context.scope.indices.isEmpty()) {
             auto *array = std::get_if<ArrayValue>(&target);
             const auto *value = std::get_if<double>(&*result.value);
             if (!array || !value || m_context.scope.elementIndex >= array->values().size())

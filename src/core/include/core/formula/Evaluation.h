@@ -124,7 +124,6 @@ public:
     bool pushLocalValue(Value value);
     bool pushSlot(ValueSlot slot);
     ValueSlot slot(std::size_t index) const { return std::get<ValueSlot>(m_values[index]); }
-    bool isSlot(std::size_t index) const { return std::holds_alternative<ValueSlot>(m_values[index]); }
     Value &value(std::size_t index);
     const Value &value(std::size_t index) const;
     bool pushFrame(std::size_t base, const MacroDefinition *source);
