@@ -367,7 +367,7 @@ Document 以值对象保存 MacroDefinition；宏、参数、输出和局部定�
 1. 每个实参生成独立参数变量，保证表达式只求值一次；形参多次引用只读取对应 StateSlot。
 2. 默认参数可以引用已经展开的前序参数；只有实际缺失的实参使用默认表达式。
 3. 宏内部方程的文本顺序不决定执行顺序，局部代数依赖与全局依赖统一拓扑排序；源级宏环仍由 Analysis 报告 `macro-algebraic-cycle`。
-4. 主返回变量替换父公式中的宏调用；输出变量公式直接写给最终目标，嵌套输出在展开期完成映射，不需要 OutputReferenceStack 或 caller Frame。
+4. 主返回变量替换父公式中的宏调用；输出目标保存对生产者的引用，嵌套输出在展开期形成引用链。输出公式只求值一次，不复制公式或状态节点，也不需要 OutputReferenceStack 或 caller Frame。
 5. 宏内 INTEG/DELAY/CachedValue 直接复用普通状态节点。每个静态调用实例和数组元素拥有独立状态，IF 只控制父公式分支，不改变静态实例归属。
 6. ExecutionStack 只保存内置函数直接 Value 参数，ValueArena 只保存全局状态区；不再存在 MacroParameter/MacroLocal、LocalReferenceNode、ValueSlot、宏 Frame 或递归深度限制。
 

@@ -22,6 +22,7 @@ class TestMacroExpansion : public QObject
 private slots:
     void independentInstances();
     void statefulExpansion();
+    void outputsReferenceProducers();
     void recursionRejected();
 };
 
@@ -90,6 +91,38 @@ void TestMacroExpansion::statefulExpansion()
     const auto *secondInteg = static_cast<const CallNode *>(secondState->formula().root());
     QCOMPARE(firstInteg->nameKey(), QStringLiteral("integ"));
     QCOMPARE(secondInteg->nameKey(), QStringLiteral("integ"));
+}
+
+void TestMacroExpansion::outputsReferenceProducers()
+{
+    Document document;
+    MacroDefinitionData macro;
+    macro.displayName = "StateOut";
+    macro.parameters = {{"x", {}}};
+    macro.equations = {{"StateOut", "x"}, {"state", "INTEG(x, x)"}};
+    macro.outputs = {{"state"}};
+    QVERIFY(document.defineMacro(macro));
+    const EntityId main = document.createVariable(ElementKind::Variable);
+    document.rename(main, "main");
+    document.setEquation(main, "StateOut(1:output)");
+    const EntityId output = document.createVariable(ElementKind::Variable);
+    document.rename(output, "output");
+
+    const MacroExpansionResult expanded = expandSimulationModel(document);
+    QVERIFY(expanded.issues.isEmpty());
+    QVERIFY(expanded.model);
+    const ExpandedVariable *target = expanded.model->find(output);
+    QVERIFY(target);
+    QVERIFY(target->formula().root());
+    QCOMPARE(target->formula().root()->kind(), FormulaNodeKind::Reference);
+    const auto *reference = static_cast<const ReferenceNode *>(target->formula().root());
+    const ExpandedVariable *produced = expanded.model->findByName(reference->nameKey());
+    QVERIFY(produced);
+    QVERIFY(produced->id() != target->id());
+    QVERIFY(produced->formula().root());
+    QCOMPARE(produced->formula().root()->kind(), FormulaNodeKind::Call);
+    const auto *integ = static_cast<const CallNode *>(produced->formula().root());
+    QCOMPARE(integ->nameKey(), QStringLiteral("integ"));
 }
 
 void TestMacroExpansion::recursionRejected()
