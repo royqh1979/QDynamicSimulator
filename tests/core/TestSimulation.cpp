@@ -139,6 +139,7 @@ private slots:
     void macroArgumentsAreEvaluatedOnce();
     void staticMacroRungeKutta4();
     void outputParameters();
+    void outputParametersAreEvaluatedOnce();
     void outputTargetRoles();
     void arrayStockEulerAndResults();
     void arrayElementEquationsAndBroadcast();
@@ -510,6 +511,59 @@ void TestSimulation::outputParameters()
     QCOMPARE(statefulRun.status(), SimulationRunStatus::Completed);
     QCOMPARE(statefulRun.series("smooth_main"), (QVector<double> {0.0, 0.0, 1.5}));
     QCOMPARE(statefulRun.series("smooth_delta"), (QVector<double> {0.0, 3.0, 1.5}));
+}
+
+void TestSimulation::outputParametersAreEvaluatedOnce()
+{
+    Document randomDocument;
+    MacroDefinitionData randomMacro;
+    randomMacro.displayName = "RandomOut";
+    randomMacro.parameters = {{"x", {}}};
+    randomMacro.equations = {{"RandomOut", "x"}, {"sample", "RANDOM(0, 1)"}};
+    randomMacro.outputs = {{"sample"}};
+    QVERIFY(randomDocument.defineMacro(randomMacro));
+    const EntityId randomMain = randomDocument.createVariable(ElementKind::Variable);
+    randomDocument.rename(randomMain, "random_main");
+    randomDocument.setEquation(randomMain, "RandomOut(1:random_output)");
+    const EntityId randomOutput = randomDocument.createVariable(ElementKind::Variable);
+    randomDocument.rename(randomOutput, "random_output");
+    randomDocument.setSimulationSettings({0.0, 20.0, 1.0, 1.0});
+    const SimulationRun randomRun = runModel(randomDocument);
+    QCOMPARE(randomRun.status(), SimulationRunStatus::Completed);
+    QString randomProducer;
+    for (const RunVariableInfo &variable : randomRun.variables()) {
+        if (variable.nameKey().endsWith(">sample"))
+            randomProducer = variable.nameKey();
+    }
+    QVERIFY(!randomProducer.isEmpty());
+    QCOMPARE(randomRun.series(randomProducer), randomRun.series("random_output"));
+
+    Document stateDocument;
+    MacroDefinitionData stateMacro;
+    stateMacro.displayName = "StateOut";
+    stateMacro.parameters = {{"x", {}}};
+    stateMacro.equations = {{"StateOut", "x"}, {"state", "INTEG(x, x)"}};
+    stateMacro.outputs = {{"state"}};
+    QVERIFY(stateDocument.defineMacro(stateMacro));
+    const EntityId stateMain = stateDocument.createVariable(ElementKind::Variable);
+    stateDocument.rename(stateMain, "state_main");
+    stateDocument.setEquation(stateMain, "StateOut(STEP(1, 1):state_output)");
+    const EntityId stateOutput = stateDocument.createVariable(ElementKind::Variable);
+    stateDocument.rename(stateOutput, "state_output");
+    QString stateProducer;
+    for (const IntegrationMethod method : {IntegrationMethod::Euler, IntegrationMethod::RungeKutta4}) {
+        stateDocument.setSimulationSettings({0.0, 2.0, 0.25, 0.25, method});
+        const SimulationRun stateRun = runModel(stateDocument);
+        QCOMPARE(stateRun.status(), SimulationRunStatus::Completed);
+        if (stateProducer.isEmpty()) {
+            for (const RunVariableInfo &variable : stateRun.variables()) {
+                if (variable.nameKey().endsWith(">state"))
+                    stateProducer = variable.nameKey();
+            }
+        }
+        QVERIFY(!stateProducer.isEmpty());
+        QCOMPARE(stateRun.series(stateProducer), stateRun.series("state_output"));
+    }
 }
 
 void TestSimulation::outputTargetRoles()

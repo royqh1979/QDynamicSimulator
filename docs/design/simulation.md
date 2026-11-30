@@ -162,7 +162,7 @@ SimulationRun                     一次运行的完整不可变记录
 2. 静态展开全部宏调用，生成独立 ExpandedModel；递归、重复输出和非法输出目标在此阶段诊断。
 3. 为展开变量统一分配 StateSlot 和数组 ArrayLayout，原始 EntityId 只保留在身份边界。
 4. 建立初始化依赖：Stock 初值、Constant 及被它们引用的 Auxiliary；只为初始化需求建立这套关系。
-5. 建立运行期代数依赖：Auxiliary、Flow 以及输出所需的引用关系。展开输出目标已经成为普通变量公式，不再需要运行时输出生产者。
+5. 建立运行期代数依赖：Auxiliary、Flow 以及输出所需的引用关系。展开输出目标已经成为对生产者的普通变量引用，生产者只求值一次，不再需要运行时输出引用栈。
 6. 分别进行拓扑排序；真正的代数环报错，经过 Stock 或 IntegratedState 的反馈回路不是代数环。
 7. 生成 Stock 到流入/流出 Flow 的绑定和稳定输出顺序，并绑定 Delay/CachedValue/IntegratedState 状态计划。
 
