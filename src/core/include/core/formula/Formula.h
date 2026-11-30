@@ -11,6 +11,7 @@
 namespace qds::core {
 
 using StateSlot = std::size_t;
+using ValueSlot = StateSlot;
 
 struct SourceSpan {
     int begin = 0;

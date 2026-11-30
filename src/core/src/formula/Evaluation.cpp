@@ -19,14 +19,123 @@ namespace qds::core {
 
 constexpr int maximumRandomAttempts = 2000;
 
+ValueArena::ValueArena(std::size_t localValueCapacity)
+    : m_localCapacity(localValueCapacity)
+{
+}
+
+ValueArena::~ValueArena()
+{
+    restore(0);
+    for (StateSlot slot = 0; slot < m_globalValueCount; ++slot)
+        m_values[slot].~Value();
+    ::operator delete(m_values);
+}
+
+ValueArena::ValueArena(ValueArena &&other) noexcept
+    : m_values(other.m_values)
+    , m_globalCount(other.m_globalCount)
+    , m_globalValueCount(other.m_globalValueCount)
+    , m_localCapacity(other.m_localCapacity)
+    , m_valueSP(other.m_valueSP)
+{
+    other.m_values = nullptr;
+    other.m_globalCount = 0;
+    other.m_globalValueCount = 0;
+    other.m_valueSP = 0;
+}
+
+ValueArena &ValueArena::operator=(ValueArena &&other) noexcept
+{
+    if (this == &other)
+        return *this;
+    restore(0);
+    for (StateSlot slot = 0; slot < m_globalValueCount; ++slot)
+        m_values[slot].~Value();
+    ::operator delete(m_values);
+    m_values = other.m_values;
+    m_globalCount = other.m_globalCount;
+    m_globalValueCount = other.m_globalValueCount;
+    m_localCapacity = other.m_localCapacity;
+    m_valueSP = other.m_valueSP;
+    other.m_values = nullptr;
+    other.m_globalCount = 0;
+    other.m_globalValueCount = 0;
+    other.m_valueSP = 0;
+    return *this;
+}
+
+bool ValueArena::allocate()
+{
+    if (m_values)
+        return true;
+    if (m_localCapacity > std::numeric_limits<std::size_t>::max() - m_globalValueCount)
+        return false;
+    const std::size_t count = m_globalValueCount + m_localCapacity;
+    if (count > std::numeric_limits<std::size_t>::max() / sizeof(Value))
+        return false;
+    m_values = static_cast<Value *>(::operator new(count * sizeof(Value)));
+    for (StateSlot slot = 0; slot < m_globalValueCount; ++slot)
+        new (m_values + slot) Value(0.0);
+    return true;
+}
+
+bool ValueArena::setLocalValueCapacity(std::size_t capacity)
+{
+    if (m_values)
+        return false;
+    m_localCapacity = capacity;
+    return true;
+}
+
+bool ValueArena::configureGlobals(StateSlot variableCount, StateSlot regionCount)
+{
+    if (m_values || (regionCount != 0 && variableCount > std::numeric_limits<StateSlot>::max() / regionCount))
+        return false;
+    m_globalCount = variableCount;
+    m_globalValueCount = variableCount * regionCount;
+    return allocate();
+}
+
+std::optional<ValueSlot> ValueArena::pushValue(Value value)
+{
+    if (m_valueSP >= m_localCapacity || !allocate())
+        return std::nullopt;
+    const ValueSlot slot = m_globalValueCount + m_valueSP;
+    new (m_values + slot) Value(std::move(value));
+    ++m_valueSP;
+    return slot;
+}
+
+void ValueArena::restore(std::size_t mark)
+{
+    Q_ASSERT(mark <= m_valueSP);
+    while (m_valueSP > mark) {
+        --m_valueSP;
+        m_values[m_globalValueCount + m_valueSP].~Value();
+    }
+}
+
+void ValueArena::copyGlobals(StateSlot sourceBase, StateSlot targetBase)
+{
+    for (StateSlot slot = 0; slot < m_globalCount; ++slot)
+        m_values[targetBase + slot] = m_values[sourceBase + slot];
+}
+
+ExecutionStack::ExecutionStack(ValueArena &arena)
+    : m_arena(&arena)
+{
+}
+
 ExecutionStack::~ExecutionStack()
 {
-    restore({0, 0});
+    restore({0, 0, 0});
     ::operator delete(m_values);
 }
 
 ExecutionStack::ExecutionStack(ExecutionStack &&other) noexcept
-    : m_values(other.m_values)
+    : m_arena(other.m_arena)
+    , m_values(other.m_values)
     , m_valueCount(other.m_valueCount)
     , m_frames(other.m_frames)
     , m_frameCount(other.m_frameCount)
@@ -40,8 +149,9 @@ ExecutionStack &ExecutionStack::operator=(ExecutionStack &&other) noexcept
 {
     if (this == &other)
         return *this;
-    restore({0, 0});
+    restore({0, 0, 0});
     ::operator delete(m_values);
+    m_arena = other.m_arena;
     m_values = other.m_values;
     m_valueCount = other.m_valueCount;
     m_frames = other.m_frames;
@@ -57,8 +167,9 @@ void ExecutionStack::restore(const Mark &mark)
     Q_ASSERT(mark.values <= m_valueCount && mark.frames <= m_frameCount);
     while (m_valueCount > mark.values) {
         --m_valueCount;
-        m_values[m_valueCount].~Value();
+        m_values[m_valueCount].~StackEntry();
     }
+    m_arena->restore(mark.arenaValues);
     m_frameCount = mark.frames;
 }
 
@@ -116,13 +227,38 @@ bool OutputReferenceStack::push(OutputReference value)
 
 bool ExecutionStack::pushValue(Value value)
 {
-    if (m_valueCount >= valueCapacity)
+    if (m_valueCount >= defaultEntryCapacity)
         return false;
     if (!m_values)
-        m_values = static_cast<Value *>(::operator new(runValueStorageBytes));
-    new (m_values + m_valueCount) Value(std::move(value));
+        m_values = static_cast<StackEntry *>(::operator new(defaultEntryCapacity * sizeof(StackEntry)));
+    new (m_values + m_valueCount) StackEntry(std::move(value));
     ++m_valueCount;
     return true;
+}
+
+bool ExecutionStack::pushSlot(ValueSlot slot)
+{
+    if (m_valueCount >= defaultEntryCapacity)
+        return false;
+    if (!m_values)
+        m_values = static_cast<StackEntry *>(::operator new(defaultEntryCapacity * sizeof(StackEntry)));
+    new (m_values + m_valueCount) StackEntry(slot);
+    ++m_valueCount;
+    return true;
+}
+
+Value &ExecutionStack::value(std::size_t index)
+{
+    if (auto *direct = std::get_if<Value>(&m_values[index]))
+        return *direct;
+    return m_arena->value(std::get<ValueSlot>(m_values[index]));
+}
+
+const Value &ExecutionStack::value(std::size_t index) const
+{
+    if (const auto *direct = std::get_if<Value>(&m_values[index]))
+        return *direct;
+    return m_arena->value(std::get<ValueSlot>(m_values[index]));
 }
 
 bool ExecutionStack::pushFrame(std::size_t base, const MacroDefinition *source)
@@ -153,6 +289,63 @@ std::mt19937 &RandomStreamState::stream(quint32 id)
     if (found == m_streams.end())
         found = m_streams.insert(id, std::mt19937(id == 0 ? m_defaultSeed : id));
     return found.value();
+}
+
+EvaluationContext::EvaluationContext()
+    : executionStack(valueArena)
+{
+}
+
+EvaluationContext::EvaluationContext(EvaluationContext &&other) noexcept
+    : EvaluationContext()
+{
+    *this = std::move(other);
+}
+
+EvaluationContext &EvaluationContext::operator=(EvaluationContext &&other) noexcept
+{
+    if (this == &other)
+        return *this;
+    time = other.time;
+    dt = other.dt;
+    inputTime = other.inputTime;
+    inputDt = other.inputDt;
+    startTime = other.startTime;
+    stopTime = other.stopTime;
+    arrayStorageOrder = other.arrayStorageOrder;
+    initialization = other.initialization;
+    readVariable = std::move(other.readVariable);
+    readState = std::move(other.readState);
+    writeStateSlot = std::move(other.writeStateSlot);
+    readLookup = std::move(other.readLookup);
+    readDimension = std::move(other.readDimension);
+    readMacro = std::move(other.readMacro);
+    executionStack = std::move(other.executionStack);
+    valueArena = std::move(other.valueArena);
+    executionStack.bindArena(valueArena);
+    outputReferences = std::move(other.outputReferences);
+    randomStreams = std::move(other.randomStreams);
+    delayPlans = other.delayPlans;
+    delayLevels = other.delayLevels;
+    delayInputs = other.delayInputs;
+    delayTimes = other.delayTimes;
+    delayCurrentTimes = other.delayCurrentTimes;
+    delayOutputs = other.delayOutputs;
+    delayOrders = other.delayOrders;
+    delayPointers = other.delayPointers;
+    delayInitialized = other.delayInitialized;
+    delayTouched = other.delayTouched;
+    delayOutputValid = other.delayOutputValid;
+    cachedValuePlans = other.cachedValuePlans;
+    cachedValues = other.cachedValues;
+    cachedValueInitialized = other.cachedValueInitialized;
+    integratedStatePlans = other.integratedStatePlans;
+    integratedStateValues = other.integratedStateValues;
+    integratedStateInputs = other.integratedStateInputs;
+    integratedStateAverageTimes = other.integratedStateAverageTimes;
+    integratedStateInitialized = other.integratedStateInitialized;
+    scope = std::move(other.scope);
+    return *this;
 }
 
 EvaluationContext EvaluationContext::derive() const
