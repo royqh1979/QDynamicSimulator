@@ -1,5 +1,7 @@
 # 数组堆句柄与元素访问 Profile
 
+本文主要保留 ArrayValue 表示演进的历史对照。宏静态展开后的 `array_expanded_macro_nested_16` 使用测试专用展开求值辅助，不能与旧运行时宏场景直接比较；其测量边界和生产数组状态对照见 [宏静态展开正确性与性能记录](static-macro-expansion.md)。
+
 ## 对比设计
 
 基线为阶段一提交 `dea3337`：ArrayValue 直接保存 dimensions、shape、values 三个 QVector，依赖 QVector 写时复制。阶段二改为 ArrayValue 持有共享 ArrayData 堆对象，const 读取共享；非 const `values()` 在句柄不唯一时克隆 ArrayData，保持调用方修改结果副本不反写原值或 Run。

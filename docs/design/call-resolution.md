@@ -1,10 +1,10 @@
-# 统一名称管理与绑定 AST 设计
+# 统一名称管理、宏展开与绑定 AST 设计
 
 ## 1. 目标与边界
 
-Document 统一管理名称占用、对象定位和 invokable 定义。每次仿真仍在独立 Document 副本上编译，源 Document 及原始 AST 完全不变；SimulationPlan 拥有完整绑定 AST，运行期不再按 nameKey 查询全局引用或函数。
+Document 统一管理名称占用、对象定位和 invokable 定义。每次仿真仍在独立 Document 副本上编译，源 Document 及原始 AST 完全不变。宏只在编译期静态展开；SimulationPlan 自持有展开执行模型和完整绑定 AST，运行期不再按 nameKey 查询全局引用、宏或函数。
 
-不使用 Plan revision、Plan 缓存、跨 Run Document 副本复用或 Document 内的 `name+actualArgumentCount` 派生表。重构计划与实际 profile 见 [Document 名称管理与 Plan 绑定 AST 重构计划](../history/2026-11-28-call-resolution-done.md)。
+不使用 Plan revision、Plan 缓存、跨 Run Plan 复用或 Document 内的 `name+actualArgumentCount` 派生表。名称绑定重构见 [Document 名称管理与 Plan 绑定 AST 重构计划](../history/2026-11-28-call-resolution-done.md)，宏静态展开见 [宏编译期静态展开重构计划](../history/2026-11-30-static-macro-expansion-done.md)。
 
 ## 2. Document 名称管理
 
@@ -35,67 +35,72 @@ Document 自己承担 registry 职责，不增加独立 registry 对象或只为
 
 `findByName()`、`findDimension()`、`findMacro()` 等多态查询仍返回仅限当前同步调用栈使用的 const 指针；Document 修改、移动、清空或销毁后重新查询。
 
-## 3. Plan 拥有完整执行 AST
+## 3. 源 Document 与 ExpandedModel
 
-每次 UI 运行通过现有 QDS 内存通道创建独立 Document 副本，再以只读方式编译：
+源 Document 是宏定义、源公式、SourceSpan 和持久化的唯一权威。`MacroExpander` 每次编译生成独立的 `ExpandedModel`，不写回源 Document：
+
+- 原始变量保留原 EntityId、nameKey、displayName、kind、unit、Dimension、Lookup 和 FlowEndpoints；生成变量使用不与原 ID 冲突的新 EntityId。
+- 每次宏调用按静态调用树生成独立的参数、主返回、内部变量和输出实例，名称采用 `#编号>名称#` 形式。
+- 每个实参或实际使用的默认参数生成独立变量，保证实参只求值一次；宏内引用替换为对应展开变量引用，不做文本替换。
+- 输出方程直接绑定到调用方目标变量或 caller 的展开局部变量；重复生产、重复写入及非法目标在展开期诊断。
+- 直接和间接自递归在展开期以 `recursive-macro` 拒绝，不进入运行时。
+- 宏内 INTEG、DELAY、SMOOTH、INITIAL 等调用保留为普通展开公式，后续复用与宏外相同的状态协议；每个静态调用实例和数组元素因此拥有独立状态。
+
+ExpandedModel 是 Plan 私有的不可变执行表示，不是第二套可编辑 Document，也不保存 MacroDefinition 或 MacroCallNode。其 ID/nameKey 查找表使用整数 vector 下标；追加变量时只增量 insert 新项，不在每次追加后全量 reindex。vector 扩容不改变下标有效性。
+
+## 4. SimulationPlan 的所有权
 
 ```text
 SimulationRunRequest
-├─ shared_ptr<const Document> model
-│   └─ 原始 Formula / AST，保持不变
 └─ SimulationPlan plan（仅可移动）
-    ├─ Variable/Flow 的 CompiledFormula
-    ├─ Stock 初值和数组逐元素 CompiledFormula
-    ├─ CompiledMacroDefinition
-    │   ├─ 全部局部方程绑定 AST
-    │   ├─ 默认参数绑定 AST
-    │   └─ 局部 slot、主/输出位置及拓扑执行顺序
-    ├─ 执行顺序、数组布局和 Stock/Flow 关系
-    └─ 其它不可变执行信息
+    ├─ ExpandedModel
+    │   ├─ 展开变量、Formula/AST、Dimension 和 LookupDefinition
+    │   └─ 原始 FlowEndpoints 与源变量身份
+    ├─ Variable/Flow/Stock 初值和逐元素 CompiledFormula
+    ├─ 初始化/运行期执行顺序、ArrayLayout 和 Stock/Flow 关系
+    ├─ Delay/CachedValue/IntegratedState 计划
+    ├─ 执行依赖与原始变量源级 Causes
+    └─ simulationRevision 和其它不可变执行信息
 ```
 
-CompiledFormula/CompiledMacroDefinition 是 Plan 私有的不可变执行表示，不是第二套可编辑模型。Document 仍是源文本、原始 AST 和持久化的唯一权威。`compileSimulation(const Document &)` 不修改 Document。
+UI 每次运行仍通过现有 QDS 内存通道创建 Document 副本并完成编译，但副本不进入 Request。Runner 只接收 Plan；Run 只保存不可变结果和元数据，不持有 Document、Plan 或 AST 指针。
 
-CompiledFormula 还保存其内部 CachedValueNode 的 Initial/Previous const 指针列表，分别供初始化阶段补齐被条件短路的 INITIAL/REINITIAL，以及在完整 DT 结束时推进 PREVIOUS。指针只指向该 CompiledFormula 自持有 AST 中的节点，不拥有节点、不指向 Document 源 AST；节点由 unique_ptr 独立分配，移动 CompiledFormula 或 Plan 不改变节点地址。列表不进入历史 SimulationRun。
+CompiledFormula 保存其内部 CachedValueNode 的 Initial/Previous const 指针列表，分别供初始化补齐和完整 DT 推进。节点由 CompiledFormula 自持有的 unique_ptr 独立分配，移动 Plan 不改变节点地址。LookupCallNode 的 const 指针只指向同一 Plan 的 ExpandedModel 内 LookupDefinition；Plan 发布后不可变，移动 vector 不改变其堆缓冲区地址。上述内部指针均不进入历史 SimulationRun。
 
-Plan 以 `std::map<MacroSignature, unique_ptr<CompiledMacroDefinition>>` 等稳定堆容器管理编译对象，移动 Plan 不使内部绑定指针失效；禁止复制整套绑定图。历史 SimulationRun 不保留 Document、Plan 或 AST 指针。
-
-## 4. 绑定节点与编译规则
+## 5. 绑定节点与编译阶段
 
 显式 Bound 节点位于 `core/formula/Binding.h`：
 
-- 所有 Reference 的 FormulaNodeKind 都是 Reference；`BoundReferenceNode` 以 ReferenceTargetKind 绑定全局变量 StateSlot、Dimension、DimensionElement、TIME/DT/STARTTIME/STOPTIME/PI/INF 等语义。StateSlot 只定位配套 Plan 的运行状态，不取代 Document/Run 的 EntityId 身份。
-- `LocalReferenceNode` 以 MacroParameter 表示只读实参/默认参数，以 MacroLocal 表示非主返回的内部变量和输出；编译器分别保存参数和可写局部映射，不再使用独立 writable 集合。LocalReference 统一按 `currentFrame.base+slot` 通过 `value()` 读取，variant 负责直接 Value/ValueSlot 分派；已知类型的普通内置实参使用 `directValue()`，输出和内部变量写回使用 `slotValue()`。主返回不是可寻址局部值，普通宏名引用按全局回退或未定义规则处理，递归仍使用 MacroCallNode。
-- 所有 Call 的 FormulaNodeKind 都是 Call；`BoundCallNode` 以 CallTargetKind 区分 Builtin/Macro/Lookup，以 FunctionStateKind 表示状态协议，并保存编译后的有序 BoundOutputTarget 列表，不再以 FormulaNodeKind 或 BoundCallKind 重复分类。
-- `BuiltinCallNode` 保存 FunctionSignature；Builtin 本身没有公式 AST。Delay/CachedValue 的调用目标仍是 Builtin。
-- `MacroCallNode` 指向 Plan 拥有的 CompiledMacroDefinition；全部局部方程、默认参数、主/输出位置及拓扑顺序均在 Plan 中完成绑定。Plan 以方程序号为下标直接保存输出位置，运行时不重复搜索输出方程。输出目标直接绑定模型 StateSlot 或可写 caller 局部 slot，不作为输入表达式求值。
-- `LookupCallNode` 指向运行 Document 副本中的 const LookupDefinition；Lookup 本身没有公式 AST。
-- `DelayNode` 保存 DelayPlan 下标；`CachedValueNode` 保存 CachedValueKind 和缓存槽下标，分别拥有独立运行状态协议。
-- 通用求值的 SELF 保留当前输出元素语义；仿真编译目前仍明确拒绝 SELF。
+- 所有 Reference 的 FormulaNodeKind 都是 Reference；BoundReferenceNode 绑定全局变量 StateSlot、Dimension、DimensionElement、TIME/DT/STARTTIME/STOPTIME/PI/INF 等语义。宏参数和宏局部不再拥有单独 ReferenceTargetKind。
+- 所有 Call 的 FormulaNodeKind 都是 Call；CallTargetKind 只区分 Unresolved/Builtin/Lookup，FunctionStateKind 独立表示 None/Delay/CachedValue/IntegratedState。
+- BuiltinCallNode 保存 FunctionSignature；LookupCallNode 指向 Plan 内 LookupDefinition；DelayNode、CachedValueNode 和 IntegratedStateNode 分别保存自己的状态计划下标。
+- BoundOutputTarget 只用于内建 DELAYP 的模型变量 StateSlot。宏输出在展开阶段已经成为目标变量公式，不再经过运行时输出引用栈。
 
-编译器只遍历定义，不按宏调用次数展开 AST。预分配 Plan 内全部编译宏后再绑定宏体和调用，直接/间接递归都引用稳定的 Plan 内定义，不复制调用链。绑定过程中同步收集模型引用、宏体及实际默认参数的传递依赖，Plan 保存该引用表供拓扑排序和 Causes 使用；compileSimulation 不再调用 analyzeDocument，通用 Analysis 继续服务编辑器校验。
+编译分三个明确阶段：
 
-未知变量、未知函数、无匹配重载和错误参数个数在编译阶段诊断。`name + actualArgumentCount` 只用于编译过程中的调用选择，不形成 Document 或运行期查表结构。
+1. **静态展开**：生成 ExpandedModel 和展开 AST，只处理源码语义、参数、输出和静态实例身份。
+2. **变量及状态布局**：统一分配 StateSlot、ArrayLayout 和 Delay/CachedValue/IntegratedState 状态区，建立初始化/运行期依赖和执行顺序。
+3. **AST 绑定与执行**：把展开 AST 中的变量引用绑定为 StateSlot。裸地址只属于具体 Run 和 RK 阶段，不写入共享 AST。
 
-## 5. Runner 与通用求值
+执行拓扑只使用展开依赖。原始宏调用的 Causes 使用独立保存的源级传递依赖，不把内部展开节点冒充源模型原因；普通公式继续使用编译器的初始化/运行期分阶段依赖。`analyzeDocument()` 只提供这份源级元数据，不参与执行拓扑构建。
 
-- SimulationRunner 从 Plan 获取绑定 AST，不再从 Document 获取用于执行的原始公式。
-- 绑定全局引用直接按 StateSlot 读取当前阶段的连续状态表；绑定调用直接执行，不再使用 ReferenceBinding/readResolvedReference，也不在每次读写时查询 EntityId 哈希表。
-- 宏实参和实际使用的默认参数仍各求值一次；条件短路、递归深度、数组广播、非有限值和错误位置保持不变。
-- 普通主返回继续使用 EvaluationResult；输出条目只保存最终目标的 ValueSlot 并直接写入，不使用独立输出引用栈。无输出宏使用同一模板的编译期精简实例，不承担输出目标解析分支和独立函数调用成本。
-- 通用无编译 `evaluateFormula()` 继续接受原始 AST 及现有 readers，用于非仿真公式求值；原始和绑定 Builtin 执行逻辑共用同一实现。
-- 当前编辑 Document 的后续修改不影响 Worker；Request 的共享所有权覆盖副本、Plan 及其内部绑定对象的整个使用期间。
-- SimulationRun::modelRevision 继续以来源当前 Document 的 simulationRevision 判断 Outdated，与 Plan 无关。
+未知变量、未知函数、无匹配重载和错误参数个数在编译阶段诊断。`name + actualArgumentCount` 只用于展开时的调用选择，不形成 Document 或运行期查表结构。
 
-## 6. 验证与 profile
+## 6. Runner 与通用求值
+
+- SimulationRunner 从 Plan 获取绑定 AST 和展开变量元数据，不再从 Document 获取原始公式。
+- 全局引用按 StateSlot 读取当前阶段的连续状态表；执行热路径不按 EntityId/nameKey 查询。
+- 展开参数变量进入同一依赖 DAG，实参和默认参数只求值一次；宏主返回、内部变量和输出与普通变量使用同一求值器。
+- ExecutionStack 只保存内置函数的直接 Value 参数和 entrySP；ValueArena 只保存固定全局状态区。宏 Frame、LocalReference、ValueSlot、输出引用和递归深度限制已删除。
+- 通用无编译 `evaluateFormula()` 继续接受原始或展开 AST 及现有 readers，用于非仿真公式求值；它不再提供 MacroReader。需要求值含宏的 Document 公式时，先展开，再以同一 evaluateFormula 求值展开 AST，测试辅助通道集中实现这一顺序。
+- 当前编辑 Document 的后续修改不影响 Worker；Request 的 Plan 所有权覆盖整个执行期间。Run 的 modelRevision 使用 Plan 保存的源 simulationRevision 判断过期。
+
+## 7. 验证与 profile
 
 - 名称冲突、宏重载/默认参数、Lookup、中文名称、改名、删除/恢复、clear 和移动后索引一致。
-- 原始 Document、公式文本、AST 和 SourceSpan 在编译前后不变；Plan 移动后内部绑定仍有效。
-- 普通引用、特殊常量、数组下标、显式元素、维度重排和广播。
-- 宏局部遮蔽、嵌套/直接/间接递归、默认参数和实参单次求值；AST 节点数不随调用链展开。
-- Builtin/Macro/Lookup、未知函数和错误 arity；未知或错误调用不执行参数。
-- 绑定 AST 与通用求值结果对比，Euler/RK4、取消、失败及黄金结果一致。
-- 当前 Document 在 Worker 运行期间编辑、窗口关闭及不同销毁顺序不使执行对象失效。
-- QDS 往返、MDL/XMILE 参考结果及完整 XMILE corpus。
-- 固定 `profile-simulation 1000` 和宏公式负载分别记录编译、运行、归一化耗时及 checksum；以插桩调用次数确认运行期全局 `findByName`、`findFunctionSignature` 和 `readMacro` 查询被消除。
-- 单独审查 AST 编译耗时、节点数和分配。若每次编译成为实际热点，停止并重新讨论缓存方案，不预埋 revision 或缓存。
+- 原始 Document、公式文本、AST、SourceSpan 和原始 EntityId 在编译前后不变；Plan 移动后内部绑定仍有效。
+- 纯宏、前参默认值、实参单次求值、内部变量、多个输出、嵌套输出及重复写入诊断。
+- 同一宏多个调用点、嵌套调用树、IF 和数组元素的状态独立；INITIAL、SAMPLE IF TRUE、DELAY、VSMOOTH 及 Euler/RK4 数值一致。
+- 直接/间接递归均以 `recursive-macro` 拒绝；无宏公式、Lookup、Stock/Flow、数组、错误和取消行为不回退。
+- PySD 参考模型、脚本和 CSV 保存在 `tests/data/` 与 `tests/reference/`；PySD 不支持的场景明确记录，不伪造外部验证。
+- `profile-formula` 分别记录 analysis、静态展开和展开后求值；`profile-output-parameters` 对比展开宏与等价直接公式；`profile-integrated-state` 对比状态宏与等价直接 INTEG。编译耗时、运行耗时、分配和 checksum 分开审查。

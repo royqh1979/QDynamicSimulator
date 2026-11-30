@@ -1,5 +1,7 @@
 # ExecutionStack 固定存储 Profile
 
+本文记录固定存储阶段的历史对照。宏静态展开后，当前 ExecutionStack 只保存内置函数的直接 Value 参数，不再包含宏 Frame、ValueSlot 或输出别名；当前结构见 [宏静态展开正确性与性能记录](static-macro-expansion.md)。
+
 ## 基线与目标
 
 基线为 `perf/canonical-array-layout` 的 `b4d17a1`，当前为固定连续存储 + SP 实现。两侧均运行同一 `profile-simulation 1000`，包含随机分解和相关微操作。目标是移除 QVector resize、共享状态检查和扩容路径，同时保持 Value/ArrayValue、宏帧、错误返回和随机序列不变。

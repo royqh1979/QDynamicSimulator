@@ -31,7 +31,7 @@ LookupDefinition
 - Discrete：域内取不大于输入的最近 x 对应 y，域外取最近端点；
 - 输入 NaN/Inf 沿用现有仿真非有限值失败规则，不转换成 0。
 
-LookupDefinition 以值存入 ElementData 和 ModelElement；BoundLookupCall 可保存配套不可变运行副本中的 const LookupDefinition 指针，寿命由 Request 共同持有的 Document 和 Plan 保证。
+LookupDefinition 以值存入 ElementData 和 ModelElement；编译时复制到 Plan 的 ExpandedModel，BoundLookupCall 只保存同一 Plan 内的 const LookupDefinition 指针，寿命由 Request 共享持有的 Plan 保证。
 
 ## 3. 独立与内联 Lookup
 

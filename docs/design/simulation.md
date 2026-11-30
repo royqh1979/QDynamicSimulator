@@ -24,7 +24,7 @@
 | --- | --- | --- |
 | 数学函数、比较/逻辑、IF、TIME/DT/STARTTIME/STOPTIME | 已可求值 | 首批复用 |
 | 数组函数与数组运算 | 已可单独求值 | 首批标量引擎不自动声称支持数组 Stock |
-| 表达式宏 | 已可求值，含默认参数、输出参数和受控递归 | 首批可用于无状态纯公式；输出目标按生产关系纳入依赖图 |
+| 表达式宏 | 编译期静态展开，含默认参数、内部变量和输出参数 | 每个调用实例展开为普通变量和公式；直接/间接自递归在编译期拒绝，状态函数复用普通状态协议 |
 | INTEG/INTEGR、FORCST/FORECAST、TREND | 显式/内部积分状态已实现 | IntegratedStateNode/Plan、标量/数组、分阶段依赖和 Euler/RK4；INTEG 必须作为整个右端公式 |
 | DELAY N/SMOOTH N、一阶/三阶别名及 DELAYP | N 阶物料延迟/信息平滑及三阶管线输出已实现 | Plan 级联 Level、可变 delayTime、离散/连续输出和 Euler/RK4；见 [N 阶延迟设计](delay-functions.md)。其它状态函数待办 |
 | STEP/PULSE/PULSE TRAIN/RAMP | 纯时间函数已实现 | 使用冻结测试输入时间/DT，支持数组广播和 Euler/RK4；见 [纯时间输入函数设计](time-functions.md) |
@@ -57,7 +57,7 @@ stock'(t) = sum(inflow values) - sum(outflow values)
 - Auxiliary 和 Flow 在每个积分求值点按依赖顺序重新计算。
 - Data 在外部时间序列语义实现前不参与首批运行。
 - Connector、Cloud、Comment 没有独立数值状态；Cloud 只参与 Flow 端点关系。
-- 无状态宏与普通公式使用同一求值器，不做宏体展开或复制。
+- 所有宏在编译期按静态调用树展开为普通变量和公式，运行期不存在 MacroCall/Frame；展开后的变量与原变量共用同一求值器。
 
 ### 3.3 数组执行
 
@@ -66,7 +66,7 @@ stock'(t) = sum(inflow values) - sum(outflow values)
 - 数组 Stock 的每个元素是独立状态，具有独立初值、净流量和 Euler/RK4 阶段值。数组 Flow 可以返回标量或与 Stock 兼容的 ArrayValue；标量按 Stock 全部元素广播，相同维度集合的数组在统一物理布局下直接逐元素累加。缺少维度、维度数不同或形状不兼容时以 `incompatible-stock-flow` 失败，不按位置猜测。
 - `Value=std::variant<double,ArrayValue>` 同时用于变量状态和净流量。标量保持原有逐元素一次求值路径；数组值检查形状、元素数及所有元素的有限性。数组维度或元素数溢出、非有限值和求值顺序错误均不得替换为零。
 - `SimulationRun::series(nameKey)` 继续只返回标量序列，`arraySeries(nameKey)` 返回按采样时间排列的 ArrayValue；两者均返回 QVector 值，未知 nameKey、类型不符或零样本统一表现为空容器，变量存在性由 RunVariableInfo 元数据表达。Run 内部保存规范物理布局，查询时对非恒等布局恢复声明顺序的逻辑行主序；一维及已排序布局不创建转换数组。现有 Graph/Table/Causes Strip 因没有标量序列而跳过数组，数组结果 UI 另行设计，不把数组首元素伪装成标量曲线。
-- 首批数组执行覆盖 Apply-to-All、显式元素方程、数组 Stock/Flow/Variable、标量广播、维度重排、Euler/RK4、守恒和失败前缀。Vensim `:EXCEPT:` 混合分片、数组宏状态、Lookup/Data 和数组图表不属于本阶段。
+- 首批数组执行覆盖 Apply-to-All、显式元素方程、数组 Stock/Flow/Variable、标量广播、维度重排、Euler/RK4、守恒和失败前缀。展开宏的数组元素拥有独立状态。Vensim `:EXCEPT:` 混合分片、Lookup/Data 和数组图表不属于本阶段。
 
 ## 4. 仿真设置与持久化
 
@@ -100,24 +100,22 @@ Document
 └─ SimulationSettings              持久模型输入
 
 SimulationCompiler
-└─ Document → SimulationCompileResult（绑定 AST + 仿真依赖）
+└─ Document → ExpandedModel → SimulationCompileResult（绑定 AST + 仿真依赖）
 
 SimulationCompileResult
 ├─ optional<SimulationPlan>        仅编译成功时存在
 └─ diagnostics
 
-SimulationPlan                    与一个不可变 Document 副本配套的不可变执行描述
-├─ settings
+SimulationPlan                    自持有展开执行模型的不可变执行描述
+├─ settings / simulationRevision
+├─ ExpandedModel：展开变量、原始 AST 克隆、Dimension 和 LookupDefinition
 ├─ compiledFormulas：模型/Stock 初值/逐元素绑定 AST
-├─ compiledMacros：宏体、默认参数和输出方程绑定 AST
-├─ outputOnly：由调用输出槽生产、无普通方程的变量
-├─ initializationOrder：EntityId
-├─ evaluationOrder：EntityId
-└─ stockBindings：Stock ↔ 流入/流出 EntityId
+├─ initializationOrder / evaluationOrder：StateSlot
+├─ Delay/CachedValue/IntegratedState 计划
+└─ stockBindings：Stock ↔ 流入/流出 StateSlot
 
 SimulationRunner
-├─ const Document &               调用方保证运行期间不修改
-├─ const SimulationPlan &
+├─ const SimulationPlan &          Plan 自包含全部执行数据
 └─ SimulationState                当前时间、状态和取消标志
 
 SimulationRun                     一次运行的完整不可变记录
@@ -132,42 +130,43 @@ SimulationRun                     一次运行的完整不可变记录
 
 约束：
 
-- SimulationPlan 拥有全部 CompiledFormula/CompiledMacroDefinition 和绑定 AST；Document 唯一持有源文本和原始 AST，编译不修改 Document。Plan 仅可移动，内部编译对象使用稳定堆身份。详见 [统一名称管理与绑定 AST 设计](call-resolution.md)。
+- SimulationPlan 拥有 ExpandedModel、全部 CompiledFormula 和绑定 AST；Document 唯一持有源文本、宏定义和原始 AST，编译不修改 Document。Plan 仅可移动，内部节点和 Lookup 引用不逃逸到历史 Run。详见 [统一名称管理、宏展开与绑定 AST 设计](call-resolution.md)。
 - RunId、runName、modelRevision、RunVariableInfo 和 causes 与数值结果属于同一个 SimulationRun，保证 EntityId 与运行副本元数据自洽；不再使用 NamedRun 平行保存这些字段。
 - `withMetadata()` 返回补齐身份的新对象，原结果不变，禁止发布后改写元数据。RunId 是运行记录身份，不是 EntityId，也不是跨 Run 的模型元素 ID。
 - 对外结果查询统一使用 nameKey：`series(nameKey)`、`arraySeries(nameKey)` 和 `causes(nameKey)`。EntityId 版本及 `RunVariableInfo::id()` 私有化，仅由 SimulationRun 完成运行副本内部映射；SimulationRunner 作为 friend 标记执行边界，不向应用层 Controller 开放 friend。
 - Qt 容器利用写时复制，值拷贝不主动复制数值矩阵；Worker 和跨视图仍共享不可变对象。
 - Plan 和 Run 不进入 Document，也不进入编辑器 ChangeSet。
 - Document 修改后 Plan 必须重新编译；UI 不得让旧 Plan 静默作用于新模型。
-- 首批运行采用同步调用，Document、Plan 和 Runner 的生命周期由同一调用栈保证。异步执行需要单独设计模型只读快照或生命周期共享，不能只把 raw reference 移入线程。
+- 首批运行采用同步调用，Plan 和 Runner 的生命周期由同一调用栈保证。异步 Worker 以共享 const Request 持有完整 Plan，不需要 Document 或 raw reference 随线程存活。
 - Run 完成后不可变，可由 UI 以共享 const 对象读取；运行历史不属于 QDS 模型文件，后续多 Run 持久化另行设计。
 
 ### 5.1 执行性能重构的目标不变量
 
 固定布局与无分配遍历、普通公式引用预绑定、Stock/Flow 布局对齐及单次运行 Context 复用均已实现。对象结构与基线见 [仿真执行计划性能重构方案](../history/2026-11-28-simulation-execution-plan-done.md)：
 
-- SimulationPlan 包含 CompiledFormula、CompiledMacroDefinition、ArrayLayout 和 Stock/Flow 对齐的完整执行描述；全部执行数据由 Plan 自持有并在编译发布后不可变。MacroCallNode 只指向 Plan 内编译宏，Lookup 绑定可指向配套不可变 Document 副本。
+- SimulationPlan 包含 ExpandedModel、CompiledFormula、ArrayLayout 和 Stock/Flow 对齐的完整执行描述；全部执行数据由 Plan 自持有并在编译发布后不可变。宏调用已在展开期消除，Lookup 绑定只指向 Plan 内 LookupDefinition。
 - ArrayLayout 固定逻辑 dimensions/shape、物理 strides、逻辑到物理 flat 映射和元素数；StockRatePlan 固定 Flow 方向及物理布局兼容性。它们是编译结果，不是运行期可变缓存。
-- 全局变量、Dimension、DimensionElement、TIME/DT/STARTTIME/STOPTIME/PI/INF 和调用在编译时转换为显式绑定节点，取代 ReferenceBinding；SELF 仿真仍明确拒绝。运行期不再按 nameKey 或 EntityId 查询全局引用；宏局部帧使用 entry base+slot，变量状态按 StateSlot 读取。
+- 全局变量、Dimension、DimensionElement、TIME/DT/STARTTIME/STOPTIME/PI/INF 和调用在编译时转换为显式绑定节点，取代 ReferenceBinding；SELF 仿真仍明确拒绝。宏参数、内部变量和输出在展开后同样按 StateSlot 读取，不再存在宏局部 Frame 或运行时名称查找。
 - 内置函数注册项直接提供 FunctionId、FunctionStateKind 和 simulationSupported。运行期按 FunctionId 执行具体操作，按 CallTargetKind/FunctionStateKind 选择调用与状态协议，不再进行字符串函数分派。
 - 每个 FlowRatePlan 固定 Flow、加减方向和兼容性。相同维度集合在 Canonical 物理布局下直接平铺，不再保存重排映射；不兼容布局保留运行时 `incompatible-stock-flow` 和失败前缀，不改写成编译失败。
 - Plan 为全部可输出模型变量分配固定 StateSlot，保留 `QHash<EntityId,StateSlot>` 仅用于编译绑定和外部身份边界；初始化/运行期顺序、BoundReferenceNode、Stock/Flow 和显式积分 owner 都保存 slot。每个 Run 的当前 DT、下一 DT、RK4 阶段及 NetRateResult 使用同布局连续 Value 容器，读写不再按 EntityId 查询。Release 依赖私有 Plan 的拓扑和失败即停止保证先写后读；Debug 以 initialized + Q_ASSERT 检查该内部不变量。
 - SimulationRun 的标量/数组历史及变量元数据使用与 Plan 相同的 slot 下标，采样直接写入 `histories[slot]`，不另做 EntityId 历史表查询。StateSlot 不进入持久化、跨 Run 身份或公开结果接口；公开查询仍使用 nameKey，并在访问边界定位 slot。
-- EvaluationContext 拥有 ValueArena 和 ExecutionStack，二者随单次 run() 复用，不写回 Plan、不跨 Run/Worker。ValueArena 以原始连续存储保存全局阶段区和内部变量 Value，并管理 valueSP；全局区按 Plan 变量数一次分配，局部区使用集中命名的可配置容量且只在 Plan 含内部变量时分配。ExecutionStack 保存直接 Value 或 ValueSlot 条目，管理 entrySP 和 Frame/frameCount；直接输入不进入 Arena，内部变量和输出别名只保存 slot，输出公式直接写最终目标，不使用独立输出引用栈。容量溢出明确报错，Context 移动后重新绑定 Stack 到目标 Arena。每次 evaluate 只更新 time、实际 DT、stateBase 和当前 target，每个变量仍清空并重设 scope。绑定 AST 不再需要运行期宏 reader 或名称引用 reader。
+- EvaluationContext 拥有 ValueArena 和 ExecutionStack，二者随单次 run() 复用，不写回 Plan、不跨 Run/Worker。ValueArena 只保存固定全局阶段区，按 Plan 变量数一次分配。ExecutionStack 只保存内置函数的直接 Value 参数并管理 entrySP，不再保存宏 Frame、ValueSlot 或输出别名；容量溢出明确报错。每次 evaluate 只更新 time、实际 DT、stateBase 和当前 target，每个变量仍清空并重设 scope。绑定 AST 不再需要运行期宏 reader 或名称引用 reader。
 - ArrayValue 以共享 ArrayData 堆句柄在 ExecutionStack、变量状态和 Run 采样间传递；求值参数只读，新结果独立分配，非 const 可变访问在句柄不唯一时克隆。发布到 Run 后不再写入，SimulationRunRequest、SimulationRun 和 Document/Formula 的其它所有权不变；每次模型运行仍重新编译，不使用需要手工失效的全局缓存。
 
 ## 6. 编译与执行顺序
 
 ### 6.1 编译阶段
 
-1. 运行现有语法、名称、端点和函数参数检查，保留 EntityId 与 SourceSpan 诊断。
-2. 拒绝首批明确不支持的状态函数、随机函数、Lookup、Data 输入和非标量状态。
-3. 建立初始化依赖：Stock 初值、Constant 及被它们引用的 Auxiliary；只为初始化需求建立这套关系。
-4. 建立运行期代数依赖：Auxiliary、Flow 以及输出所需的引用关系。调用输出目标登记唯一生产者；只由输出槽生成的变量不要求另有普通方程，引用该变量时依赖其生产者。
-5. 分别进行拓扑排序；真正的代数环报错，经过 Stock 状态的反馈回路不是代数环。
-6. 生成 Stock 到流入/流出 Flow 的绑定和稳定输出顺序。
+1. 运行设置、语法、名称、端点和函数参数检查，保留 EntityId 与 SourceSpan 诊断。
+2. 静态展开全部宏调用，生成独立 ExpandedModel；递归、重复输出和非法输出目标在此阶段诊断。
+3. 为展开变量统一分配 StateSlot 和数组 ArrayLayout，原始 EntityId 只保留在身份边界。
+4. 建立初始化依赖：Stock 初值、Constant 及被它们引用的 Auxiliary；只为初始化需求建立这套关系。
+5. 建立运行期代数依赖：Auxiliary、Flow 以及输出所需的引用关系。展开输出目标已经成为普通变量公式，不再需要运行时输出生产者。
+6. 分别进行拓扑排序；真正的代数环报错，经过 Stock 或 IntegratedState 的反馈回路不是代数环。
+7. 生成 Stock 到流入/流出 Flow 的绑定和稳定输出顺序，并绑定 Delay/CachedValue/IntegratedState 状态计划。
 
-Compiler 只读遍历 Document 原始 AST，在绑定过程中直接建立 EntityId 引用关系，并在 Plan 中生成独立 CompiledFormula/绑定 AST 和引用表；不修改源 AST，也不把绑定结果写回 Document。compileSimulation 不再调用 analyzeDocument；通用 AnalysisReport 继续用于编辑器校验，但不能替代初始化/运行期两种语义不同的执行图。Causes 直接读取 Plan 引用表，不在运行前重复全局分析。
+Compiler 只读遍历 Document 原始 AST，展开和绑定结果全部进入 Plan，不写回 Document。执行图只使用展开依赖；`analyzeDocument()` 另提供原始宏调用的源级 Causes，不参与拓扑排序，也不能替代初始化/运行期两种语义不同的执行图。
 
 ### 6.2 与 Vensim 求值顺序对齐
 
@@ -187,11 +186,11 @@ Vensim 的 ACTIVE INITIAL 会使初始化阶段与正常运行阶段的 Auxiliar
 
 Vensim `INITIAL(A)` 与 XMILE `INIT(A)` 使用相同的初始化常量语义：A 在初始时刻计算一次，运行期及 RK4 中间阶段只读取结果。编译器生成 CachedValueNode，节点持有参数 AST 和状态槽下标；CompiledFormula 登记 Initial 调用，运行前按初始化依赖顺序执行正常经过的节点，再在首轮变量初始化结束后补算被条件短路的节点。补算仍使用初始时刻及首轮初始化值，全部完成后才进入运行期。运行期遇到未初始化槽属于执行错误，不得捕获后续时刻的值。REINITIAL 共用该协议；当前没有 resumed run，因此与 INITIAL 没有行为差异。
 
-每个调用点和数组元素拥有独立的 Run 内结果槽；普通变量不增加初始值/当前值双份缓存。CachedValueNode 不写回自身或 Document/Plan AST，Plan 保持不可变且可安全移动，结果槽随 Run 状态释放。INITIAL/REINITIAL 不参与 Delay 微分速率或历史推进，也不需要 Delay N 的历史缓冲；带状态宏仍明确拒绝。ACTIVE INITIAL 不在当前实现范围内。
+每个调用点和数组元素拥有独立的 Run 内结果槽；普通变量不增加初始值/当前值双份缓存。CachedValueNode 不写回自身或 Document/Plan AST，Plan 保持不可变且可安全移动，结果槽随 Run 状态释放。INITIAL/REINITIAL 不参与 Delay 微分速率或历史推进，也不需要 Delay N 的历史缓冲。宏在静态展开后使用同一 CachedValue 协议，每个静态调用实例和数组元素独立分配。ACTIVE INITIAL 不在当前实现范围内。
 
 SAMPLE IF TRUE 每次求值先读条件：条件为真才读取并保存 input，条件为假且尚未采样时才读取 initial，其余情况只返回缓存。它必须作为整个右端公式，数组元素分别保存状态；RK 中间阶段允许更新，但 Run 只保存完整 DT 的报告值。
 
-PREVIOUS 首参数必须是绑定的模型变量，第二参数提供首个 DT 的初始值。CompiledFormula 登记 Previous 调用；每个完整 DT 的积分阶段全部结束后，Runner 重新选择本 DT 已完成的变量值表和 DelayState，再读取首参数并写入缓存，下一 DT 才可见。不得沿用 RK 最后一个阶段的 target/time，也不得在中间阶段推进。数组按当前元素槽提交，条件短路的调用同样参与整步推进。XMILE 的 SELF 自反馈和带状态宏仍待独立依赖断环设计。
+PREVIOUS 首参数必须是绑定的模型变量，第二参数提供首个 DT 的初始值。CompiledFormula 登记 Previous 调用；每个完整 DT 的积分阶段全部结束后，Runner 重新选择本 DT 已完成的变量值表和 DelayState，再读取首参数并写入缓存，下一 DT 才可见。不得沿用 RK 最后一个阶段的 target/time，也不得在中间阶段推进。数组按当前元素槽提交，条件短路的调用同样参与整步推进。宏展开变量同样是绑定的模型变量；XMILE 的 SELF 自反馈仍待独立依赖断环设计。
 
 ### 6.3 每个求值点
 

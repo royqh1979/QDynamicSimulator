@@ -8,7 +8,7 @@
 
 Vensim 文档明确描述宏展开、内部变量生成及唯一命名；PySD 对自递归在对象初始化阶段直接溢出。当前运行时 MacroCallNode/Frame 体系既不符合普通宏展开语义，也无法合理定义带状态宏。继续为它增加动态状态身份只会形成第二套不兼容模型。
 
-目标是：**Document 中的宏定义只作为源码和持久化表示；所有执行路径先完成静态展开，展开后的 Document 不再包含宏调用。**直接和间接自递归在编译期明确拒绝，不保留运行时递归兼容层。
+目标是：**Document 中的宏定义只作为源码和持久化表示；所有执行路径先完成静态展开，ExpandedModel 不再包含宏调用。**直接和间接自递归在编译期明确拒绝，不保留运行时递归兼容层。
 
 ## 2. 唯一权威与对象边界
 
@@ -98,7 +98,7 @@ Delay/CachedValue/IntegratedState 的 ModelVariable 输出目标和现有普通�
 - 实参和随机表达式只求值一次；共享中间值不重复计算。
 - 参数/主返回非法输出目标、重复输出目标、嵌套重复写入、未知宏和参数个数错误。
 - 直接/间接自递归均在编译期报告 `recursive-macro`，不进入运行时。
-- 源 Document、宏定义和持久化不变；Plan/Runner 使用同一展开 Document，移动 Plan 后引用仍有效。
+- 源 Document、宏定义和持久化不变；Plan 自持有 ExpandedModel，Runner 只使用 Plan，移动 Plan 后内部引用仍有效。
 - 现有无宏公式、Lookup、Delay、Stock/Flow、数组、错误和取消行为不回退。
 
 ## 7. 性能与验收边界
@@ -129,3 +129,11 @@ Delay/CachedValue/IntegratedState 的 ModelVariable 输出目标和现有普通�
 两项 checksum 分别保持 12000 和 4000。专项 TestMacroExpansion 5/5、TestSimulation 39/39、TestMacros 9/9 通过。该修正只消除重复全表重建，不改变运行期求值路径。
 
 增量索引修改后，Release `all-test-targets all-profile-targets` 构建及 CTest 18/18 通过；Debug 同样构建成功。首次 Debug CTest 因未设置动态 Qt 运行路径全部以 `0xc0000135` 启动失败，加入 `D:/qt/qt5-debug-64/bin` 并使用 offscreen 后 18/18 通过；没有修改测试或生产代码处理该环境问题。
+
+## 9. 最终结论
+
+- 正式设计已同步到 `call-resolution.md`、`formula-analysis.md`、`simulation.md`、`simulation-ui.md`、`stateful-functions.md`、`array-access-and-computation.md`、`object-lifetime.md` 等当前文档，NEWS 已补充用户可见变化。
+- 主 profile 记录见 `docs/profile/static-macro-expansion.md`。状态宏相对等价直接 INTEG 的三轮均值成本为标量 Euler +18.4%、数组 Euler +33.8%、标量 RK4 +19.6%、数组 RK4 +33.9%，主要来自实际展开变量及历史记录。没有发现新的重复全表重建类异常，不继续扩大性能修改。
+- 数组测试专用展开求值辅助的分配不视为生产热点；生产数组状态以 IntegratedState 对照为准。内部展开变量是否保留用户可见历史如需调整，必须另立设计，不在本次收尾中删除。
+- 文档审查同时修正了“随机、延迟、历史状态未实现”的过时表述：这些功能已分别实现，Queue/Conveyor 仍是未实现的独立分类。
+- Release 和 Debug 全量构建与 CTest 均已通过。最终工作为文档、临时产物清理和合并收尾，不再增加生产功能。
