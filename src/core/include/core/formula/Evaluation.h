@@ -121,7 +121,13 @@ public:
     Mark mark() const { return {m_valueCount, m_arena->mark(), m_frameCount}; }
     void restore(const Mark &mark);
     bool pushValue(Value value);
+    bool pushLocalValue(Value value);
     bool pushSlot(ValueSlot slot);
+    ValueSlot slot(std::size_t index) const { return std::get<ValueSlot>(m_values[index]); }
+    Value &directValue(std::size_t index);
+    const Value &directValue(std::size_t index) const;
+    Value &slotValue(std::size_t index);
+    const Value &slotValue(std::size_t index) const;
     Value &value(std::size_t index);
     const Value &value(std::size_t index) const;
     bool pushFrame(std::size_t base, const MacroDefinition *source);
@@ -136,51 +142,6 @@ private:
     std::size_t m_valueCount = 0;
     std::array<Frame, maximumFrameDepth> m_frames {};
     std::size_t m_frameCount = 0;
-};
-
-struct OutputReference {
-    Value *target = nullptr;
-    std::size_t element = 0;
-    bool hasElement = false;
-};
-
-class OutputReferenceStack
-{
-public:
-    static constexpr std::size_t bytesPerMebibyte = 1024 * 1024;
-    static constexpr std::size_t storageBytes = bytesPerMebibyte;
-    static constexpr std::size_t capacity = storageBytes / sizeof(OutputReference);
-
-    struct Mark {
-        std::size_t values = 0;
-        std::size_t frameBase = 0;
-        std::size_t previousFrameBase = 0;
-    };
-
-    OutputReferenceStack() = default;
-    ~OutputReferenceStack();
-    OutputReferenceStack(const OutputReferenceStack &) = delete;
-    OutputReferenceStack &operator=(const OutputReferenceStack &) = delete;
-    OutputReferenceStack(OutputReferenceStack &&other) noexcept;
-    OutputReferenceStack &operator=(OutputReferenceStack &&other) noexcept;
-
-    Mark mark() const { return {m_count, m_frameBase, m_previousFrameBase}; }
-    void restore(Mark mark);
-    void pushFrame() {
-        m_previousFrameBase = m_frameBase;
-        m_frameBase = m_count;
-    }
-    bool push(OutputReference value);
-    const OutputReference &reference(std::size_t index) const { return m_values[index]; }
-    const OutputReference &output(std::size_t position) const { return m_values[m_frameBase + position]; }
-    const OutputReference &outerOutput(std::size_t position) const { return m_values[m_previousFrameBase + position]; }
-    std::size_t count() const { return m_count; }
-
-private:
-    OutputReference *m_values = nullptr;
-    std::size_t m_count = 0;
-    std::size_t m_frameBase = 0;
-    std::size_t m_previousFrameBase = 0;
 };
 
 class RandomStreamState
@@ -270,7 +231,7 @@ struct EvaluationContext {
     MacroReader readMacro;
     mutable ValueArena valueArena;
     mutable ExecutionStack executionStack;
-    mutable OutputReferenceStack outputReferences;
+    StateSlot stateBase = 0;
     mutable RandomStreamState randomStreams;
     const QVector<DelayPlan> *delayPlans = nullptr;
     QVector<double> *delayLevels = nullptr;
@@ -299,6 +260,32 @@ struct EvaluationResult {
     QString error;
     SourceSpan errorSpan;
 };
+
+#ifdef QDS_PROFILE_MACRO_TIMING
+enum class MacroProfilePhase {
+    Invoke,
+    Arguments,
+    Setup,
+    Main,
+    Outputs,
+    Assignment,
+    Count
+};
+
+void resetMacroProfileTimes();
+QVector<quint64> macroProfileTimes();
+
+class MacroProfileTimer
+{
+public:
+    explicit MacroProfileTimer(MacroProfilePhase phase);
+    ~MacroProfileTimer();
+
+private:
+    MacroProfilePhase m_phase;
+    quint64 m_start;
+};
+#endif
 
 EvaluationResult evaluateFormula(const FormulaNode *node, const EvaluationContext &context);
 

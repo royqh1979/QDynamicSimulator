@@ -1219,7 +1219,7 @@ bool MdlFile::importText(const QString &text, Document &document, QString *error
             }
             for (const QString &argument : splitOutside(outputArguments, ',')) {
                 if (!argument.trimmed().isEmpty())
-                    macro.outputs.push_back({unquote(argument), {}});
+                    macro.outputs.push_back({unquote(argument)});
             }
             int mainEquations = 0;
             bool terminated = false;
@@ -1242,30 +1242,14 @@ bool MdlFile::importText(const QString &text, Document &document, QString *error
                 const Assignment assignment = parseAssignment(splitOutside(macroRecord, '~').value(0));
                 if (assignment.left.isEmpty())
                     continue;
-                const QString target = normalizeIdentifier(unquote(assignment.left));
-                if (target == normalizeIdentifier(name)) {
-                    macro.equation = cleanExpression(assignment.right);
+                const QString target = unquote(assignment.left);
+                if (normalizeIdentifier(target) == normalizeIdentifier(name))
                     ++mainEquations;
-                    continue;
-                }
-                bool output = false;
-                for (MacroOutputData &entry : macro.outputs) {
-                    if (normalizeIdentifier(entry.displayName) == target) {
-                        entry.equation = cleanExpression(assignment.right);
-                        output = true;
-                        break;
-                    }
-                }
-                if (!output)
-                    return fail(errorMessage, QStringLiteral("Macro internal variables are not supported: %1").arg(name));
+                macro.equations.push_back({target, cleanExpression(assignment.right)});
             }
-            if (!terminated || mainEquations != 1 || macro.equation.isEmpty()) {
+            if (!terminated || mainEquations != 1) {
                 return fail(errorMessage, QStringLiteral("Invalid macro definition: %1 (equations=%2, terminated=%3)")
                     .arg(name).arg(mainEquations).arg(terminated));
-            }
-            for (const MacroOutputData &output : macro.outputs) {
-                if (output.equation.isEmpty())
-                    return fail(errorMessage, QStringLiteral("Missing macro output equation: %1").arg(name));
             }
             macros.push_back(std::move(macro));
             continue;
@@ -1390,9 +1374,16 @@ bool MdlFile::importText(const QString &text, Document &document, QString *error
         QVector<Symbol> localSymbols = globalSymbols;
         for (const MacroParameterData &parameter : macro.parameters)
             localSymbols.push_back({parameter.displayName, normalizeIdentifier(parameter.displayName)});
-        if (!normalizeInPlace(macro.equation, sortedSymbols(std::move(localSymbols)), errorMessage))
-            return false;
-        if (macro.equation.isEmpty() || !parsed.defineMacro(std::move(macro)))
+        for (const MacroOutputData &output : macro.outputs)
+            localSymbols.push_back({output.displayName, normalizeIdentifier(output.displayName)});
+        for (const MacroEquationData &equation : macro.equations)
+            localSymbols.push_back({equation.displayName, normalizeIdentifier(equation.displayName)});
+        const QVector<Symbol> symbols = sortedSymbols(std::move(localSymbols));
+        for (MacroEquationData &equation : macro.equations) {
+            if (!normalizeInPlace(equation.equation, symbols, errorMessage))
+                return false;
+        }
+        if (macro.equations.empty() || !parsed.defineMacro(std::move(macro)))
             return fail(errorMessage, QStringLiteral("Invalid or duplicate macro definition"));
     }
 

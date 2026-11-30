@@ -344,10 +344,18 @@ AnalysisReport analyzeDocument(const Document &document)
         QSet<QString> locals;
         for (const MacroParameter &parameter : definition.parameters())
             locals.insert(parameter.nameKey());
-        const ResolutionTarget body = resolveFormula(document, result, 0, definition.formula(), locals);
+        for (const MacroEquation &equation : definition.equations())
+            locals.insert(equation.nameKey());
         MacroDependencies dependencies;
-        dependencies.references = body.references;
-        dependencies.calls = body.macroCalls;
+        for (const MacroEquation &equation : definition.equations()) {
+            const ResolutionTarget body = resolveFormula(document, result, 0, equation.formula(), locals);
+            dependencies.references.unite(body.references);
+            dependencies.calls.unite(body.macroCalls);
+        }
+        if (!macroExecutionOrder(definition).acyclic) {
+            result.addIssue(0, IssueSeverity::Error, "Macro contains an algebraic dependency cycle: " + definition.displayName(),
+                "macro-algebraic-cycle", {});
+        }
         for (int index = 0; index < definition.parameters().size(); ++index) {
             QSet<QString> defaultLocals;
             for (int previous = 0; previous < index; ++previous)

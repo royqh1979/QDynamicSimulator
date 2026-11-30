@@ -436,7 +436,7 @@ void TestMdlFile::macroModel()
     QCOMPARE(document.macros().size(), std::size_t(1));
     const MacroDefinition &macro = *document.macros().begin();
     QCOMPARE(macro.displayName(), QString("EXPRESSION MACRO"));
-    QCOMPARE(macro.equation(), QString("input * parameter"));
+    QCOMPARE(macro.equations().front().formula().source(), QString("input * parameter"));
     const ModelElement *output = document.findByName("macro output");
     QVERIFY(output);
     QCOMPARE(output->equation(), QString("\"EXPRESSION MACRO\"(\"macro input\",\"macro parameter\")"));
@@ -451,6 +451,18 @@ void TestMdlFile::macroModel()
     const EvaluationResult result = evaluateFormula(output->formula().root(), context);
     QVERIFY(result.value);
     QCOMPARE(std::get<double>(*result.value), 5.5);
+
+    Document multi = import(QStringLiteral(":MACRO: M(x)\nM=x+internal value~~|\ninternal value=3~~|\n:END OF MACRO:\ny=M(2)~~|"));
+    const MacroDefinition &withLocal = *multi.macros().begin();
+    QCOMPARE(withLocal.equations().size(), std::size_t(2));
+    QCOMPARE(withLocal.equations()[0].formula().source(), QString("x+\"internal value\""));
+    const ModelElement *evaluated = multi.findByName("y");
+    QVERIFY(evaluated);
+    EvaluationContext localContext;
+    localContext.readMacro = makeMacroReader(multi);
+    const EvaluationResult localResult = evaluateFormula(evaluated->formula().root(), localContext);
+    QVERIFY(localResult.value);
+    QCOMPARE(std::get<double>(*localResult.value), 5.0);
 }
 
 void TestMdlFile::specialCharacterModel()
@@ -536,7 +548,6 @@ void TestMdlFile::invalidInput_data()
     QTest::newRow("duplicate array element") << QStringLiteral("d:a,b~~|\nx[a]=1~~|\nx[a]=2~~|");
     QTest::newRow("exception") << QStringLiteral("d:a,b~~|\nx[d]:EXCEPT:[a]=1~~|\nx[a]=2~~|");
     QTest::newRow("mapping") << QStringLiteral("d:a,b->other~~|\nx=1~~|");
-    QTest::newRow("macro internal") << QStringLiteral(":MACRO: M(x)\nM=x~~|\ninternal=1~~|\n:END OF MACRO:\ny=M(1)~~|");
     QTest::newRow("bad integ") << QStringLiteral("x=INTEG(1)~~|");
     QTest::newRow("bad control") << QStringLiteral("x=1~~|\nFINAL TIME=unknown~~|");
     QTest::newRow("unterminated quote") << QStringLiteral("x=\"unterminated~~|");

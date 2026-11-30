@@ -39,13 +39,27 @@ struct MacroParameterData {
 
 struct MacroOutputData {
     QString displayName;
+};
+
+struct MacroEquationData {
+    QString displayName;
     QString equation;
 };
 
 struct MacroDefinitionData {
+    MacroDefinitionData() = default;
+    MacroDefinitionData(QString name, std::vector<MacroParameterData> parameters, QString equation,
+        std::vector<MacroOutputData> outputs = {})
+        : displayName(std::move(name))
+        , parameters(std::move(parameters))
+        , outputs(std::move(outputs))
+    {
+        equations.push_back({displayName, std::move(equation)});
+    }
+
     QString displayName;
     std::vector<MacroParameterData> parameters;
-    QString equation;
+    std::vector<MacroEquationData> equations;
     std::vector<MacroOutputData> outputs;
 };
 
@@ -73,7 +87,24 @@ private:
 class MacroOutput
 {
 public:
-    MacroOutput(QString displayName, QString nameKey, Formula formula)
+    MacroOutput(QString displayName, QString nameKey)
+        : m_displayName(std::move(displayName))
+        , m_nameKey(std::move(nameKey))
+    {
+    }
+
+    const QString &displayName() const { return m_displayName; }
+    const QString &nameKey() const { return m_nameKey; }
+
+private:
+    QString m_displayName;
+    QString m_nameKey;
+};
+
+class MacroEquation
+{
+public:
+    MacroEquation(QString displayName, QString nameKey, Formula formula)
         : m_displayName(std::move(displayName))
         , m_nameKey(std::move(nameKey))
         , m_formula(std::move(formula))
@@ -93,12 +124,12 @@ private:
 class MacroDefinition
 {
 public:
-    MacroDefinition(QString displayName, QString nameKey, std::vector<MacroParameter> parameters, Formula formula,
-        std::vector<MacroOutput> outputs = {})
+    MacroDefinition(QString displayName, QString nameKey, std::vector<MacroParameter> parameters,
+        std::vector<MacroEquation> equations, std::vector<MacroOutput> outputs = {})
         : m_displayName(std::move(displayName))
         , m_nameKey(std::move(nameKey))
         , m_parameters(std::move(parameters))
-        , m_formula(std::move(formula))
+        , m_equations(std::move(equations))
         , m_outputs(std::move(outputs))
     {
     }
@@ -112,8 +143,7 @@ public:
     const QString &nameKey() const { return m_nameKey; }
     const std::vector<MacroParameter> &parameters() const { return m_parameters; }
     const std::vector<MacroOutput> &outputs() const { return m_outputs; }
-    const Formula &formula() const { return m_formula; }
-    const QString &equation() const { return m_formula.source(); }
+    const std::vector<MacroEquation> &equations() const { return m_equations; }
 
     MacroSignature signature() const { return {nameKey(), int(parameters().size()), int(outputs().size()) + 1}; }
 
@@ -129,11 +159,12 @@ public:
     {
         MacroDefinitionData result;
         result.displayName = displayName();
-        result.equation = equation();
         for (const MacroParameter &parameter : parameters())
             result.parameters.push_back({parameter.displayName(), parameter.defaultEquation()});
+        for (const MacroEquation &equation : equations())
+            result.equations.push_back({equation.displayName(), equation.formula().source()});
         for (const MacroOutput &output : outputs())
-            result.outputs.push_back({output.displayName(), output.formula().source()});
+            result.outputs.push_back({output.displayName()});
         return result;
     }
 
@@ -141,9 +172,16 @@ private:
     QString m_displayName;
     QString m_nameKey;
     std::vector<MacroParameter> m_parameters;
-    Formula m_formula;
+    std::vector<MacroEquation> m_equations;
     std::vector<MacroOutput> m_outputs;
 };
+
+struct MacroExecutionOrder {
+    QVector<std::size_t> equations;
+    bool acyclic = false;
+};
+
+MacroExecutionOrder macroExecutionOrder(const MacroDefinition &definition);
 
 class MacroRange
 {

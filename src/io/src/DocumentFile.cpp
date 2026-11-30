@@ -465,10 +465,14 @@ void writeNativeMacros(QXmlStreamWriter &writer, const core::Document &document)
         for (const core::MacroOutput &output : macro.outputs()) {
             writer.writeStartElement(QStringLiteral("output"));
             writer.writeAttribute(QStringLiteral("name"), output.displayName());
-            writer.writeTextElement(QStringLiteral("eqn"), output.formula().source());
             writer.writeEndElement();
         }
-        writer.writeTextElement(QStringLiteral("eqn"), macro.equation());
+        for (const core::MacroEquation &equation : macro.equations()) {
+            writer.writeStartElement(QStringLiteral("eqn"));
+            writer.writeAttribute(QStringLiteral("target"), equation.displayName());
+            writer.writeCharacters(equation.formula().source());
+            writer.writeEndElement();
+        }
         writer.writeEndElement();
     }
     writer.writeEndElement();
@@ -653,15 +657,11 @@ bool parseNativeMacros(QXmlStreamReader &reader, core::Document &document)
             } else if (reader.name() == QStringLiteral("output")) {
                 core::MacroOutputData output;
                 output.displayName = reader.attributes().value(QStringLiteral("name")).toString();
-                while (reader.readNext() != QXmlStreamReader::Invalid) {
-                    if (reader.isEndElement() && reader.name() == QStringLiteral("output"))
-                        break;
-                    if (reader.isStartElement() && reader.name() == QStringLiteral("eqn"))
-                        output.equation = reader.readElementText();
-                }
                 macro.outputs.push_back(std::move(output));
+                reader.skipCurrentElement();
             } else if (reader.name() == QStringLiteral("eqn")) {
-                macro.equation = reader.readElementText();
+                macro.equations.push_back({reader.attributes().value(QStringLiteral("target")).toString(),
+                    reader.readElementText()});
             } else {
                 reader.skipCurrentElement();
             }

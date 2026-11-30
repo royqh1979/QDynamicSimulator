@@ -41,7 +41,7 @@ enum class ReferenceTargetKind {
     Dimension,
     DimensionElement,
     MacroParameter,
-    MacroOutput,
+    MacroLocal,
     Time,
     Dt,
     StartTime,

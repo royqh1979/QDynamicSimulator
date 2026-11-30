@@ -10,8 +10,46 @@
 #include <functional>
 #include <limits>
 #include <utility>
+#ifdef QDS_PROFILE_SIMULATION_TIMING
+#include <array>
+#include <x86intrin.h>
+#endif
 
 namespace qds::core {
+
+#ifdef QDS_PROFILE_SIMULATION_TIMING
+std::array<quint64, static_cast<std::size_t>(SimulationProfilePhase::Count)> simulationTimes {};
+
+void resetSimulationProfileTimes()
+{
+    simulationTimes.fill(0);
+}
+
+QVector<quint64> simulationProfileTimes()
+{
+    return QVector<quint64>(simulationTimes.begin(), simulationTimes.end());
+}
+
+class SimulationProfileTimer
+{
+public:
+    explicit SimulationProfileTimer(SimulationProfilePhase phase)
+        : m_phase(phase)
+        , m_start(__rdtsc())
+    {
+    }
+
+    ~SimulationProfileTimer()
+    {
+        simulationTimes[static_cast<std::size_t>(m_phase)] += __rdtsc() - m_start;
+    }
+
+private:
+    SimulationProfilePhase m_phase;
+    quint64 m_start;
+};
+#endif
+
 namespace {
 
 void addIssue(SimulationCompileResult &result, EntityId id, const QString &message, const QString &code,
@@ -323,7 +361,8 @@ void scanSupportedCalls(const Document &document, const FormulaNode *node, Entit
             const QString key = call->nameKey() + "/" + QString::number(call->argumentCount());
             if (macro && !visitedMacros.contains(key)) {
                 visitedMacros.insert(key);
-                scanSupportedCalls(document, macro->formula().root(), owner, result, visitedMacros);
+                for (const MacroEquation &equation : macro->equations())
+                    scanSupportedCalls(document, equation.formula().root(), owner, result, visitedMacros);
                 for (int index = int(call->argumentCount()); index < macro->parameters().size(); ++index) {
                     scanSupportedCalls(document, macro->parameters()[index].defaultFormula().root(), owner, result,
                         visitedMacros);
@@ -536,7 +575,7 @@ struct VariableState {
 
     Value &value(StateSlot slot) { return arena->value(base + slot); }
     const Value &value(StateSlot slot) const { return arena->value(base + slot); }
-#ifndef QT_NO_DEBUG
+#ifdef QT_DEBUG
     QVector<bool> initialized;
 #endif
 };
@@ -775,18 +814,30 @@ public:
         for (const MacroDefinition &macro : m_document.macros()) {
             CompiledMacroDefinition *compiled = m_plan.m_macros.find(macro.signature())->second.get();
             SimulationMacroDependencies dependencies;
+            m_parameters.clear();
             m_locals.clear();
+            m_mainName = macro.nameKey();
             for (int index = 0; index < macro.parameters().size(); ++index)
-                m_locals.insert(macro.parameters()[index].nameKey(), index);
-            m_outputLocals.clear();
-            for (int index = 0; index < macro.outputs().size(); ++index)
-                m_outputLocals.insert(macro.outputs()[index].nameKey(), index);
+                m_parameters.insert(macro.parameters()[index].nameKey(), index);
+            std::size_t mainIndex = 0;
+            for (std::size_t index = 0; index < macro.equations().size(); ++index) {
+                if (macro.equations()[index].nameKey() == macro.nameKey())
+                    mainIndex = index;
+            }
+            compiled->m_mainEquation = mainIndex;
+            for (int index = 0; index < macro.equations().size(); ++index) {
+                const MacroEquation &equation = macro.equations()[index];
+                const std::size_t slot = macro.parameters().size() + index - (index > mainIndex ? 1 : 0);
+                if (index != mainIndex)
+                    m_locals.insert(equation.nameKey(), slot);
+            }
             for (const MacroOutput &output : macro.outputs()) {
-                if (hasNestedOutputTarget(macro.formula().root(), output.nameKey())
-                    || hasNestedOutputTarget(output.formula().root(), output.nameKey())) {
-                    addIssue(result, 0, "Macro output is written more than once: " + output.displayName(),
-                        "duplicate-output-write", output.formula().root()->span());
-                    return false;
+                for (const MacroEquation &equation : macro.equations()) {
+                    if (hasNestedOutputTarget(equation.formula().root(), output.nameKey())) {
+                        addIssue(result, 0, "Macro output is written more than once: " + output.displayName(),
+                            "duplicate-output-write", equation.formula().root()->span());
+                        return false;
+                    }
                 }
             }
             for (const MacroParameter &parameter : macro.parameters()) {
@@ -799,24 +850,46 @@ public:
                 dependencies.defaultCalls.push_back(m_lastMacroCalls);
                 compiled->m_parameters.push_back(std::move(compiledParameter));
             }
-            compiled->m_formula = compileFormula(macro.formula());
-            if (!checkFormula(macro.formula(), compiled->m_formula, 0, result))
-                return false;
-            dependencies.references = m_lastReferences;
-            dependencies.calls = m_lastMacroCalls;
-            for (const MacroOutput &output : macro.outputs()) {
-                CompiledFormula compiledOutput = compileFormula(output.formula());
-                if (!checkFormula(output.formula(), compiledOutput, 0, result))
+            for (const MacroEquation &equation : macro.equations()) {
+                CompiledFormula compiledEquation = compileFormula(equation.formula());
+                if (!checkFormula(equation.formula(), compiledEquation, 0, result))
                     return false;
                 dependencies.references.unite(m_lastReferences);
                 dependencies.calls.unite(m_lastMacroCalls);
-                compiled->m_outputs.push_back(std::move(compiledOutput));
+                compiled->m_equations.push_back(std::move(compiledEquation));
+            }
+            compiled->m_outputCount = macro.outputs().size();
+            compiled->m_outputPositions.fill(CompiledMacroDefinition::noOutput, macro.equations().size());
+            for (std::size_t position = 0; position < macro.outputs().size(); ++position) {
+                const MacroOutput &output = macro.outputs()[position];
+                for (std::size_t index = 0; index < macro.equations().size(); ++index) {
+                    if (macro.equations()[index].nameKey() == output.nameKey()) {
+                        compiled->m_outputPositions[index] = position;
+                        break;
+                    }
+                }
+            }
+            const MacroExecutionOrder order = macroExecutionOrder(macro);
+            if (!order.acyclic) {
+                addIssue(result, 0, "Macro contains an algebraic dependency cycle: " + macro.displayName(),
+                    "macro-algebraic-cycle", {});
+                return false;
+            }
+            compiled->m_evaluationOrder = order.equations;
+            for (const MacroEquation &equation : macro.equations()) {
+                const bool output = std::any_of(macro.outputs().begin(), macro.outputs().end(),
+                    [&equation](const MacroOutput &candidate) { return candidate.nameKey() == equation.nameKey(); });
+                if (equation.nameKey() != macro.nameKey() && !output) {
+                    m_plan.m_localValueCapacity = ValueArena::defaultLocalValueCapacity;
+                    break;
+                }
             }
             m_macroDependencies.insert(macro.signature(), std::move(dependencies));
         }
         m_inMacro = false;
+        m_parameters.clear();
         m_locals.clear();
-        m_outputLocals.clear();
+        m_mainName.clear();
         for (const ModelElement &element : m_document.model().elements()) {
             if (element.kind() == ElementKind::Lookup)
                 continue;
@@ -967,12 +1040,14 @@ private:
 
     std::unique_ptr<FormulaNode> reference(const ReferenceNode &node)
     {
-        if (m_outputLocals.contains(node.nameKey())) {
-            return std::make_unique<BoundReferenceNode>(ReferenceTargetKind::MacroOutput, node.nameKey(), 0,
-                m_outputLocals.value(node.nameKey()), node.span());
+        if (m_parameters.contains(node.nameKey())) {
+            return std::make_unique<LocalReferenceNode>(ReferenceTargetKind::MacroParameter, node.nameKey(),
+                m_parameters.value(node.nameKey()), node.span());
         }
-        if (m_locals.contains(node.nameKey()))
-            return std::make_unique<LocalReferenceNode>(node.nameKey(), m_locals.value(node.nameKey()), node.span());
+        if (m_locals.contains(node.nameKey())) {
+            return std::make_unique<LocalReferenceNode>(ReferenceTargetKind::MacroLocal, node.nameKey(),
+                m_locals.value(node.nameKey()), node.span());
+        }
         if (const FunctionSignature *signature = findFunctionSignature(node.nameKey());
             signature && signature->minArguments == 0 && signature->maxArguments == 0) {
             switch (signature->id) {
@@ -1037,14 +1112,14 @@ private:
             const auto *reference = static_cast<const ReferenceNode *>(output);
             BoundOutputTarget target;
             QString key;
-            if (m_outputLocals.contains(reference->nameKey())) {
-                target.kind = OutputTargetKind::MacroOutput;
-                target.output = m_outputLocals.value(reference->nameKey());
-                key = QStringLiteral("output:%1").arg(target.output);
-            } else if (m_locals.contains(reference->nameKey())) {
+            if (m_locals.contains(reference->nameKey())) {
                 target.kind = OutputTargetKind::MacroLocal;
                 target.slot = m_locals.value(reference->nameKey());
                 key = QStringLiteral("local:%1").arg(target.slot);
+            } else if (m_parameters.contains(reference->nameKey()) || reference->nameKey() == m_mainName) {
+                addIssue(*m_result, m_owner, "Output argument must be a writable macro local",
+                    "invalid-output-target", reference->span());
+                return false;
             } else if (const ModelElement *model = m_document.findByName(reference->nameKey())) {
                 target.kind = OutputTargetKind::ModelVariable;
                 target.state = m_plan.m_stateSlots.value(model->id());
@@ -1291,8 +1366,9 @@ private:
     QSet<SimulationMacroCall> m_lastMacroCalls;
     QSet<SimulationMacroCall> m_lastInitializationMacroCalls;
     QMap<MacroSignature, SimulationMacroDependencies> m_macroDependencies;
+    QHash<QString, int> m_parameters;
     QHash<QString, int> m_locals;
-    QHash<QString, int> m_outputLocals;
+    QString m_mainName;
     QHash<EntityId, EntityId> m_outputProducers;
     QVector<QString> m_dimensions;
     QVector<std::size_t> m_shape;
@@ -1339,7 +1415,8 @@ SimulationCompileResult compileSimulation(const Document &document)
     if (!settings.isValid())
         addIssue(result, 0, "Simulation settings are invalid", "invalid-simulation-settings");
     for (const MacroDefinition &macro : document.macros()) {
-        appendFormulaIssues(result, 0, macro.formula());
+        for (const MacroEquation &equation : macro.equations())
+            appendFormulaIssues(result, 0, equation.formula());
         for (const MacroParameter &parameter : macro.parameters())
             appendFormulaIssues(result, 0, parameter.defaultFormula());
     }
@@ -1610,6 +1687,11 @@ SimulationRunner::SimulationRunner(const Document &document, const SimulationPla
 
 SimulationRun SimulationRunner::run(const Cancellation &cancelled)
 {
+#ifdef QDS_PROFILE_SIMULATION_TIMING
+    SimulationProfileTimer runTimer(SimulationProfilePhase::Run);
+    std::optional<SimulationProfileTimer> setupTimer;
+    setupTimer.emplace(SimulationProfilePhase::Setup);
+#endif
     SimulationRun run;
     run.m_settings = m_plan.settings();
     run.m_canonicalArrayStorage = true;
@@ -1633,7 +1715,7 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
         return run;
     }
     VariableState values {&context.valueArena, context.valueArena.globalBase(0)};
-#ifndef QT_NO_DEBUG
+#ifdef QT_DEBUG
     values.initialized.fill(false, m_plan.m_outputOrder.size());
 #endif
     DelayState delayState;
@@ -1664,7 +1746,7 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
             values.value(slot) = ArrayValue {layout->dimensions(), layout->shape(),
                 QVector<double>(static_cast<int>(layout->count()), 0.0)};
         }
-#ifndef QT_NO_DEBUG
+#ifdef QT_DEBUG
         values.initialized[slot] = true;
 #endif
     }
@@ -1722,7 +1804,7 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
     context.readState = [&resolved](StateSlot slot) -> std::optional<Value> {
         if (slot >= resolved.target->arena->globalCount())
             return std::nullopt;
-#ifndef QT_NO_DEBUG
+#ifdef QT_DEBUG
         Q_ASSERT(resolved.target->initialized[slot]);
 #endif
         return resolved.target->value(slot);
@@ -1730,7 +1812,7 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
     context.writeStateSlot = [&resolved](StateSlot slot) -> Value * {
         if (slot >= resolved.target->arena->globalCount())
             return nullptr;
-#ifndef QT_NO_DEBUG
+#ifdef QT_DEBUG
         Q_ASSERT(resolved.target->initialized[slot]);
 #endif
         return &resolved.target->value(slot);
@@ -1739,6 +1821,7 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
                                IntegratedStateState &integrated) {
         resolved.target = &target;
         resolved.delays = &delays;
+        context.stateBase = target.base;
         context.integratedStateValues = &integrated.values;
         context.integratedStateInputs = &integrated.inputs;
         context.integratedStateAverageTimes = &integrated.averageTimes;
@@ -1755,13 +1838,18 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
     };
     const auto copyState = [](const VariableState &source, VariableState &target) {
         target.arena->copyGlobals(source.base, target.base);
-#ifndef QT_NO_DEBUG
+#ifdef QT_DEBUG
         target.initialized = source.initialized;
 #endif
     };
     const auto evaluate = [&](const QVector<StateSlot> &order, double time, double dt,
                             VariableState &target, DelayState &delays,
                             IntegratedStateState &integrated) -> std::optional<ModelIssue> {
+#ifdef QDS_PROFILE_SIMULATION_TIMING
+        std::optional<SimulationProfileTimer> profileTimer;
+        if (!context.initialization)
+            profileTimer.emplace(SimulationProfilePhase::Evaluation);
+#endif
         evaluationTime = time;
         context.time = time;
         context.dt = dt;
@@ -1830,7 +1918,7 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
             }
             if (!finiteValue(target.value(stateSlot)))
                 return ModelIssue {id, IssueSeverity::Error, "Simulation formula produced a non-finite value", "non-finite-simulation-value", {}};
-#ifndef QT_NO_DEBUG
+#ifdef QT_DEBUG
             target.initialized[stateSlot] = true;
 #endif
         }
@@ -1989,6 +2077,11 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
 
     if (cancelled && cancelled())
         return stopWithIssue(SimulationRunStatus::Cancelled, 0, "Simulation cancelled", "simulation-cancelled");
+#ifdef QDS_PROFILE_SIMULATION_TIMING
+    setupTimer.reset();
+    {
+        SimulationProfileTimer initializationTimer(SimulationProfilePhase::Initialization);
+#endif
     context.initialization = true;
     std::optional<ModelIssue> initializationIssue = evaluate(
         m_plan.m_initializationOrder, currentTime, m_plan.settings().dt(), values, delayState, integratedState);
@@ -1997,6 +2090,9 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
     context.initialization = false;
     if (initializationIssue)
         return failEvaluation(*initializationIssue);
+#ifdef QDS_PROFILE_SIMULATION_TIMING
+    }
+#endif
 
     const bool hasIntegratedValues = !m_plan.m_stockFlows.empty()
         || std::any_of(m_plan.m_integratedStates.begin(), m_plan.m_integratedStates.end(),
@@ -2019,14 +2115,24 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
         context.inputDt = dt;
         if (const auto issue = evaluate(m_plan.m_evaluationOrder, currentTime, dt, values, delayState, integratedState))
             return failEvaluation(*issue);
+#ifdef QDS_PROFILE_SIMULATION_TIMING
+        std::optional<SimulationProfileTimer> ratesTimer;
+        ratesTimer.emplace(SimulationProfilePhase::Rates);
+#endif
         DelayRateResult delayK1 = delayRates(m_plan.m_delays, delayState, DelayRateStage::ActualStep);
         if (delayK1.issue)
             return failEvaluation(*delayK1.issue);
         const IntegratedRateResult integratedK1 = integratedRates();
         if (integratedK1.issue)
             return failEvaluation(*integratedK1.issue);
+#ifdef QDS_PROFILE_SIMULATION_TIMING
+        ratesTimer.reset();
+#endif
 
         if (firstPoint || currentTime + timeTolerance >= nextSave || remaining <= 0.0) {
+#ifdef QDS_PROFILE_SIMULATION_TIMING
+            SimulationProfileTimer historyTimer(SimulationProfilePhase::History);
+#endif
             if (run.m_times.isEmpty() || run.m_times.back() != currentTime) {
                 run.m_times.push_back(currentTime);
                 for (int index = 0; index < m_plan.m_outputOrder.size(); ++index) {
@@ -2045,6 +2151,10 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
         if (remaining <= 0.0)
             break;
 
+#ifdef QDS_PROFILE_SIMULATION_TIMING
+        {
+            SimulationProfileTimer advanceTimer(SimulationProfilePhase::Advance);
+#endif
         VariableState nextValues {values.arena, values.arena->globalBase(1)};
         if (hasIntegratedValues)
             copyState(values, nextValues);
@@ -2190,12 +2300,15 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
             return failEvaluation(*issue);
         if (hasIntegratedValues) {
             std::swap(values.base, nextValues.base);
-#ifndef QT_NO_DEBUG
+#ifdef QT_DEBUG
             values.initialized.swap(nextValues.initialized);
 #endif
         }
         delayState = std::move(nextDelays);
         integratedState = std::move(nextIntegrated);
+#ifdef QDS_PROFILE_SIMULATION_TIMING
+        }
+#endif
         const double previousTime = currentTime;
         ++stepIndex;
         currentTime = std::min(m_plan.settings().stopTime(),

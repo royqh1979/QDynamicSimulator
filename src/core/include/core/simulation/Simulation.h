@@ -188,6 +188,22 @@ private:
     std::optional<double> m_endTime;
 };
 
+#ifdef QDS_PROFILE_SIMULATION_TIMING
+enum class SimulationProfilePhase {
+    Run,
+    Setup,
+    Initialization,
+    Evaluation,
+    Rates,
+    History,
+    Advance,
+    Count
+};
+
+void resetSimulationProfileTimes();
+QVector<quint64> simulationProfileTimes();
+#endif
+
 class SimulationRunner
 {
 public:

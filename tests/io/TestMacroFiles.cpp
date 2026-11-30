@@ -29,7 +29,7 @@ void verifyMacro(const Document &document)
     QCOMPARE(macro.parameters().size(), std::size_t(2));
     QCOMPARE(macro.parameters()[0].nameKey(), QString("x"));
     QCOMPARE(macro.parameters()[1].defaultEquation(), QString("2"));
-    QCOMPARE(macro.equation(), QString("x * factor"));
+    QCOMPARE(macro.equations().front().formula().source(), QString("x * factor"));
     const ModelElement *output = nullptr;
     for (const ModelElement &entry : document.model().elements()) {
         if (entry.formula().root())
@@ -50,7 +50,7 @@ void TestMacroFiles::macroRoundTrips()
     MacroDefinitionData macro;
     macro.displayName = "Scale";
     macro.parameters = {{"x", {}}, {"factor", "2"}};
-    macro.equation = "x * factor";
+    macro.equations = {{"Scale", "x * factor"}};
     QVERIFY(document.defineMacro(macro));
     const EntityId output = document.createVariable(ElementKind::Variable);
     document.setEquation(output, "Scale(5)");
@@ -76,6 +76,24 @@ void TestMacroFiles::macroRoundTrips()
     Document xmile;
     QVERIFY2(qds::io::XmileFile::importFile(xmilePath, xmile, &error), qPrintable(error));
     verifyMacro(xmile);
+
+    macro.equations = {{"Scale", "x * factor + offset"}, {"offset", "1"}};
+    QVERIFY(document.setMacro(macro));
+    QVERIFY2(qds::io::DocumentFile::save(nativePath, document, workspace, &error), qPrintable(error));
+    Document multiple;
+    QVERIFY2(qds::io::DocumentFile::open(nativePath, multiple, workspace, &error), qPrintable(error));
+    const MacroDefinition &loaded = *multiple.macros().begin();
+    QCOMPARE(loaded.equations().size(), std::size_t(2));
+    QCOMPARE(loaded.equations()[1].displayName(), QString("offset"));
+    const ModelElement *multipleOutput = multiple.findByName("variable1");
+    QVERIFY(multipleOutput);
+    EvaluationContext multipleContext;
+    multipleContext.readMacro = makeMacroReader(multiple);
+    const EvaluationResult multipleResult = evaluateFormula(multipleOutput->formula().root(), multipleContext);
+    QVERIFY(multipleResult.value);
+    QCOMPARE(std::get<double>(*multipleResult.value), 11.0);
+    QVERIFY(!qds::io::XmileFile::exportFile(xmilePath, multiple, &error));
+    QVERIFY(!error.isEmpty());
 }
 
 } // namespace

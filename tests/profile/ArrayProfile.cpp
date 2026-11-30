@@ -68,8 +68,8 @@ int main(int argc, char **argv)
         MacroDefinitionData definition;
         definition.displayName = "Identity" + QString::number(index);
         definition.parameters = {{"x", {}}};
-        definition.equation = index == 1 ? QStringLiteral("x")
-            : QStringLiteral("Identity%1(x)").arg(index - 1);
+        definition.equations = {{definition.displayName, index == 1 ? QStringLiteral("x")
+            : QStringLiteral("Identity%1(x)").arg(index - 1)}};
         if (!document.defineMacro(definition))
             return 3;
     }

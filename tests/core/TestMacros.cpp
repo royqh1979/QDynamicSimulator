@@ -57,6 +57,7 @@ private slots:
     void recursionAndErrors();
     void runtimeScopesAndRecursion();
     void dependencyClosure();
+    void multipleEquations();
     void depthAndModification();
 };
 
@@ -66,7 +67,7 @@ void TestMacros::definitionsAndOverloads()
     MacroDefinitionData scale;
     scale.displayName = "Scale";
     scale.parameters = {parameter("x"), parameter("factor", "2")};
-    scale.equation = "x * factor";
+    scale.equations = {{"Scale", "x * factor"}};
     QVERIFY(document.defineMacro(scale));
     QVERIFY(!document.defineMacro(scale));
 
@@ -109,21 +110,21 @@ void TestMacros::expansionAndEvaluation()
     MacroDefinitionData scale;
     scale.displayName = "Scale";
     scale.parameters = {parameter("x"), parameter("factor", "2")};
-    scale.equation = "x * factor + Offset";
+    scale.equations = {{"Scale", "x * factor + Offset"}};
     QVERIFY(document.defineMacro(scale));
     MacroDefinitionData three = scale;
     three.parameters = {parameter("x"), parameter("factor"), parameter("offset")};
-    three.equation = "x * factor + offset";
+    three.equations = {{"Scale", "x * factor + offset"}};
     QVERIFY(document.defineMacro(three));
     MacroDefinitionData twice;
     twice.displayName = "Twice";
     twice.parameters = {parameter("x")};
-    twice.equation = "Scale(x, 2)";
+    twice.equations = {{"Twice", "Scale(x, 2)"}};
     QVERIFY(document.defineMacro(twice));
     MacroDefinitionData addScaled;
     addScaled.displayName = "AddScaled";
     addScaled.parameters = {parameter("x"), parameter("y", "x * 2")};
-    addScaled.equation = "x + y";
+    addScaled.equations = {{"AddScaled", "x + y"}};
     QVERIFY(document.defineMacro(addScaled));
 
     document.setEquation(output, "Scale(5) + Scale(2, 3) + Scale(1, 2, 3) + Twice(1) + AddScaled(4)");
@@ -147,7 +148,7 @@ void TestMacros::recursionAndErrors()
     MacroDefinitionData factorial;
     factorial.displayName = "Fact";
     factorial.parameters = {parameter("x")};
-    factorial.equation = "IF x <= 1 THEN 1 ELSE x * Fact(x - 1)";
+    factorial.equations = {{"Fact", "IF x <= 1 THEN 1 ELSE x * Fact(x - 1)"}};
     document.defineMacro(factorial);
     document.setEquation(output, "Fact(3)");
     const AnalysisReport analysis = analyzeDocument(document);
@@ -229,8 +230,8 @@ void TestMacros::runtimeScopesAndRecursion()
         MacroDefinitionData identity;
         identity.displayName = "Identity" + QString::number(index);
         identity.parameters = {parameter("x")};
-        identity.equation = index == 1 ? QStringLiteral("x")
-            : QStringLiteral("Identity%1(x)").arg(index - 1);
+        identity.equations = {{identity.displayName, index == 1 ? QStringLiteral("x")
+            : QStringLiteral("Identity%1(x)").arg(index - 1)}};
         QVERIFY(document.defineMacro(identity));
     }
     document.setEquation(output, "Identity24(Values) + 1");
@@ -274,6 +275,52 @@ void TestMacros::dependencyClosure()
     expectScalar(document, explicitArgument, context, 2.0);
 }
 
+void TestMacros::multipleEquations()
+{
+    Document document;
+    const EntityId offset = document.createVariable(ElementKind::Variable);
+    document.rename(offset, "Offset");
+    const EntityId output = document.createVariable(ElementKind::Variable);
+    MacroDefinitionData multi;
+    multi.displayName = "Multi";
+    multi.parameters = {parameter("x")};
+    multi.equations = {
+        {"Multi", "first + second"},
+        {"first", "shared + 1"},
+        {"second", "shared * 2"},
+        {"shared", "x + 1"}
+    };
+    QVERIFY(document.defineMacro(multi));
+    document.setEquation(output, "Multi(2)");
+    expectScalar(document, output, 10.0);
+
+    MacroDefinitionData shadow;
+    shadow.displayName = "ShadowLocal";
+    shadow.equations = {{"ShadowLocal", "Offset + 1"}, {"Offset", "2"}};
+    QVERIFY(document.defineMacro(shadow));
+    document.setEquation(output, "ShadowLocal()");
+    expectScalar(document, output, 3.0);
+
+    MacroDefinitionData cycle;
+    cycle.displayName = "Cycle";
+    cycle.equations = {{"Cycle", "a"}, {"a", "b"}, {"b", "a"}};
+    QVERIFY(document.defineMacro(cycle));
+    QVERIFY(hasIssue(analyzeDocument(document), "macro-algebraic-cycle"));
+    document.setEquation(output, "Cycle()");
+    const EvaluationResult invalid = evaluate(document, output);
+    QVERIFY(!invalid.value);
+    QVERIFY(invalid.error.contains("dependency cycle"));
+
+    MacroDefinitionData duplicate = multi;
+    duplicate.displayName = "Duplicate";
+    duplicate.equations.push_back({"shared", "0"});
+    QVERIFY(!document.defineMacro(duplicate));
+    MacroDefinitionData inputDefinition = multi;
+    inputDefinition.displayName = "InputDefinition";
+    inputDefinition.equations.push_back({"x", "1"});
+    QVERIFY(!document.defineMacro(inputDefinition));
+}
+
 void TestMacros::depthAndModification()
 {
     Document document;
@@ -294,7 +341,7 @@ void TestMacros::depthAndModification()
     expectScalar(document, output, 6.0);
     MacroDefinitionData updated = document.findMacro("Scale", 1)->data();
     updated.parameters[1].defaultEquation = "5";
-    updated.equation = "x + factor";
+    updated.equations = {{"Scale", "x + factor"}};
     QVERIFY(document.setMacro(updated));
     expectScalar(document, output, 8.0);
     MacroDefinitionData missing = updated;

@@ -221,7 +221,7 @@ int main(int argc, char **argv)
     MacroDefinitionData macro;
     macro.displayName = "Scale";
     macro.parameters = {{"x", {}}, {"factor", "2"}};
-    macro.equation = "x * factor + Global";
+    macro.equations = {{"Scale", "x * factor + Global"}};
     if (!macros.defineMacro(std::move(macro)))
         return 17;
     QHash<QString, Value> macroValues {{"global", 10.0}};
@@ -273,7 +273,7 @@ int main(int argc, char **argv)
     MacroDefinitionData recursive;
     recursive.displayName = "Down";
     recursive.parameters = {{"x", {}}};
-    recursive.equation = "IF x <= 0 THEN 0 ELSE Down(x - 1)";
+    recursive.equations = {{"Down", "IF x <= 0 THEN 0 ELSE Down(x - 1)"}};
     if (!recursiveMacros.defineMacro(recursive))
         return 21;
     QVector<EntityId> recursiveOutputs;

@@ -344,7 +344,10 @@ void writeXmileMacros(QXmlStreamWriter &writer, const core::Document &document)
             writer.writeCharacters(parameter.displayName());
             writer.writeEndElement();
         }
-        writer.writeTextElement(QStringLiteral("eqn"), macro.equation());
+        for (const core::MacroEquation &equation : macro.equations()) {
+            if (equation.nameKey() == macro.nameKey())
+                writer.writeTextElement(QStringLiteral("eqn"), equation.formula().source());
+        }
         writer.writeEndElement();
     }
 }
@@ -377,8 +380,8 @@ void writeXmileArrayDefinition(QXmlStreamWriter &writer, const core::Document &d
 QByteArray writeXml(const core::Document &document, QString *errorMessage)
 {
     for (const core::MacroDefinition &macro : document.macros()) {
-        if (!macro.outputs().empty()) {
-            setError(errorMessage, translate("XMILE export of macro output arguments is not supported."));
+        if (!macro.outputs().empty() || macro.equations().size() != 1) {
+            setError(errorMessage, translate("XMILE export requires macros to contain only their main equation."));
             return {};
         }
     }
@@ -581,7 +584,7 @@ bool parseXmileMacro(QXmlStreamReader &reader, core::Document &document, QString
                 parameter.displayName = text;
             macro.parameters.push_back(std::move(parameter));
         } else if (reader.name() == QStringLiteral("eqn")) {
-            macro.equation = reader.readElementText().trimmed();
+            macro.equations.push_back({macro.displayName, reader.readElementText().trimmed()});
         } else {
             reader.skipCurrentElement();
         }
