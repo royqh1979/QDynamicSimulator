@@ -100,6 +100,16 @@ double LookupDefinition::evaluateBackward(double input) const
 
 double LookupDefinition::area(double start, double end) const
 {
+    return areaImpl(start, end, false);
+}
+
+double LookupDefinition::areaExtrapolate(double start, double end) const
+{
+    return areaImpl(start, end, true);
+}
+
+double LookupDefinition::areaImpl(double start, double end, bool extrapolate) const
+{
     if (!std::isfinite(start) || !std::isfinite(end))
         return std::numeric_limits<double>::quiet_NaN();
     if (start == end)
@@ -108,11 +118,20 @@ double LookupDefinition::area(double start, double end) const
     if (reverse)
         std::swap(start, end);
 
-    const auto valueAt = [this](double input) {
-        if (input <= m_x.front())
-            return m_y.front();
-        if (input >= m_x.back())
-            return m_y.back();
+    const auto valueAt = [this, extrapolate](double input) {
+        if (input <= m_x.front()) {
+            if (input == m_x.front() || !extrapolate)
+                return m_y.front();
+            const double slope = (m_y[1] - m_y[0]) / (m_x[1] - m_x[0]);
+            return m_y.front() + (input - m_x.front()) * slope;
+        }
+        if (input >= m_x.back()) {
+            const int last = m_x.size() - 1;
+            if (input == m_x.back() || !extrapolate)
+                return m_y.back();
+            const double slope = (m_y[last] - m_y[last - 1]) / (m_x[last] - m_x[last - 1]);
+            return m_y.back() + (input - m_x.back()) * slope;
+        }
         const auto upper = std::upper_bound(m_x.begin(), m_x.end(), input);
         const int right = static_cast<int>(upper - m_x.begin());
         const int left = right - 1;

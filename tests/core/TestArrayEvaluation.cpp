@@ -103,7 +103,9 @@ void expectArray(const EvaluationResult &result, const QVector<QString> &dimensi
     QCOMPARE(array->shape(), shape);
     QCOMPARE(array->values().size(), values.size());
     for (std::size_t index = 0; index < values.size(); ++index)
-        QVERIFY(qAbs(array->values()[index] - values[index]) < 1e-12);
+        QVERIFY2(qAbs(array->values()[index] - values[index]) < 1e-12,
+            qPrintable(QStringLiteral("Array element %1: actual=%2 expected=%3")
+                .arg(index).arg(array->values()[index]).arg(values[index])));
 }
 
 void TestArrayEvaluation::copyOnWrite()
@@ -264,6 +266,37 @@ void TestArrayEvaluation::arrayFunctions()
     expectScalar(evaluate("RANK(A, 1)"), 2.0);
     expectScalar(evaluate("RANK(A, 1, B)"), 4.0);
     expectScalar(evaluate("RANK(A, 0)"), 0.0);
+
+    setArray("a", {"location", "n"}, {3, 2}, {1, 2, 3, 4, 5, 6});
+    const double *sourceData = arrays.constFind("a")->values().constData();
+    expectArray(evaluate("VECTOR_ELM_MAP(A[1, 1], A - 1)"), {"location", "n"}, {3, 2}, {1, 2, 3, 4, 5, 6});
+    expectScalar(evaluate("VECTOR_ELM_MAP(A[1, 1], 4)"), 5.0);
+    expectScalar(evaluate("VECTOR_ELM_MAP(A[2, 1], 0)"), 3.0);
+    expectScalar(evaluate("VECTOR_ELM_MAP(A[2, 1], 3)"), 6.0);
+    context.scope.dimensions = {"n"};
+    setArray("c", {"n"}, {2}, {2, 1});
+    expectArray(evaluate("VECTOR_ELM_MAP(A[1, *], C - 1)"), {"n"}, {2}, {2, 1});
+    QCOMPARE(arrays.constFind("a")->values().constData(), sourceData);
+    QVERIFY(!evaluate("VECTOR_ELM_MAP(1, 0)").value);
+    QVERIFY(!evaluate("VECTOR_ELM_MAP(A[1, 1], -1)").value);
+    QVERIFY(!evaluate("VECTOR_ELM_MAP(A[1, 1], 6)").value);
+    QVERIFY(!evaluate("VECTOR_ELM_MAP(A[1, 1], 1.5)").value);
+
+    setArray("c", {"n"}, {2}, {0.5, 1.5});
+    expectArray(evaluate("VECTOR_LOOKUP(A[1, *], C, 0, 1, 0)"), {"n"}, {2}, {1.5, 2.0});
+    expectArray(evaluate("VECTOR_LOOKUP(A[Location, 1], 0.5, 0, 1, 0)"), {"location"}, {3}, {1.5, 3.5, 5.5});
+    expectArray(evaluate("VECTOR_LOOKUP(A[1, *], C, 0, 1, 1)"), {"n"}, {2}, {0.625, 2.5});
+    expectArray(evaluate("VECTOR_LOOKUP(A[1, *], C, 0, 1, 2)"), {"n"}, {2}, {1.0, 2.0});
+    expectArray(evaluate("VECTOR_LOOKUP(A[1, *], C, 0, 1, 3)"), {"n"}, {2}, {1.5, 2.5});
+    expectArray(evaluate("VECTOR_LOOKUP(A[1, *], C, 0, 1, 4)"), {"n"}, {2}, {2.0, 2.0});
+    expectArray(evaluate("VECTOR_LOOKUP(A[1, *], C, 0, 1, 7)"), {"n"}, {2}, {0.625, 2.625});
+    QVERIFY(!evaluate("VECTOR_LOOKUP(A[1, 2], C, 0, 1, 0)").value);
+    QVERIFY(!evaluate("VECTOR_LOOKUP(A, C, 0, 1, 0)").value);
+    QVERIFY(!evaluate("VECTOR_LOOKUP(A[1, *], C, 1, 0, 0)").value);
+    QVERIFY(!evaluate("VECTOR_LOOKUP(A[1, *], C, 0, 1, 0.5)").value);
+    for (const int mode : {5, 6, 8, 9, 10})
+        QVERIFY(!evaluate(QStringLiteral("VECTOR_LOOKUP(A[1, *], C, 0, 1, %1)").arg(mode)).value);
+    context.scope.dimensions = {"location", "n"};
 }
 
 void TestArrayEvaluation::arrayLiterals()

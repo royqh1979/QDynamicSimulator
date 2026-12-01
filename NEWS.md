@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- 新增 Vensim VECTOR ELM MAP 与 VECTOR LOOKUP mode 0–4、7，支持平坦数组映射、末维等距 Lookup、逐行二维查表和外推面积；需要 `:NA:` 的模式明确诊断。提供 NumPy 参考、MDL 端到端测试及读取次数/性能 profile。
 - 为 SFD 文档引入稳定元素/连接 ID，将语义模型与图形布局分离。
 - 所有现有 SFD 编辑操作接入无限撤销/重做，并通过 ChangeSet 增量同步画布。
 - 新增核心文档、编辑器命令和 XMILE 往返测试及性能 profile。

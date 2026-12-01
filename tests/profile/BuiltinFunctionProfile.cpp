@@ -257,7 +257,9 @@ int main(int argc, char **argv)
     const ArrayValue input {{"N"}, {static_cast<std::size_t>(arraySize)}, values};
     EvaluationContext context;
     context.readDimension = [&document](const QString &name) { return document.findDimension(name); };
-    context.readVariable = [&input](const QString &name) -> std::optional<Value> {
+    int inputReads = 0;
+    context.readVariable = [&input, &inputReads](const QString &name) -> std::optional<Value> {
+        ++inputReads;
         return name == "input" ? std::optional<Value>(input) : std::nullopt;
     };
 
@@ -449,6 +451,44 @@ int main(int argc, char **argv)
             << QString::number(elapsedNs / double(iterations), 'f', 3) << ','
             << QString::number(checksum / iterations, 'g', 17) << ",\n";
     }
+    const auto profileVector = [&](const QString &name, const Formula &formula, double expected) {
+        const int readsBefore = inputReads;
+        QElapsedTimer timer;
+        timer.start();
+        double checksum = 0.0;
+        for (int iteration = 0; iteration < iterations; ++iteration) {
+            const EvaluationResult result = evaluateFormula(formula.root(), context);
+            if (!result.value)
+                return 59;
+            for (const double value : std::get<ArrayValue>(*result.value).values())
+                checksum += value;
+        }
+        const qint64 elapsedNs = timer.nsecsElapsed();
+        if (std::abs(checksum / iterations - expected) > 1e-9 * std::max(1.0, std::abs(expected)))
+            return 60;
+        const int readsPerIteration = (inputReads - readsBefore) / iterations;
+        if (readsPerIteration != 2)
+            return 61;
+        out << name << ',' << iterations << ',' << arraySize << ','
+            << QString::number(elapsedNs / 1e6, 'f', 6) << ','
+            << QString::number(elapsedNs / double(iterations), 'f', 3) << ','
+            << QString::number(checksum / iterations, 'g', 17) << ',' << readsPerIteration << "\n";
+        return 0;
+    };
+    const double inputSum = arraySize * (arraySize + 1.0) / 2.0;
+    double inputSquares = 0.0;
+    for (int index = 0; index < arraySize; ++index)
+        inputSquares += (index + 1.0) * (index + 1.0);
+    if (const int status = profileVector(QStringLiteral("vector_elm_map"),
+            analyzeFormula("VECTOR_ELM_MAP(input[1], input - 1)"), inputSum))
+        return status;
+    if (const int status = profileVector(QStringLiteral("vector_lookup_linear"),
+            analyzeFormula("VECTOR_LOOKUP(input[1], input, 1, " + QString::number(arraySize) + ", 0)"), inputSum))
+        return status;
+    if (const int status = profileVector(QStringLiteral("vector_lookup_area_extrapolate"),
+            analyzeFormula("VECTOR_LOOKUP(input[1], input, 1, " + QString::number(arraySize) + ", 7)"),
+            (inputSquares - arraySize) / 2.0))
+        return status;
     for (const CachedValueKind kind : {CachedValueKind::Initial, CachedValueKind::Reinitial}) {
         for (const bool array : {false, true}) {
             if (const int status = profileInitial(iterations, arraySize, array, kind, out))

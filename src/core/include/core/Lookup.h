@@ -26,6 +26,7 @@ public:
     double evaluateForward(double input) const;
     double evaluateBackward(double input) const;
     double area(double start, double end) const;
+    double areaExtrapolate(double start, double end) const;
 
     bool operator==(const LookupDefinition &other) const
     {
@@ -35,6 +36,7 @@ public:
 
 private:
     LookupDefinition(QVector<double> x, QVector<double> y, LookupKind kind);
+    double areaImpl(double start, double end, bool extrapolate) const;
 
     LookupKind m_kind;
     QVector<double> m_x;
