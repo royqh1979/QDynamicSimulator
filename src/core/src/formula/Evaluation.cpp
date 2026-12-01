@@ -1402,6 +1402,70 @@ private:
         return success(ArrayValue {outputDimensions, outputShape, std::move(output)});
     }
 
+    EvaluationResult invertMatrix(const FormulaNode &node, const QVector<Value> &arguments)
+    {
+        const ArrayValue *matrix = arrayOf(arguments[0]);
+        const auto *sizeValue = std::get_if<double>(&arguments[1]);
+        if (!matrix || !validArray(*matrix) || matrix->dimensions().size() < 2 || !sizeValue
+            || !std::isfinite(*sizeValue) || *sizeValue < 1.0 || std::floor(*sizeValue) != *sizeValue
+            || *sizeValue > static_cast<double>(std::numeric_limits<int>::max()))
+            return failure(&node, "INVERT MATRIX requires an array and a positive integer size");
+        const std::size_t size = static_cast<std::size_t>(*sizeValue);
+        if (size > std::numeric_limits<std::size_t>::max() / size
+            || matrix->shape()[matrix->shape().size() - 2] != size || matrix->shape().back() != size)
+            return failure(&node, "INVERT MATRIX requires square trailing dimensions");
+        const std::size_t matrixSize = size * size;
+        if (matrixSize > static_cast<std::size_t>(std::numeric_limits<int>::max())
+            || matrix->values().size() % static_cast<int>(matrixSize) != 0)
+            return failure(&node, "Invalid INVERT MATRIX batch size");
+        if (std::any_of(matrix->values().begin(), matrix->values().end(),
+                [](double value) { return !std::isfinite(value); }))
+            return failure(&node, "INVERT MATRIX input is singular or non-finite");
+        QVector<double> output(matrix->values().size(), 0.0);
+        for (int batch = 0; batch < matrix->values().size(); batch += static_cast<int>(matrixSize)) {
+            QVector<double> work = matrix->values().mid(batch, static_cast<int>(matrixSize));
+            QVector<double> inverse(static_cast<int>(matrixSize), 0.0);
+            for (std::size_t index = 0; index < size; ++index)
+                inverse[index * size + index] = 1.0;
+            for (std::size_t column = 0; column < size; ++column) {
+                std::size_t pivot = column;
+                double largest = 0.0;
+                for (std::size_t row = column; row < size; ++row) {
+                    const double magnitude = std::abs(work[row * size + column]);
+                    if (magnitude > largest) {
+                        largest = magnitude;
+                        pivot = row;
+                    }
+                }
+                if (largest == 0.0 || !std::isfinite(largest))
+                    return failure(&node, "INVERT MATRIX input is singular or non-finite");
+                if (pivot != column) {
+                    for (std::size_t item = 0; item < size; ++item) {
+                        std::swap(work[column * size + item], work[pivot * size + item]);
+                        std::swap(inverse[column * size + item], inverse[pivot * size + item]);
+                    }
+                }
+                const double divisor = work[column * size + column];
+                for (std::size_t item = 0; item < size; ++item) {
+                    work[column * size + item] /= divisor;
+                    inverse[column * size + item] /= divisor;
+                }
+                for (std::size_t row = 0; row < size; ++row) {
+                    if (row == column)
+                        continue;
+                    const double factor = work[row * size + column];
+                    for (std::size_t item = 0; item < size; ++item) {
+                        work[row * size + item] -= factor * work[column * size + item];
+                        inverse[row * size + item] -= factor * inverse[column * size + item];
+                    }
+                }
+            }
+            for (std::size_t index = 0; index < matrixSize; ++index)
+                output[batch + index] = inverse[index];
+        }
+        return success(ArrayValue {matrix->dimensions(), matrix->shape(), std::move(output)});
+    }
+
     EvaluationResult vectorSortOrder(const FormulaNode &node, const QVector<Value> &arguments, bool rank)
     {
         const ArrayValue *vector = arrayOf(arguments[0]);
@@ -2588,6 +2652,8 @@ private:
             return vectorSortOrder(node, arguments, id == FunctionId::VectorRank);
         if (id == FunctionId::VectorReorder)
             return vectorReorder(node, arguments);
+        if (id == FunctionId::InvertMatrix)
+            return invertMatrix(node, arguments);
         if (arrayReduction)
             return reduce(node, arguments[0], id);
         if (id == FunctionId::Xidz || id == FunctionId::Zidz) {

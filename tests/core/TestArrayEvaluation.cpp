@@ -30,6 +30,7 @@ private slots:
     void arrayFunctions();
     void vectorSelect();
     void vectorOrdering();
+    void invertMatrix();
     void arrayLiterals();
     void conditionsAndErrors();
 
@@ -362,6 +363,21 @@ void TestArrayEvaluation::vectorOrdering()
     QVERIFY(!evaluate("VECTOR_REORDER(A, B)").value);
     setArray("b", {"n"}, {2}, {0, 1});
     QVERIFY(!evaluate("VECTOR_REORDER(A, B)").value);
+}
+
+void TestArrayEvaluation::invertMatrix()
+{
+    context.scope.dimensions = {"location", "n"};
+    setArray("a", {"n", "n"}, {2, 2}, {1, 2, 3, 4});
+    const double *sourceData = arrays.constFind("a")->values().constData();
+    expectArray(evaluate("INVERT_MATRIX(A, 2)"), {"n", "n"}, {2, 2}, {-2, 1, 1.5, -0.5});
+    QCOMPARE(arrays.constFind("a")->values().constData(), sourceData);
+    QVERIFY(!evaluate("INVERT_MATRIX(A, 3)").value);
+    QVERIFY(!evaluate("INVERT_MATRIX(C, 2)").value);
+    setArray("a", {"n", "n"}, {2, 2}, {1, 2, 2, 4});
+    QVERIFY(!evaluate("INVERT_MATRIX(A, 2)").value);
+    setArray("a", {"n", "n"}, {2, 2}, {1, std::numeric_limits<double>::quiet_NaN(), 3, 4});
+    QVERIFY(!evaluate("INVERT_MATRIX(A, 2)").value);
 }
 
 void TestArrayEvaluation::arrayLiterals()

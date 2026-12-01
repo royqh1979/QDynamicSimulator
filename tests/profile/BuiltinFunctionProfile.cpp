@@ -259,14 +259,21 @@ int main(int argc, char **argv)
     for (int index = 0; index < arraySize; ++index)
         orderValues[index] = arraySize - index - 1.0;
     const ArrayValue order {{"N"}, {static_cast<std::size_t>(arraySize)}, orderValues};
+    QVector<double> matrixValues(arraySize * arraySize, 0.0);
+    for (int index = 0; index < arraySize; ++index)
+        matrixValues[index * arraySize + index] = 1.0;
+    const ArrayValue matrixInput {{"n", "n"},
+        {static_cast<std::size_t>(arraySize), static_cast<std::size_t>(arraySize)}, matrixValues};
     EvaluationContext context;
     context.readDimension = [&document](const QString &name) { return document.findDimension(name); };
     int inputReads = 0;
-    context.readVariable = [&input, &order, &inputReads](const QString &name) -> std::optional<Value> {
+    context.readVariable = [&input, &order, &matrixInput, &inputReads](const QString &name) -> std::optional<Value> {
         ++inputReads;
         if (name == "input")
             return input;
-        return name == "order" ? std::optional<Value>(order) : std::nullopt;
+        if (name == "order")
+            return order;
+        return name == "matrix_input" ? std::optional<Value>(matrixInput) : std::nullopt;
     };
 
     const Formula scalarFormula = analyzeFormula("XIDZ(6, 0, 7) + ZIDZ(6, 0) + XIDZ(6, 3, 7) + ZIDZ(6, 3)");
@@ -503,6 +510,9 @@ int main(int argc, char **argv)
         return status;
     if (const int status = profileVector(QStringLiteral("vector_reorder"),
             analyzeFormula("VECTOR_REORDER(input, order)"), inputSum, 2))
+        return status;
+    if (const int status = profileVector(QStringLiteral("invert_matrix"),
+            analyzeFormula("INVERT_MATRIX(matrix_input, " + QString::number(arraySize) + ")"), arraySize, 1))
         return status;
     {
         const Formula formula = analyzeFormula("VECTOR_SELECT(input[N!], input[N!], 0, 0, 0)");

@@ -1,0 +1,69 @@
+{UTF-8}
+matrix a[D,D1]=
+    4,7;2,6
+    ~    dmnl
+    ~    |
+
+inverse a[D,D1]=
+    INVERT MATRIX(matrix a[D,D1],2)
+    ~    dmnl
+    ~    |
+
+matrix b[Batch,D,D1]=
+    3,3.5;3.2,3.6;
+    -2,1;1.5,-0.5
+    ~    dmnl
+    ~    |
+
+inverse b[Batch,D,D1]=
+    INVERT MATRIX(matrix b[Batch,D,D1],2)
+    ~    dmnl
+    ~    |
+
+matrix c[E,F]=
+    3,0,2;
+    2,0,-2;
+    0,1,1
+    ~    dmnl
+    ~    |
+
+inverse c[E,F]=
+    INVERT MATRIX(matrix c[E,F],3)
+    ~    dmnl
+    ~    |
+
+D: A,B
+    ~    ~
+    ~    |
+
+D1: A,B
+    ~    ~
+    ~    |
+
+Batch: First,Second
+    ~    ~
+    ~    |
+
+E: H,M,L
+    ~    ~
+    ~    |
+
+F: H,M,L
+    ~    ~
+    ~    |
+
+FINAL TIME = 0
+    ~    Month
+    ~    |
+
+INITIAL TIME = 0
+    ~    Month
+    ~    |
+
+SAVEPER = 1
+    ~    Month
+    ~    |
+
+TIME STEP = 1
+    ~    Month
+    ~    |

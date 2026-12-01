@@ -27,7 +27,7 @@
 - 数学/数值：POWER/MODULO 与现有运算符的关系需审查，不重复造平行语义。COSH/SINH/TANH、GAMMA LN、INTEGER、QUANTUM、ELMCOUNT、PROD、VMAX、VMIN 已实现并通过独立参考验证。
 - Lookup 调用：WITH LOOKUP、LOOKUP AREA、LOOKUP BACKWARD、LOOKUP FORWARD、LOOKUP EXTRAPOLATE 已实现；LOOKUP INVERT、LOOKUP SLOPE 及其 NA/外推边界待 Data/NA 协议。
 - 向量：VECTOR ELM MAP、VECTOR LOOKUP mode 0–4、7、VECTOR SELECT、VECTOR SORT ORDER、VECTOR RANK、VECTOR REORDER 已实现；VECTOR LOOKUP 的 mode 5、6、8、9 因 `:NA:` 协议移入 Data 阶段。
-- 矩阵：INVERT MATRIX；属于纯计算，不应引入 Run 状态。
+- 矩阵：INVERT MATRIX 已实现，使用带部分主元的 Gauss–Jordan 求逆，支持末两维批量方阵；属于纯计算，不引入 Run 状态。
 - 分配：ALLOCATE AVAILABLE、ALLOCATE BY PRIORITY、ALLOC P、MARKETP 等，先审查纯分配算法和输入协议。
 
 这些通常不需要 CachedValue、Delay 或历史状态。`inlineSafe` 只能在结果完全由当前参数和不可变定义决定时设置；外部 Data、时间、随机和状态函数不得因加入注册表而自动标记。
@@ -84,7 +84,7 @@
 3. ~~WITH LOOKUP、LOOKUP AREA/BACKWARD/FORWARD/EXTRAPOLATE~~ 已完成；INVERT/SLOPE 因 `:NA:` 域外语义移入 Data 阶段。
 4. ~~VECTOR ELM MAP、VECTOR LOOKUP mode 0–4、7 和 VECTOR SELECT~~ 已完成；其余 Lookup 模式需要 `:NA:`。VECTOR SELECT 当前执行整个第二参数，尚未实现官方逐元素惰性求值和基于选择值的细粒度因果过滤。
 5. ~~VECTOR SORT ORDER、VECTOR RANK、VECTOR REORDER~~ 已完成；按最后一维分批，重复值使用稳定索引顺序，输入保持不变。
-6. 纯矩阵/分配函数按实际需求实施。
+6. ~~INVERT MATRIX~~ 已完成；后续为纯分配、财务与市场函数。
 
 每项覆盖标量/数组、错误参数、边界、引用结果和编译/运行 profile。向量排序还需覆盖维度名、重复值、次级顺序和输入不变性。
 
