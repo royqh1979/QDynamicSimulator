@@ -2,7 +2,7 @@
 
 创建时间：2026-12-01 17:45:49 +0800
 
-状态：**别名优化、保守单用内联和 inlineSafe 静态表迁移均已完成验证并提交；Release 全量仍受独立 GUI 用例阻塞。未合并或推送。**
+状态：**已完成。Release 与 Debug 全量均为 18/18。最终测试夹具修正待提交；未合并或推送。**
 
 拟用分支：`refactor/expanded-formula-optimizer`；本计划阶段不创建分支或修改生产代码。
 
@@ -219,3 +219,11 @@ extra = #shared - 1
 - 新增纯 `Twice(ABS(-3))` 调用内联测试及单用 `Identity(RANDOM)` 参数保留测试。宏展开专项 14/14 通过。
 - 两轮同场景 profile 与迁移前持平，分配计数和 checksum 不变；不宣称此次结构迁移带来独立性能收益。
 - Release CTest 17/18，仍只有独立的 `connectToolTargetsFlow` 失败；Debug CTest 18/18。签名迁移经用户批准后提交，未合并或推送。
+
+## 13. 全量阻塞根因与完成记录
+
+- 多轮 Release 的 `connectToolTargetsFlow` 在 QDS 打开后比较端点时失败，实际 from=2、预期原 source=1；内存中的创建、undo/redo 和保存前端点断言均已通过。
+- 保留并输出实际 document.xml 后确认：connector 保存为 from uid=1、to uid=4，保存结果正确。加载器按非连接元素的记录顺序重新分配内部 EntityId，因此原 ID 不应作为跨加载身份使用。容器次序差异解释了 Release/Debug 表现不同。
+- 修正测试夹具：按名称 Variable1/Flow1 找到加载后的变量，遍历唯一 Connector，再比较加载后的端点 ID。生产代码未修改。
+- 修正后的原场景通过后，移除临时 XML 输出并再次运行通过；随后 Release 与 Debug 均重新构建 all-test-targets，CTest 各 18/18。
+- 这是测试对 EntityId 寿命/重映射的错误假设，不是连接、QDS 保存或加载逻辑 bug。Optimizer 计划至此完成；最终测试修正尚未提交，分支未合并或推送。
