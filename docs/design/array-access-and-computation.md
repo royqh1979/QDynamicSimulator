@@ -223,6 +223,10 @@ Values = [1, 2, 3]
 
 宏在编译期静态展开，每个实参生成独立参数变量并只求值一次；形参多次出现只读取对应 StateSlot，不会重复执行实参表达式。嵌套调用使用不同展开变量，直接和间接自递归在展开期拒绝。
 
+输入参数统一采用赋值语义：实参表达式在规定求值点计算一次，所得 Value 赋给形参变量。标量复制 double；数组复制 ArrayValue 句柄。Simulation 对公式根节点为直接变量引用、且没有显式元素方程的数组执行整数组赋值，不再逐元素重建数据。dimensions 和 shape 完全相同时共享整个 ArrayData；异序但 Canonical 布局兼容时保留目标 dimensions/shape，只共享 values 的 QVector 数据。标量引用仍按目标 shape 广播，不兼容维度继续报错。
+
+Lookup 等后处理需要修改直接赋值结果时，通过非 const `values()` 触发 COW，不得反写源变量或已发布历史。复杂表达式和显式元素方程继续使用逐元素求值；move、表达式内联和常量调度不属于这一基础规则。
+
 ExecutionStack 只保存内置函数的直接 Value 参数，使用固定连续存储和 SP，数组句柄只随参数写入/析构，不需要 QVector 扩容或 resize。新结果不能通过修改共享输入生成。
 
 ### 4.10 mapped function 的逐元素参数访问

@@ -21,6 +21,9 @@ class TestArrayEvaluation : public QObject
 
 private slots:
     void initTestCase();
+    void copyOnWrite();
+    void movePreservesSharing();
+    void formulaValuesUseCopyOnWrite();
     void subscriptAndSlices();
     void transposeAndBroadcast();
     void applyToAllScope();
@@ -101,6 +104,89 @@ void expectArray(const EvaluationResult &result, const QVector<QString> &dimensi
     QCOMPARE(array->values().size(), values.size());
     for (std::size_t index = 0; index < values.size(); ++index)
         QVERIFY(qAbs(array->values()[index] - values[index]) < 1e-12);
+}
+
+void TestArrayEvaluation::copyOnWrite()
+{
+    ArrayValue source {{"n"}, {3}, {1.0, 2.0, 3.0}};
+    const double *sourceData = source.values().data();
+    const QString *sourceDimensions = source.dimensions().data();
+    const std::size_t *sourceShape = source.shape().data();
+
+    ArrayValue copied = source;
+    const ArrayValue &constCopied = copied;
+    QCOMPARE(constCopied.values().data(), sourceData);
+    QCOMPARE(constCopied.dimensions().data(), sourceDimensions);
+    QCOMPARE(constCopied.shape().data(), sourceShape);
+
+    copied.values()[1] = 20.0;
+    QCOMPARE(copied.values().data() == sourceData, false);
+    QCOMPARE(copied.dimensions().data(), sourceDimensions);
+    QCOMPARE(copied.shape().data(), sourceShape);
+    QCOMPARE(copied.dimensions(), source.dimensions());
+    QCOMPARE(copied.shape(), source.shape());
+    QCOMPARE(copied.values(), (QVector<double> {1.0, 20.0, 3.0}));
+    QCOMPARE(source.values(), (QVector<double> {1.0, 2.0, 3.0}));
+
+    double *detachedData = copied.values().data();
+    copied.values()[2] = 30.0;
+    QCOMPARE(copied.values().data(), detachedData);
+    QCOMPARE(source.values(), (QVector<double> {1.0, 2.0, 3.0}));
+
+    ArrayValue assigned {{"m"}, {1}, {9.0}};
+    assigned = source;
+    const ArrayValue &constAssigned = assigned;
+    QCOMPARE(constAssigned.values().data(), sourceData);
+    source.values()[0] = 10.0;
+    QCOMPARE(source.values(), (QVector<double> {10.0, 2.0, 3.0}));
+    QCOMPARE(assigned.values(), (QVector<double> {1.0, 2.0, 3.0}));
+    QCOMPARE(copied.values(), (QVector<double> {1.0, 20.0, 30.0}));
+}
+
+void TestArrayEvaluation::movePreservesSharing()
+{
+    ArrayValue source {{"n"}, {2}, {4.0, 5.0}};
+    const double *data = source.values().data();
+    ArrayValue shared = source;
+    const ArrayValue &constShared = shared;
+
+    ArrayValue moveConstructed = std::move(source);
+    const ArrayValue &constConstructed = moveConstructed;
+    QCOMPARE(constConstructed.values().data(), data);
+    QCOMPARE(constShared.values().data(), data);
+
+    ArrayValue moveAssigned {{"m"}, {1}, {9.0}};
+    moveAssigned = std::move(moveConstructed);
+    const ArrayValue &constAssigned = moveAssigned;
+    QCOMPARE(constAssigned.values().data(), data);
+    QCOMPARE(constShared.values().data(), data);
+
+    moveAssigned.values()[0] = 40.0;
+    QCOMPARE(moveAssigned.values(), (QVector<double> {40.0, 5.0}));
+    QCOMPARE(constShared.values(), (QVector<double> {4.0, 5.0}));
+}
+
+void TestArrayEvaluation::formulaValuesUseCopyOnWrite()
+{
+    const ArrayValue &source = arrays.constFind("a").value();
+    const double *sourceData = source.values().data();
+
+    EvaluationResult identity = evaluate("A");
+    QVERIFY(identity.value);
+    ArrayValue &identityArray = std::get<ArrayValue>(*identity.value);
+    const ArrayValue &constIdentity = identityArray;
+    QCOMPARE(constIdentity.values().data(), sourceData);
+    identityArray.values()[0] = 100.0;
+    QCOMPARE(identityArray.values().data() == sourceData, false);
+    QCOMPARE(source.values().first(), 1.0);
+    QCOMPARE(identityArray.values().first(), 100.0);
+
+    const EvaluationResult calculated = evaluate("A * 2");
+    QVERIFY(calculated.value);
+    const auto &calculatedArray = std::get<ArrayValue>(*calculated.value);
+    QVERIFY(calculatedArray.values().data() != sourceData);
+    QCOMPARE(source.values(), (QVector<double> {1.0, 2.0, 3.0, 4.0, 5.0, 6.0}));
+    QCOMPARE(calculatedArray.values(), (QVector<double> {2.0, 4.0, 6.0, 8.0, 10.0, 12.0}));
 }
 
 void TestArrayEvaluation::subscriptAndSlices()

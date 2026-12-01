@@ -1694,40 +1694,63 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
                 if (layout == m_plan.m_arrayLayouts.constEnd())
                     return ModelIssue {id, IssueSeverity::Error, "Array shape is invalid or too large", "invalid-simulation-array-shape", {}};
                 const std::size_t count = layout->count();
-                ArrayValue output {layout->dimensions(), layout->shape(), QVector<double>(count)};
-                if (compiled->second.elements.empty()) {
-                    context.scope = {layout->dimensions(), QVector<std::size_t>(layout->shape().size(), 0),
-                        element->nameKey()};
-                    for (std::size_t flat = 0; flat < count; ++flat) {
-                        const std::size_t physical = layout->physicalIndex(flat);
-                        context.scope.elementIndex = physical;
-                        const EvaluationResult evaluated = evaluateFormula(formula, context);
-                        ModelIssue issue;
-                        const auto value = evaluatedScalar(evaluated, element->dimensions(), context.scope.indices, id, issue);
-                        if (!value)
-                            return issue;
-                        output.values()[physical] = *value;
-                        advanceIndices(context.scope.indices, layout->shape());
+                if (compiled->second.elements.empty() && formula->kind() == FormulaNodeKind::Reference
+                    && static_cast<const ReferenceNode *>(formula)->targetKind() == ReferenceTargetKind::ModelVariable) {
+                    context.scope = {};
+                    const EvaluationResult evaluated = evaluateFormula(formula, context);
+                    if (!evaluated.value)
+                        return ModelIssue {id, IssueSeverity::Error, evaluated.error, "simulation-evaluation", evaluated.errorSpan};
+                    if (const auto *scalar = std::get_if<double>(&*evaluated.value)) {
+                        ArrayValue output {layout->dimensions(), layout->shape(), QVector<double>(count)};
+                        output.values().fill(*scalar);
+                        target.value(stateSlot) = std::move(output);
+                    } else {
+                        const ArrayValue &input = std::get<ArrayValue>(*evaluated.value);
+                        if (!ArrayStorage::sameLayout(input.dimensions(), input.shape(), layout->dimensions(),
+                                layout->shape(), ArrayStorage::Order::Canonical))
+                            return ModelIssue {id, IssueSeverity::Error, "Array value has incompatible dimensions",
+                                "incompatible-array-value", {}};
+                        if (input.dimensions() == layout->dimensions() && input.shape() == layout->shape())
+                            target.value(stateSlot) = input;
+                        else
+                            target.value(stateSlot) = ArrayValue {layout->dimensions(), layout->shape(), input.values()};
                     }
                 } else {
-                    for (const CompiledArrayElementFormula &entry : compiled->second.elements) {
-                        const auto flat = layout->physicalIndex(entry.indices);
-                        if (!flat)
-                            return ModelIssue {id, IssueSeverity::Error, "Array element index is invalid", "invalid-array-element-index", {}};
-                        context.scope = {element->dimensions(), entry.indices, element->nameKey(), *flat};
-                        const EvaluationResult evaluated = evaluateFormula(entry.formula.root(), context);
-                        ModelIssue issue;
-                        const auto value = evaluatedScalar(evaluated, element->dimensions(), entry.indices, id, issue);
-                        if (!value)
-                            return issue;
-                        output.values()[*flat] = *value;
+                    ArrayValue output {layout->dimensions(), layout->shape(), QVector<double>(count)};
+                    if (compiled->second.elements.empty()) {
+                        context.scope = {layout->dimensions(), QVector<std::size_t>(layout->shape().size(), 0),
+                            element->nameKey()};
+                        for (std::size_t flat = 0; flat < count; ++flat) {
+                            const std::size_t physical = layout->physicalIndex(flat);
+                            context.scope.elementIndex = physical;
+                            const EvaluationResult evaluated = evaluateFormula(formula, context);
+                            ModelIssue issue;
+                            const auto value = evaluatedScalar(evaluated, element->dimensions(), context.scope.indices, id, issue);
+                            if (!value)
+                                return issue;
+                            output.values()[physical] = *value;
+                            advanceIndices(context.scope.indices, layout->shape());
+                        }
+                    } else {
+                        for (const CompiledArrayElementFormula &entry : compiled->second.elements) {
+                            const auto flat = layout->physicalIndex(entry.indices);
+                            if (!flat)
+                                return ModelIssue {id, IssueSeverity::Error, "Array element index is invalid", "invalid-array-element-index", {}};
+                            context.scope = {element->dimensions(), entry.indices, element->nameKey(), *flat};
+                            const EvaluationResult evaluated = evaluateFormula(entry.formula.root(), context);
+                            ModelIssue issue;
+                            const auto value = evaluatedScalar(evaluated, element->dimensions(), entry.indices, id, issue);
+                            if (!value)
+                                return issue;
+                            output.values()[*flat] = *value;
+                        }
                     }
+                    target.value(stateSlot) = std::move(output);
                 }
                 if (element->lookup()) {
-                    for (double &value : output.values())
+                    for (double &value : std::get<ArrayValue>(target.value(stateSlot)).values())
                         value = element->lookup()->evaluate(value);
                 }
-                target.value(stateSlot) = std::move(output);
             }
             if (!finiteValue(target.value(stateSlot)))
                 return ModelIssue {id, IssueSeverity::Error, "Simulation formula produced a non-finite value", "non-finite-simulation-value", {}};
