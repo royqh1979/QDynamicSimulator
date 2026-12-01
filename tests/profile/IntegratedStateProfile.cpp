@@ -128,6 +128,7 @@ int main(int argc, char **argv)
     const int runs = argc > 1 ? QString(argv[1]).toInt() : 100;
     const int steps = argc > 2 ? QString(argv[2]).toInt() : 1000;
     const int arraySize = argc > 3 ? QString(argv[3]).toInt() : 16;
+    const QString scenarioFilter = argc > 4 ? QString::fromLocal8Bit(argv[4]) : QString();
     if (runs <= 0 || steps <= 0 || arraySize <= 0)
         return 2;
 
@@ -147,6 +148,8 @@ int main(int argc, char **argv)
                     "VSMOOTH(input, 2)", method, array, true}
             };
             for (const Scenario &scenario : scenarios) {
+                if (!scenarioFilter.isEmpty() && !scenario.name.contains(scenarioFilter))
+                    continue;
                 int elements = 1;
                 const Document document = integratedDocument(scenario, steps, arraySize, elements);
                 const std::size_t allocationBase = allocationCount.load();
@@ -162,19 +165,31 @@ int main(int argc, char **argv)
                 printMeasurement(out, scenario, QStringLiteral("compile"), runs, 0, elements, compileNs, 0.0,
                     allocationCount.load() - allocationBase, allocationBytes.load() - byteBase);
 
+#ifdef QDS_PROFILE_SIMULATION_TIMING
+                resetSimulationProfileTimes();
+#endif
                 const std::size_t runAllocationBase = allocationCount.load();
                 const std::size_t runByteBase = allocationBytes.load();
                 timer.restart();
                 double checksum = 0.0;
                 for (int index = 0; index < runs; ++index) {
                     const SimulationRun run = SimulationRunner(*compiled.plan).run();
-                    if (run.status() != SimulationRunStatus::Completed)
+                    if (run.status() != SimulationRunStatus::Completed) {
+                        for (const ModelIssue &issue : run.issues())
+                            QTextStream(stderr) << scenario.name << ':' << issue.code << ':' << issue.message << '\n';
                         return 4;
+                    }
                     checksum += finalChecksum(run, array);
                 }
                 const qint64 runNs = timer.nsecsElapsed();
                 printMeasurement(out, scenario, QStringLiteral("run"), runs, steps, elements, runNs,
                     checksum / runs, allocationCount.load() - runAllocationBase, allocationBytes.load() - runByteBase);
+#ifdef QDS_PROFILE_SIMULATION_TIMING
+                const QVector<QString> phases {"run", "setup", "initialization", "evaluation", "rates", "history", "advance"};
+                const QVector<quint64> times = simulationProfileTimes();
+                for (int index = 0; index < phases.size(); ++index)
+                    out << scenario.name << ",timing_" << phases[index] << ',' << times[index] << '\n';
+#endif
             }
         }
     }

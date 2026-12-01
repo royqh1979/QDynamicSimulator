@@ -194,7 +194,7 @@ void TestEvaluation::initialState()
     QCOMPARE(formula.kind(), FormulaNodeKind::Call);
     QCOMPARE(formula.targetKind(), CallTargetKind::Builtin);
     QCOMPARE(formula.stateKind(), FunctionStateKind::CachedValue);
-    const QVector<CachedValuePlan> plans {{1, 0, {}, {}}};
+    QVector<CachedValuePlan> plans {{1, 0, {}, {}}};
     QVector<double> cachedValues(1, 0.0);
     QVector<bool> initialized(1, false);
     double input = 7.0;
@@ -252,13 +252,11 @@ void TestEvaluation::executionStackStorageAndDerivation()
 
     EvaluationContext source;
     source.time = 3.5;
-    source.arrayStorageOrder = ArrayStorage::Order::Canonical;
     source.readVariable = [](const QString &) -> std::optional<Value> { return 4.0; };
     source.randomStreams.setDefaultSeed(123);
     QVERIFY(source.executionStack.pushValue(9.0));
     EvaluationContext derived = source.derive();
     QCOMPARE(derived.time, 3.5);
-    QCOMPARE(derived.arrayStorageOrder, source.arrayStorageOrder);
     QCOMPARE(derived.executionStack.mark().values, std::size_t {0});
     QCOMPARE(derived.randomStreams.defaultSeed(), quint32 {123});
     const auto value = derived.readVariable(QStringLiteral("input"));

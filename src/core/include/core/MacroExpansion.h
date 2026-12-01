@@ -23,7 +23,6 @@ public:
     const QString &displayName() const { return m_displayName; }
     const QString &nameKey() const { return m_nameKey; }
     const QString &unit() const { return m_unit; }
-    const QVector<QString> &dimensions() const { return m_dimensions; }
     const Formula &formula() const { return m_formula; }
     const Formula &initialFormula() const { return m_initialFormula; }
     const std::vector<ArrayElementFormula> &elementEquations() const { return m_elementEquations; }
@@ -38,7 +37,6 @@ private:
     QString m_displayName;
     QString m_nameKey;
     QString m_unit;
-    QVector<QString> m_dimensions;
     Formula m_formula;
     Formula m_initialFormula;
     std::vector<ArrayElementFormula> m_elementEquations;

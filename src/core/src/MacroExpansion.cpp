@@ -60,7 +60,6 @@ QString signatureKey(const MacroSignature &signature)
 
 struct ExpansionContext {
     QHash<QString, EntityId> locals;
-    QVector<QString> dimensions;
 };
 
 class MacroExpander
@@ -89,15 +88,14 @@ public:
     bool failed() const { return m_failed; }
 
 private:
-    ExpandedVariable &appendVariable(const QString &displayName, const QVector<QString> &dimensions,
-        ElementKind kind = ElementKind::Variable, EntityId id = 0, QString nameKey = {})
+    ExpandedVariable &appendVariable(const QString &displayName, ElementKind kind = ElementKind::Variable,
+        EntityId id = 0, QString nameKey = {})
     {
         ExpandedVariable variable;
         variable.m_id = id ? id : m_nextId++;
         variable.m_kind = kind;
         variable.m_displayName = displayName;
         variable.m_nameKey = nameKey.isEmpty() ? normalizeIdentifier(displayName) : std::move(nameKey);
-        variable.m_dimensions = dimensions;
         m_model.m_variables.emplace_back(std::move(variable));
         const int index = static_cast<int>(m_model.m_variables.size() - 1);
         const ExpandedVariable &appended = m_model.m_variables.back();
@@ -108,8 +106,7 @@ private:
 
     void appendOriginal(const ModelElement &element)
     {
-        ExpandedVariable &variable = appendVariable(element.displayName(), element.dimensions(), element.kind(),
-            element.id(), element.nameKey());
+        ExpandedVariable &variable = appendVariable(element.displayName(), element.kind(), element.id(), element.nameKey());
         m_nextId = std::max(m_nextId, element.id() + 1);
         variable.m_unit = element.unit();
         variable.m_lookup = element.lookup();
@@ -128,19 +125,19 @@ private:
             return;
         }
         if (!outputTarget) {
-            Formula formula = expandFormula(element.formula(), {{}, element.dimensions()});
+            Formula formula = expandFormula(element.formula(), {});
             m_model.find(id)->m_formula = std::move(formula);
         }
         if (element.kind() == ElementKind::Stock) {
             Formula initial = expandFormula(static_cast<const Stock &>(element).initialFormula(),
-                {{}, element.dimensions()});
+                {});
             m_model.find(id)->m_initialFormula = std::move(initial);
         }
         std::vector<ArrayElementFormula> entries;
         entries.reserve(element.elementEquations().size());
         for (const ArrayElementFormula &entry : element.elementEquations()) {
             entries.push_back(ArrayElementFormula(entry.indices(),
-                expandFormula(entry.formula(), {{}, element.dimensions()})));
+                expandFormula(entry.formula(), {})));
         }
         m_model.find(id)->m_elementEquations = std::move(entries);
     }
@@ -242,16 +239,16 @@ private:
 
         m_expanding.insert(key);
         const QString prefix = '#' + QString::number(m_nextInstance++) + '>';
-        ExpansionContext instance { {}, context.dimensions };
+        ExpansionContext instance;
         for (const MacroEquation &equation : macro->equations()) {
-            ExpandedVariable &variable = appendVariable(prefix + equation.displayName(), context.dimensions);
+            ExpandedVariable &variable = appendVariable(prefix + equation.displayName());
             instance.locals.insert(equation.nameKey(), variable.id());
             if (equation.nameKey() == macro->nameKey())
                 instance.locals.insert(QStringLiteral("$main"), variable.id());
         }
         for (std::size_t position = 0; position < macro->parameters().size(); ++position) {
             const MacroParameter &parameter = macro->parameters()[position];
-            ExpandedVariable &variable = appendVariable(prefix + parameter.displayName(), context.dimensions);
+            ExpandedVariable &variable = appendVariable(prefix + parameter.displayName());
             const EntityId id = variable.id();
             if (position < node.argumentCount()) {
                 Formula argument {QString(), expandNode(node.argument(position), context), {}};

@@ -18,7 +18,7 @@ SimulationRun runModel(const Document &document, const SimulationRunner::Cancell
     if (!compiled.plan) {
         QStringList messages;
         for (const ModelIssue &issue : compiled.issues)
-            messages.push_back(issue.code);
+            messages.push_back(issue.code + ':' + issue.message);
         qFatal("Unexpected compilation failure: %s", qPrintable(messages.join(',')));
     }
     return SimulationRunner(*compiled.plan).run(cancelled);
@@ -138,6 +138,10 @@ private slots:
     void macrosAndResultAccess();
     void macroArgumentsAreEvaluatedOnce();
     void staticMacroRungeKutta4();
+    void statefulMacroArrayUsesRuntimeShape();
+    void arrayMacroArgumentsUseCopyOnWrite();
+    void macroArgumentsKeepTheirOwnDimensions();
+    void macroScalarArgumentsBroadcastAfterEvaluation();
     void outputParameters();
     void outputParametersAreEvaluatedOnce();
     void outputTargetRoles();
@@ -145,7 +149,7 @@ private slots:
     void arrayElementEquationsAndBroadcast();
     void arrayRungeKutta4AndConservation();
     void arrayDimensionReordering();
-    void canonicalArrayStorageSemantics();
+    void arrayStorageSemantics();
     void arrayDimensionFailures();
     void rungeKutta4();
     void rungeKutta4StageFailure();
@@ -393,12 +397,247 @@ void TestSimulation::staticMacroRungeKutta4()
     document.setSimulationSettings({0.0, 2.0, 0.25, 0.25, IntegrationMethod::RungeKutta4});
 
     const SimulationRun run = runModel(document);
+    if (run.status() != SimulationRunStatus::Completed) {
+        for (const ModelIssue &issue : run.issues())
+            qInfo() << issue.code << issue.message << issue.span.begin << issue.span.end;
+    }
     QCOMPARE(run.status(), SimulationRunStatus::Completed);
     const QVector<double> expandedValues = run.series("expanded");
     const QVector<double> directValues = run.series("direct");
     QCOMPARE(expandedValues.size(), directValues.size());
-    for (int index = 0; index < expandedValues.size(); ++index)
+    for (int index = 0; index < expandedValues.size(); ++index) {
+        if (!(std::abs(expandedValues[index] - directValues[index]) <= 1e-12))
+            qInfo() << "expanded" << expandedValues << "direct" << directValues;
         expectNear(expandedValues[index], directValues[index], 1e-12);
+    }
+}
+
+void TestSimulation::statefulMacroArrayUsesRuntimeShape()
+{
+    Document document;
+    QVERIFY(document.defineDimension("N", 64));
+    MacroDefinitionData smooth;
+    smooth.displayName = "VSMOOTH";
+    smooth.parameters = {{"input", {}}, {"time", {}}};
+    smooth.equations = {{"VSMOOTH", "INTEG((input - VSMOOTH) / time, input)"}};
+    QVERIFY(document.defineMacro(smooth));
+    const EntityId input = document.createVariable(ElementKind::Variable);
+    document.rename(input, "input");
+    document.setDimensions(input, {"N"});
+    document.setEquation(input, "N + TIME");
+    const EntityId expanded = document.createVariable(ElementKind::Variable);
+    document.rename(expanded, "expanded");
+    document.setDimensions(expanded, {"N"});
+    document.setEquation(expanded, "VSMOOTH(input, 2)");
+    const EntityId direct = document.createVariable(ElementKind::Variable);
+    document.rename(direct, "direct");
+    document.setDimensions(direct, {"N"});
+    document.setEquation(direct, "INTEG((input - direct) / 2, input)");
+
+    for (const IntegrationMethod method : {IntegrationMethod::Euler, IntegrationMethod::RungeKutta4}) {
+        document.setSimulationSettings({0.0, 2.0, 0.25, 0.25, method});
+        const SimulationRun run = runModel(document);
+        QCOMPARE(run.status(), SimulationRunStatus::Completed);
+        const QVector<ArrayValue> expandedValues = run.arraySeries("expanded");
+        const QVector<ArrayValue> directValues = run.arraySeries("direct");
+        QCOMPARE(expandedValues.size(), directValues.size());
+        for (int index = 0; index < expandedValues.size(); ++index)
+            QCOMPARE(expandedValues[index].values(), directValues[index].values());
+    }
+}
+
+void TestSimulation::arrayMacroArgumentsUseCopyOnWrite()
+{
+    Document document;
+    QVERIFY(document.defineDimension("N", 3));
+    MacroDefinitionData identity;
+    identity.displayName = "Identity";
+    identity.parameters = {{"input", {}}};
+    identity.equations = {{"Identity", "input"}};
+    QVERIFY(document.defineMacro(identity));
+    const EntityId input = document.createVariable(ElementKind::Variable);
+    document.rename(input, "input");
+    document.setDimensions(input, {"N"});
+    document.setEquation(input, "N + TIME");
+    const EntityId output = document.createVariable(ElementKind::Variable);
+    document.rename(output, "output");
+    document.setDimensions(output, {"N"});
+    document.setEquation(output, "Identity(input)");
+    const EntityId scalar = document.createVariable(ElementKind::Variable);
+    document.rename(scalar, "scalar");
+    document.setEquation(scalar, "7");
+    const EntityId broadcast = document.createVariable(ElementKind::Variable);
+    document.rename(broadcast, "broadcast");
+    document.setDimensions(broadcast, {"N"});
+    document.setEquation(broadcast, "scalar");
+
+    for (const IntegrationMethod method : {IntegrationMethod::Euler, IntegrationMethod::RungeKutta4}) {
+        document.setSimulationSettings({0.0, 1.0, 0.5, 0.5, method});
+        const SimulationRun run = runModel(document);
+        QCOMPARE(run.status(), SimulationRunStatus::Completed);
+        QString parameterName;
+        QString mainName;
+        for (const RunVariableInfo &variable : run.variables()) {
+            if (variable.nameKey().endsWith(">input"))
+                parameterName = variable.nameKey();
+            if (variable.nameKey().endsWith(">identity"))
+                mainName = variable.nameKey();
+        }
+        QVERIFY(!parameterName.isEmpty());
+        QVERIFY(!mainName.isEmpty());
+        const QVector<ArrayValue> inputs = run.arraySeries("input");
+        const QVector<ArrayValue> parameters = run.arraySeries(parameterName);
+        const QVector<ArrayValue> mains = run.arraySeries(mainName);
+        const QVector<ArrayValue> outputs = run.arraySeries("output");
+        QCOMPARE(inputs.size(), 3);
+        QCOMPARE(parameters.size(), inputs.size());
+        QCOMPARE(mains.size(), inputs.size());
+        QCOMPARE(outputs.size(), inputs.size());
+        for (int index = 0; index < inputs.size(); ++index) {
+            QCOMPARE(parameters[index].values(), inputs[index].values());
+            QCOMPARE(mains[index].values(), inputs[index].values());
+            QCOMPARE(outputs[index].values(), inputs[index].values());
+            QCOMPARE(parameters[index].values().data(), inputs[index].values().data());
+            QCOMPARE(mains[index].values().data(), inputs[index].values().data());
+            QCOMPARE(outputs[index].values().data(), inputs[index].values().data());
+        }
+        QVector<ArrayValue> modifiedOutputs = outputs;
+        modifiedOutputs[0].values()[0] = -100.0;
+        QCOMPARE(modifiedOutputs[0].values()[0], -100.0);
+        QCOMPARE(inputs[0].values()[0], 1.0);
+        QCOMPARE(run.arraySeries("output")[0].values()[0], 1.0);
+        const QVector<ArrayValue> broadcasts = run.arraySeries("broadcast");
+        QCOMPARE(broadcasts.size(), 3);
+        for (const ArrayValue &array : broadcasts)
+            QCOMPARE(array.values(), (QVector<double> {7.0, 7.0, 7.0}));
+    }
+
+    Document reordered;
+    QVERIFY(reordered.defineDimension("A", 2));
+    QVERIFY(reordered.defineDimension("B", 2));
+    QVERIFY(reordered.defineMacro(identity));
+    const EntityId source = reordered.createVariable(ElementKind::Variable);
+    reordered.rename(source, "source");
+    reordered.setDimensions(source, {"A", "B"});
+    reordered.setEquation(source, "A + 10 * B");
+    const EntityId result = reordered.createVariable(ElementKind::Variable);
+    reordered.rename(result, "result");
+    reordered.setDimensions(result, {"B", "A"});
+    reordered.setEquation(result, "Identity(source)");
+    reordered.setSimulationSettings({0.0, 0.0, 1.0, 1.0});
+    const SimulationRun run = runModel(reordered);
+    QCOMPARE(run.status(), SimulationRunStatus::Completed);
+    QString parameterName;
+    for (const RunVariableInfo &variable : run.variables()) {
+        if (variable.nameKey().endsWith(">input"))
+            parameterName = variable.nameKey();
+    }
+    QVERIFY(!parameterName.isEmpty());
+    const QVector<ArrayValue> parameters = run.arraySeries(parameterName);
+    QCOMPARE(parameters.size(), 1);
+    QCOMPARE(parameters.front().dimensions(), (QVector<QString> {"a", "b"}));
+    QCOMPARE(parameters.front().values(), (QVector<double> {11.0, 21.0, 12.0, 22.0}));
+    const QVector<ArrayValue> results = run.arraySeries("result");
+    QCOMPARE(results.size(), 1);
+    QCOMPARE(results.front().dimensions(), (QVector<QString> {"b", "a"}));
+    QCOMPARE(results.front().values(), (QVector<double> {11.0, 12.0, 21.0, 22.0}));
+
+    Document incompatible;
+    QVERIFY(incompatible.defineDimension("N", 2));
+    QVERIFY(incompatible.defineDimension("M", 3));
+    const EntityId sourceValue = incompatible.createVariable(ElementKind::Variable);
+    incompatible.rename(sourceValue, "source");
+    incompatible.setDimensions(sourceValue, {"N"});
+    incompatible.setEquation(sourceValue, "1");
+    const EntityId incompatibleResult = incompatible.createVariable(ElementKind::Variable);
+    incompatible.rename(incompatibleResult, "result");
+    incompatible.setDimensions(incompatibleResult, {"M"});
+    incompatible.setEquation(incompatibleResult, "source");
+    incompatible.setSimulationSettings({0.0, 0.0, 1.0, 1.0});
+    const SimulationRun incompatibleRun = runModel(incompatible);
+    QCOMPARE(incompatibleRun.status(), SimulationRunStatus::Failed);
+    QVERIFY(!incompatibleRun.issues().isEmpty());
+    QCOMPARE(incompatibleRun.issues().front().code, QStringLiteral("incompatible-array-value"));
+}
+
+void TestSimulation::macroArgumentsKeepTheirOwnDimensions()
+{
+    Document document;
+    QVERIFY(document.defineDimension("N", 3));
+    MacroDefinitionData total;
+    total.displayName = "Total";
+    total.parameters = {{"x", {}}};
+    total.equations = {{"Total", "SUM(x)"}};
+    QVERIFY(document.defineMacro(total));
+    MacroDefinitionData identity {"Identity", {{"x", {}}}, "x"};
+    QVERIFY(document.defineMacro(identity));
+    MacroDefinitionData nested {"Nested", {{"x", {}}}, "Total(x)"};
+    QVERIFY(document.defineMacro(nested));
+    MacroDefinitionData scaled;
+    scaled.displayName = "Scaled";
+    scaled.parameters = {{"x", {}}, {"factor", "2"}};
+    scaled.equations = {{"Scaled", "SUM(x) * factor"}};
+    QVERIFY(document.defineMacro(scaled));
+    const auto add = [&document](const QString &name, const QString &equation) {
+        const EntityId id = document.createVariable(ElementKind::Variable);
+        document.rename(id, name);
+        document.setDimensions(id, {"N"});
+        document.setEquation(id, equation);
+    };
+    add("result", "Total(2)");
+    add("direct", "SUM(2)");
+    add("complex", "Total(1 + 1)");
+    add("input", "2");
+    add("array_result", "Total(input)");
+    add("nested_result", "Nested(2)");
+    add("default_result", "Scaled(2)");
+    add("dimension_result", "Identity(N)");
+    document.setSimulationSettings({0.0, 0.0, 1.0, 1.0});
+
+    const SimulationRun run = runModel(document);
+    QCOMPARE(run.status(), SimulationRunStatus::Completed);
+    const auto expect = [&run](const QString &name, const QVector<double> &expected) {
+        const QVector<ArrayValue> arrays = run.arraySeries(name);
+        QCOMPARE(arrays.size(), 1);
+        QCOMPARE(arrays.front().values(), expected);
+    };
+    const QVector<double> expected {2.0, 2.0, 2.0};
+    for (const QString &name : {QStringLiteral("direct"), QStringLiteral("result"), QStringLiteral("complex"),
+             QStringLiteral("nested_result")})
+        expect(name, expected);
+    expect("array_result", {6.0, 6.0, 6.0});
+    expect("default_result", {4.0, 4.0, 4.0});
+    expect("dimension_result", {1.0, 2.0, 3.0});
+}
+
+void TestSimulation::macroScalarArgumentsBroadcastAfterEvaluation()
+{
+    Document document;
+    QVERIFY(document.defineDimension("N", 3));
+    MacroDefinitionData square {"Square", {{"x", {}}}, "x * x"};
+    QVERIFY(document.defineMacro(square));
+    const EntityId output = document.createVariable(ElementKind::Variable);
+    document.rename(output, "output");
+    document.setDimensions(output, {"N"});
+    document.setEquation(output, "Square(RANDOM(0, 1))");
+    document.setSimulationSettings({0.0, 2.0, 1.0, 1.0});
+
+    const SimulationRun run = runModel(document);
+    QCOMPARE(run.status(), SimulationRunStatus::Completed);
+    QString parameterName;
+    for (const RunVariableInfo &variable : run.variables()) {
+        if (variable.nameKey().endsWith(">x"))
+            parameterName = variable.nameKey();
+    }
+    QVERIFY(!parameterName.isEmpty());
+    const QVector<double> arguments = run.series(parameterName);
+    const QVector<ArrayValue> outputs = run.arraySeries("output");
+    QCOMPARE(arguments.size(), 3);
+    QCOMPARE(outputs.size(), 3);
+    for (int index = 0; index < outputs.size(); ++index) {
+        for (const double value : outputs[index].values())
+            expectNear(value, arguments[index] * arguments[index], 1e-12);
+    }
 }
 
 void TestSimulation::outputParameters()
@@ -718,7 +957,7 @@ void TestSimulation::arrayDimensionReordering()
     QCOMPARE(flows.at(0).values(), (QVector<double> {1.0, 2.0, 3.0, 4.0}));
 }
 
-void TestSimulation::canonicalArrayStorageSemantics()
+void TestSimulation::arrayStorageSemantics()
 {
     Document document;
     document.defineDimension("A", 2);
@@ -1130,6 +1369,7 @@ void TestSimulation::lookupSimulation()
     QCOMPARE(arrayRun.status(), SimulationRunStatus::Completed);
     QCOMPARE(arrayRun.arraySeries("called").front().values(), (QVector<double> {2.0, 2.0}));
     QCOMPARE(arrayRun.arraySeries("inlined").front().values(), (QVector<double> {3.0, 3.0}));
+    QCOMPARE(arrayRun.arraySeries("input").front().values(), (QVector<double> {1.0, 1.0}));
 }
 
 void TestSimulation::timeFunctionBoundaries()
@@ -1233,6 +1473,8 @@ void TestSimulation::randomFunctionsReproducibility()
     QCOMPARE(arrayRun.status(), SimulationRunStatus::Completed);
     const QVector<double> samples = arrayRun.arraySeries("values").front().values();
     QCOMPARE(samples.size(), 4);
+    if (samples[0] == samples[1] && samples[1] == samples[2] && samples[2] == samples[3])
+        qInfo() << "array random samples" << samples;
     QVERIFY(samples[0] != samples[1] || samples[1] != samples[2] || samples[2] != samples[3]);
 
     Document macros;
@@ -1372,6 +1614,10 @@ void TestSimulation::initialFunctionState()
         arrays.setElementEquation(explicitOutput, {index}, "if_then_else(TIME >= 1, INITIAL(input), 0)");
     arrays.setSimulationSettings({0.0, 2.0, 0.5, 0.5, IntegrationMethod::RungeKutta4});
     const SimulationRun arrayRun = runModel(arrays);
+    if (arrayRun.status() != SimulationRunStatus::Completed) {
+        for (const ModelIssue &issue : arrayRun.issues())
+            qInfo() << issue.code << issue.message << issue.span.begin << issue.span.end;
+    }
     QCOMPARE(arrayRun.status(), SimulationRunStatus::Completed);
     const QVector<ArrayValue> initialArrays = arrayRun.arraySeries("output");
     QCOMPARE(initialArrays.size(), 5);
@@ -1409,6 +1655,21 @@ void TestSimulation::initialFunctionState()
     const SimulationRun macroRun = runModel(macro);
     QCOMPARE(macroRun.status(), SimulationRunStatus::Completed);
     QCOMPARE(macroRun.series("macro_output"), (QVector<double> {0.0, 0.0, 0.0}));
+
+    Document macroArray;
+    QVERIFY(macroArray.defineMacro(definition));
+    macroArray.defineDimension("N", 3);
+    const EntityId macroArrayOutput = macroArray.createVariable(ElementKind::Variable);
+    macroArray.rename(macroArrayOutput, "output");
+    macroArray.setDimensions(macroArrayOutput, {"N"});
+    macroArray.setEquation(macroArrayOutput, "StatefulInitial(N)");
+    macroArray.setSimulationSettings({0.0, 1.0, 1.0, 1.0, IntegrationMethod::RungeKutta4});
+    const SimulationRun macroArrayRun = runModel(macroArray);
+    QCOMPARE(macroArrayRun.status(), SimulationRunStatus::Completed);
+    const QVector<ArrayValue> values = macroArrayRun.arraySeries("output");
+    QCOMPARE(values.size(), 2);
+    for (const ArrayValue &value : values)
+        QCOMPARE(value.values(), (QVector<double> {1.0, 2.0, 3.0}));
 }
 
 void TestSimulation::sampleIfTrueFunction()
@@ -1438,6 +1699,27 @@ void TestSimulation::sampleIfTrueFunction()
     const SimulationRun macroRun = runModel(macro);
     QCOMPARE(macroRun.status(), SimulationRunStatus::Completed);
     QCOMPARE(macroRun.series("macro_output"), (QVector<double> {0.0, 1.0, 2.0}));
+
+    Document arrays;
+    arrays.defineDimension("A", 2);
+    arrays.defineDimension("B", 2);
+    const auto add = [&arrays](const QString &name, const QVector<QString> &dimensions, const QString &equation) {
+        const EntityId id = arrays.createVariable(ElementKind::Variable);
+        arrays.rename(id, name);
+        arrays.setDimensions(id, dimensions);
+        arrays.setEquation(id, equation);
+    };
+    add("input_a", {"A"}, "A");
+    add("input_b", {"B"}, "10 * B");
+    add("input_output", {"A", "B"}, "sample_if_true(1, input_a[A], input_b[B])");
+    add("initial_output", {"A", "B"}, "sample_if_true(0, input_a[A], input_b[B])");
+    add("direct_output", {"A", "B"}, "input_a");
+    arrays.setSimulationSettings({0.0, 0.0, 1.0, 1.0});
+    const SimulationRun run = runModel(arrays);
+    QCOMPARE(run.status(), SimulationRunStatus::Completed);
+    QCOMPARE(run.arraySeries("input_output").front().values(), (QVector<double> {1.0, 1.0, 2.0, 2.0}));
+    QCOMPARE(run.arraySeries("initial_output").front().values(), (QVector<double> {10.0, 20.0, 10.0, 20.0}));
+    QCOMPARE(run.arraySeries("direct_output").front().values(), (QVector<double> {1.0, 1.0, 2.0, 2.0}));
 }
 
 void TestSimulation::previousAndReinitialFunction()
@@ -1471,6 +1753,10 @@ void TestSimulation::previousAndReinitialFunction()
     arrays.rename(output, "output");
     arrays.setDimensions(output, {"N"});
     arrays.setEquation(output, "PREVIOUS(input, -N)");
+    const EntityId scalarInitial = arrays.createVariable(ElementKind::Variable);
+    arrays.rename(scalarInitial, "scalar_initial");
+    arrays.setDimensions(scalarInitial, {"N"});
+    arrays.setEquation(scalarInitial, "PREVIOUS(input, -1)");
     const EntityId explicitOutput = arrays.createVariable(ElementKind::Variable);
     arrays.rename(explicitOutput, "explicit_output");
     arrays.setDimensions(explicitOutput, {"N"});
@@ -1486,6 +1772,11 @@ void TestSimulation::previousAndReinitialFunction()
         for (int index = 0; index < values.size(); ++index)
             QCOMPARE(values.at(index).values(), expected.at(index));
     }
+    const QVector<ArrayValue> scalarInitialValues = run.arraySeries("scalar_initial");
+    QCOMPARE(scalarInitialValues.size(), expected.size());
+    QCOMPARE(scalarInitialValues[0].values(), (QVector<double> {-1.0, -1.0, -1.0}));
+    QCOMPARE(scalarInitialValues[1].values(), expected[1]);
+    QCOMPARE(scalarInitialValues[2].values(), expected[2]);
 
     Document invalid;
     const EntityId invalidInput = invalid.createVariable(ElementKind::Variable);
@@ -1555,9 +1846,30 @@ void TestSimulation::integralFunction()
     arrays.setEquation(arrayOutput, "INTEG(N, 10)");
     arrays.setSimulationSettings({0.0, 1.0, 1.0, 1.0, IntegrationMethod::RungeKutta4});
     const SimulationRun arrayRun = runModel(arrays);
+    if (arrayRun.status() != SimulationRunStatus::Completed) {
+        for (const ModelIssue &issue : arrayRun.issues())
+            qInfo() << issue.code << issue.message << issue.span.begin << issue.span.end;
+    }
     QCOMPARE(arrayRun.status(), SimulationRunStatus::Completed);
     QCOMPARE(arrayRun.arraySeries("output").front().values(), (QVector<double> {10.0, 10.0, 10.0}));
     QCOMPARE(arrayRun.arraySeries("output").back().values(), (QVector<double> {11.0, 12.0, 13.0}));
+
+    Document changed;
+    changed.defineDimension("N", 3);
+    changed.defineDimension("M", 2);
+    const EntityId changedInput = changed.createVariable(ElementKind::Variable);
+    changed.rename(changedInput, "input");
+    changed.setDimensions(changedInput, {"N"});
+    changed.setEquation(changedInput, "IF TIME < 1 THEN N ELSE M");
+    const EntityId changedOutput = changed.createVariable(ElementKind::Variable);
+    changed.rename(changedOutput, "output");
+    changed.setDimensions(changedOutput, {"N"});
+    changed.setEquation(changedOutput, "INTEG(input, 0)");
+    changed.setSimulationSettings({0.0, 2.0, 1.0, 1.0});
+    const SimulationRun changedRun = runModel(changed);
+    QCOMPARE(changedRun.status(), SimulationRunStatus::Failed);
+    QVERIFY(!changedRun.issues().isEmpty());
+    QCOMPARE(changedRun.issues().front().code, QStringLiteral("incompatible-array-value"));
 }
 
 void TestSimulation::forecastAndTrendFunctions()
@@ -1620,6 +1932,23 @@ void TestSimulation::forecastAndTrendFunctions()
     QCOMPARE(arrayRun.arraySeries("forecast_output").back().values(), (QVector<double> {10.0, 20.0}));
     for (const double value : arrayRun.arraySeries("trend_output").front().values())
         expectNear(value, 0.1, 1e-12);
+
+    Document lowDimensional;
+    lowDimensional.defineDimension("N", 2);
+    lowDimensional.defineDimension("M", 2);
+    const auto addLow = [&lowDimensional](const QString &name, const QVector<QString> &dimensions, const QString &equation) {
+        const EntityId id = lowDimensional.createVariable(ElementKind::Variable);
+        lowDimensional.rename(id, name);
+        lowDimensional.setDimensions(id, dimensions);
+        lowDimensional.setEquation(id, equation);
+    };
+    addLow("input", {"N", "M"}, "1");
+    addLow("initial_trend", {"M"}, "0");
+    addLow("output", {"N", "M"}, "TREND(input, 1, initial_trend[M])");
+    lowDimensional.setSimulationSettings({0.0, 1.0, 1.0, 1.0});
+    const SimulationRun lowDimensionalRun = runModel(lowDimensional);
+    QCOMPARE(lowDimensionalRun.status(), SimulationRunStatus::Completed);
+    QCOMPARE(lowDimensionalRun.arraySeries("output").front().values(), (QVector<double> {0.0, 0.0, 0.0, 0.0}));
 
     Document invalid;
     const EntityId invalidOutput = invalid.createVariable(ElementKind::Variable);

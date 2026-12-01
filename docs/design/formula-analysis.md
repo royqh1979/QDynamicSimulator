@@ -300,7 +300,7 @@ using VariableReader = std::function<std::optional<Value>(const QString &nameKey
 using DimensionReader = std::function<const Dimension *(const QString &)>;
 
 struct EvaluationScope {
-    QVector<QString> dimensions; // 当前方程输出维度
+    QVector<QString> dimensions; // 当前公式的数组求值作用域，不是 assignment 目标形状
     QVector<std::size_t> indices;    // 为空表示整体求值，否则为当前元素零基下标
     QString self; // 当前方程元素的 nameKey，供 SELF 与普通变量共用读取入口
 };
@@ -320,17 +320,17 @@ ArrayValue 的维度长度等于 shape 长度，元素数等于各维长度乘�
 
 普通下标是 1 起始的整数实数，非整数、非有限值或越界按 XMILE 返回 0。命名元素和 `Dimension.Element` 转换为对应位置。不足的下标按尾部通配处理；全部下标为单值时返回 double，含通配/区间时返回保留所选维度的 ArrayValue，数据仍按行主序。
 
-维度名和 `@n` 依赖 EvaluationScope：指定当前元素下标时转为单值；整体求值时相当于沿该维通配，使 Apply-to-All 公式能保留输出维度。`@n` 取当前方程第 n 个输出维度。转置反转维度和 shape，并重排行主序数据，而不是只改显示。
+维度名和 `@n` 依赖 EvaluationScope：指定当前元素下标时转为单值；整体求值时，裸维度名生成该维度位置在完整求值作用域上的值网格，`@n` 在下标中相当于沿该维通配。多维作用域按对应维度坐标重复位置值。`@n` 取当前公式求值作用域的第 n 个维度。转置反转维度和 shape，并重排行主序数据，而不是只改显示。
 
 ### 10.3 广播与逐元素语义
 
-标量对数组广播。数组间运算要求维度集合一致，顺序可以不同；按名称重排到输出维度，不仅按位置比较 shape。当前方程提供 scope.dimensions 时以它为输出顺序，否则采用数组操作数的维度顺序。维度集合不一致返回错误，不隐式引入 sub-range。
+标量对数组广播。数组按维度名称匹配，顺序可以不同；低维输入可扩展到包含其全部维度的目标，额外目标维度按逻辑位置重复。当前方程提供 scope.dimensions 时以它为输出顺序，否则采用数组操作数的维度顺序。维度冲突、目标缺少输入维度或 shape 不一致时返回错误，不按位置猜测。
 
 算术、比较、逻辑、一元数学函数和双参数 MAX/MIN 逐元素执行；标量条件保持短路。数组条件的 IF/AND/OR 逐元素求值，不能沿用标量短路。数组条件分支和逻辑结果仍使用 0/1 double。
 
 Delay 与 mapped functions 共用 Evaluator 内部的短寿命 ArrayElementView：参数只求值一次，维度映射在视图创建时建立，按 flat index 或已有坐标只读访问。相同布局直接行主序寻址，不分配映射或 strides；不同布局按维度名重排。读取当前元素不再重复求值 AST 或生成完整广播数组；只有真正产生数组结果时才分配 ArrayData。
 
-仿真 EvaluationContext 使用 Canonical 物理存储时，逻辑 dimensions/shape 不变，values 按维度 nameKey 排序。相同维度集合直接共享物理 flat；坐标访问经 ArrayStorage 映射，非恒等布局的输出和归约/RANK/随机取样恢复逻辑次序。通用 evaluateFormula 默认 Logical，行为不变。
+通用求值和仿真统一使用逻辑行主序，EvaluationContext 不包含物理存储模式。相同维度顺序直接共享 flat；不同顺序按维度名映射。输出、归约/RANK 和随机取样不需要物理顺序恢复。
 
 单参数 MAX/MIN、SUM、MEAN、STDDEV 对切片归约为 double，STDDEV 使用总体标准差（除以 N）；SIZE 返回元素数。RANK 返回按行主序平坦位置，可选次级排序数组先按维度名对齐。整体求值可直接计算普通 Apply-to-All 数组运算；需要按当前元素归约的公式由调用方设置 scope.indices 逐点调用，后续执行器负责遍历，不在 Evaluator 内隐藏循环状态。
 
@@ -338,7 +338,7 @@ Delay 与 mapped functions 共用 Evaluator 内部的短寿命 ArrayElementView�
 
 兼容 Vensim 在 eqn 中使用的扁平逗号初始化列表，新增 `ArrayLiteralNode` 保存有序标量表达式。列表只在公式根节点解释，逗号在函数参数和下标中仍保持原语法。求值必须有 scope.dimensions，按输出 shape 校验元素总数，数据按行主序生成 ArrayValue；指定 scope.indices 时返回当前元素标量。列表项允许表达式但不得返回数组，元素数不足或过多均报错，不做隐式截断/补零。
 
-高级图形函数、队列/Conveyor、命名模型和外部 Data 等仍未实现；随机函数、DELAY/SMOOTH 和 CachedValue 历史状态按各自设计文档已经实现。宏按第 11 节在编译期静态展开，展开变量继承调用方数组布局，标量和数组元素共用同一求值与状态协议。元素级依赖调度沿用上一阶段的明确边界，不因数组值可求值就声称完整仿真排序已完成。
+高级图形函数、队列/Conveyor、命名模型和外部 Data 等仍未实现；随机函数、DELAY/SMOOTH 和 CachedValue 历史状态按各自设计文档已经实现。宏按第 11 节在编译期静态展开，Expander 不处理维度、布局、广播或调用方布局。普通/展开公式整体产生自身 Value，原始目标的声明维度由 Document 直接进入 Plan，标量和数组元素共用同一求值、assignment 与状态协议。元素级依赖调度沿用上一阶段的明确边界，不因数组值可求值就声称完整仿真排序已完成。
 
 ## 11. 表达式宏
 
@@ -364,7 +364,7 @@ Document 以值对象保存 MacroDefinition；宏、参数、输出和局部定�
 
 展开后的参数、主返回、内部变量和输出都是 ExpandedModel 的普通变量，参与同一个初始化/运行期依赖 DAG：
 
-1. 每个实参生成独立参数变量，保证表达式只求值一次；形参多次引用只读取对应 StateSlot。
+1. 每个实参生成独立参数变量，保证表达式只求值一次；形参多次引用只读取对应 StateSlot。ExpandedVariable 不保存 caller 维度、evaluationDimensions、assignmentDimensions 或 owner；普通/展开公式整体求值后直接保存自身标量/数组 Value，原始目标布局由 Document 直接进入 Plan。
 2. 默认参数可以引用已经展开的前序参数；只有实际缺失的实参使用默认表达式。
 3. 宏内部方程的文本顺序不决定执行顺序，局部代数依赖与全局依赖统一拓扑排序；源级宏环仍由 Analysis 报告 `macro-algebraic-cycle`。
 4. 主返回变量替换父公式中的宏调用；输出目标保存对生产者的引用，嵌套输出在展开期形成引用链。输出公式只求值一次，不复制公式或状态节点，也不需要 OutputReferenceStack 或 caller Frame。

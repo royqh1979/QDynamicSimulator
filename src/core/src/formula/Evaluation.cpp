@@ -169,7 +169,6 @@ EvaluationContext &EvaluationContext::operator=(EvaluationContext &&other) noexc
     inputDt = other.inputDt;
     startTime = other.startTime;
     stopTime = other.stopTime;
-    arrayStorageOrder = other.arrayStorageOrder;
     initialization = other.initialization;
     readVariable = std::move(other.readVariable);
     readState = std::move(other.readState);
@@ -212,7 +211,6 @@ EvaluationContext EvaluationContext::derive() const
     result.inputDt = inputDt;
     result.startTime = startTime;
     result.stopTime = stopTime;
-    result.arrayStorageOrder = arrayStorageOrder;
     result.initialization = initialization;
     result.stateBase = stateBase;
     result.readVariable = readVariable;
@@ -305,6 +303,36 @@ bool validArray(const ArrayValue &array)
         && elementCount(array.shape()) == array.values().size();
 }
 
+template <typename Plan, typename Resize>
+bool ensurePlanShape(Plan &plan, const Value &value, Resize resize)
+{
+    if (!arrayOf(value))
+        return true;
+    QVector<QString> dimensions;
+    QVector<std::size_t> shape;
+    std::size_t count = 1;
+    if (const auto *array = arrayOf(value)) {
+        if (!validArray(*array))
+            return false;
+        dimensions = array->dimensions();
+        shape = array->shape();
+        count = static_cast<std::size_t>(array->values().size());
+    }
+    if (plan.count == count && plan.dimensions == dimensions && plan.shape == shape)
+        return true;
+    if (ArrayStorage::compatibleDimensions(plan.dimensions, plan.shape, dimensions, shape))
+        return true;
+    if (plan.shapeLocked || !plan.dimensions.isEmpty() || plan.count != 1)
+        return false;
+    const std::size_t oldCount = plan.count;
+    if (!resize(oldCount, count))
+        return false;
+    plan.count = count;
+    plan.dimensions = std::move(dimensions);
+    plan.shape = std::move(shape);
+    return true;
+}
+
 QVector<std::size_t> strides(const QVector<std::size_t> &shape)
 {
     QVector<std::size_t> result(shape.size(), 1);
@@ -372,13 +400,11 @@ private:
             if (std::get_if<double>(&m_value))
                 return;
             m_array = arrayOf(m_value);
-            if (!m_array || !validArray(*m_array) || m_array->dimensions().size() != m_dimensions.size()) {
+            if (!m_array || !validArray(*m_array) || m_array->dimensions().size() > m_dimensions.size()) {
                 m_valid = false;
                 return;
             }
-            m_direct = (m_array->dimensions() == m_dimensions && m_array->shape() == m_shape)
-                || ArrayStorage::sameLayout(m_array->dimensions(), m_array->shape(),
-                    m_dimensions, m_shape, context.arrayStorageOrder);
+            m_direct = m_array->dimensions() == m_dimensions && m_array->shape() == m_shape;
             if (m_direct)
                 return;
             for (std::size_t index = 0; index < m_array->shape().size(); ++index) {
@@ -389,16 +415,16 @@ private:
                     return;
                 }
             }
-            m_positions.reserve(m_dimensions.size());
-            for (const QString &name : m_dimensions) {
-                const auto found = std::find(m_array->dimensions().begin(), m_array->dimensions().end(), name);
-                if (found == m_array->dimensions().end()) {
+            m_positions.reserve(m_array->dimensions().size());
+            for (const QString &name : m_array->dimensions()) {
+                const auto found = std::find(m_dimensions.begin(), m_dimensions.end(), name);
+                if (found == m_dimensions.end()) {
                     m_valid = false;
                     return;
                 }
-                m_positions.push_back(static_cast<std::size_t>(found - m_array->dimensions().begin()));
+                m_positions.push_back(static_cast<std::size_t>(found - m_dimensions.begin()));
             }
-            m_steps = ArrayStorage::storageStrides(m_array->dimensions(), m_array->shape(), context.arrayStorageOrder);
+            m_steps = ArrayStorage::strides(m_array->shape());
         }
 
         bool valid() const { return m_valid; }
@@ -411,7 +437,7 @@ private:
                 return std::nullopt;
             if (m_direct)
                 return m_array->values()[flat];
-            return atCoordinates(ArrayStorage::coordinates(flat, m_dimensions, m_shape, m_context.arrayStorageOrder));
+            return atCoordinates(ArrayStorage::coordinates(flat, m_shape));
         }
 
         std::optional<double> atCoordinates(const QVector<std::size_t> &coordinates) const
@@ -422,16 +448,11 @@ private:
                 return std::nullopt;
             std::size_t flat = 0;
             if (m_direct) {
-                if (m_context.arrayStorageOrder == ArrayStorage::Order::Logical
-                    || std::is_sorted(m_dimensions.begin(), m_dimensions.end())) {
-                    for (std::size_t index = 0; index < coordinates.size(); ++index)
-                        flat = flat * m_shape[index] + coordinates[index];
-                } else {
-                    flat = ArrayStorage::flatIndex(coordinates, m_dimensions, m_shape, m_context.arrayStorageOrder);
-                }
-            } else {
                 for (std::size_t index = 0; index < coordinates.size(); ++index)
-                    flat += coordinates[index] * m_steps[m_positions[index]];
+                    flat = flat * m_shape[index] + coordinates[index];
+            } else {
+                for (std::size_t index = 0; index < m_array->dimensions().size(); ++index)
+                    flat += coordinates[m_positions[index]] * m_steps[index];
             }
             if (flat >= m_array->values().size())
                 return std::nullopt;
@@ -550,6 +571,38 @@ private:
         return checkedValue(m_context.readVariable(nameKey), nameKey, node);
     }
 
+    EvaluationResult dimensionValue(const ReferenceNode &node)
+    {
+        const auto scope = std::find(m_context.scope.dimensions.begin(), m_context.scope.dimensions.end(), node.nameKey());
+        if (!m_context.scope.indices.isEmpty()) {
+            if (scope == m_context.scope.dimensions.end())
+                return failure(&node, "Dimension requires a current array element: " + node.nameKey());
+            const std::size_t dimensionPosition = static_cast<std::size_t>(scope - m_context.scope.dimensions.begin());
+            if (dimensionPosition >= m_context.scope.indices.size())
+                return failure(&node, "Dimension requires a current array element: " + node.nameKey());
+            return success(static_cast<double>(m_context.scope.indices[dimensionPosition] + 1));
+        }
+        const QVector<QString> dimensions = scope == m_context.scope.dimensions.end()
+            ? QVector<QString> {node.nameKey()} : m_context.scope.dimensions;
+        const std::size_t dimensionPosition = static_cast<std::size_t>(std::find(dimensions.begin(),
+            dimensions.end(), node.nameKey()) - dimensions.begin());
+        QVector<std::size_t> shape;
+        shape.reserve(dimensions.size());
+        for (const QString &name : dimensions) {
+            const Dimension *dimension = m_context.readDimension ? m_context.readDimension(name) : nullptr;
+            if (!dimension)
+                return failure(&node, "Unknown array dimension: " + name);
+            shape.push_back(dimension->elements.size());
+        }
+        const std::size_t count = elementCount(shape);
+        QVector<double> values(count);
+        for (std::size_t flat = 0; flat < count; ++flat) {
+            const QVector<std::size_t> indices = coordinates(flat, shape);
+            values[flat] = static_cast<double>(indices[dimensionPosition] + 1);
+        }
+        return success(ArrayValue {dimensions, shape, std::move(values)});
+    }
+
     EvaluationResult boundReference(const BoundReferenceNode &node)
     {
         switch (node.targetKind()) {
@@ -558,12 +611,7 @@ private:
                 return failure(&node, "No variable reader for: " + node.nameKey());
             return checkedValue(m_context.readState(node.stateSlot()), node.nameKey(), node);
         case ReferenceTargetKind::Dimension:
-            for (std::size_t index = 0; index < m_context.scope.dimensions.size(); ++index) {
-                if (m_context.scope.dimensions[index] == node.nameKey()
-                    && index < m_context.scope.indices.size())
-                    return success(static_cast<double>(m_context.scope.indices[index] + 1));
-            }
-            return failure(&node, "Dimension requires a current array element: " + node.nameKey());
+            return dimensionValue(node);
         case ReferenceTargetKind::DimensionElement:
             return success(static_cast<double>(node.element()));
         case ReferenceTargetKind::Time:
@@ -601,12 +649,7 @@ private:
         }
         if (m_context.readDimension) {
             if (const Dimension *dimension = m_context.readDimension(node.nameKey())) {
-                for (std::size_t index = 0; index < m_context.scope.dimensions.size(); ++index) {
-                    if (m_context.scope.dimensions[index] == dimension->nameKey
-                        && index < m_context.scope.indices.size())
-                        return success(static_cast<double>(m_context.scope.indices[index] + 1));
-                }
-                return failure(&node, "Dimension requires a current array element: " + node.nameKey());
+                return dimensionValue(node);
             }
         }
         return readVariable(node.nameKey(), node);
@@ -629,18 +672,18 @@ private:
             return success(ArrayValue {dimensions, shape, QVector<double>(count, *scalar)});
 
         const ArrayValue &input = *arrayOf(value);
-        if (!validArray(input) || input.dimensions().size() != dimensions.size())
+        if (!validArray(input) || input.dimensions().size() > dimensions.size()) {
             return failure(&node, "Array dimensions are incompatible");
-        if ((input.dimensions() == dimensions && input.shape() == shape)
-            || ArrayStorage::sameLayout(input.dimensions(), input.shape(), dimensions, shape, m_context.arrayStorageOrder))
+        }
+        if (input.dimensions() == dimensions && input.shape() == shape)
             return success(input);
         QVector<std::size_t> inputPositions;
-        inputPositions.reserve(dimensions.size());
-        for (const QString &name : dimensions) {
-            const auto found = std::find(input.dimensions().begin(), input.dimensions().end(), name);
-            if (found == input.dimensions().end())
+        inputPositions.reserve(input.dimensions().size());
+        for (const QString &name : input.dimensions()) {
+            const auto found = std::find(dimensions.begin(), dimensions.end(), name);
+            if (found == dimensions.end())
                 return failure(&node, "Array dimensions are incompatible");
-            inputPositions.push_back(static_cast<std::size_t>(found - input.dimensions().begin()));
+            inputPositions.push_back(static_cast<std::size_t>(found - dimensions.begin()));
         }
         for (std::size_t index = 0; index < input.shape().size(); ++index) {
             const Dimension *dimension = m_context.readDimension ? m_context.readDimension(input.dimensions()[index]) : nullptr;
@@ -648,15 +691,12 @@ private:
                 return failure(&node, "Array shape does not match its dimensions");
         }
         QVector<double> outputValues(count);
-        const QVector<std::size_t> inputSteps = ArrayStorage::storageStrides(
-            input.dimensions(), input.shape(), m_context.arrayStorageOrder);
+        const QVector<std::size_t> inputSteps = ArrayStorage::strides(input.shape());
         for (std::size_t flat = 0; flat < count; ++flat) {
-            const QVector<std::size_t> outputCoordinates = m_context.arrayStorageOrder == ArrayStorage::Order::Logical
-                ? coordinates(flat, shape)
-                : ArrayStorage::coordinates(flat, dimensions, shape, m_context.arrayStorageOrder);
+            const QVector<std::size_t> outputCoordinates = coordinates(flat, shape);
             std::size_t inputFlat = 0;
-            for (std::size_t index = 0; index < dimensions.size(); ++index)
-                inputFlat += outputCoordinates[index] * inputSteps[inputPositions[index]];
+            for (std::size_t index = 0; index < input.shape().size(); ++index)
+                inputFlat += outputCoordinates[inputPositions[index]] * inputSteps[index];
             outputValues[flat] = input.values()[inputFlat];
         }
         return success(ArrayValue {dimensions, shape, std::move(outputValues)});
@@ -840,9 +880,7 @@ private:
         const ArrayValue &input = *arrayOf(*operand.value);
         QVector<QString> dimensions = input.dimensions();
         QVector<std::size_t> shape = input.shape();
-        const QVector<double> inputValues = ArrayStorage::logicalValues(
-            input.values(), input.dimensions(), input.shape(), m_context.arrayStorageOrder);
-        QVector<double> values = inputValues;
+        QVector<double> values = input.values();
         std::reverse(dimensions.begin(), dimensions.end());
         std::reverse(shape.begin(), shape.end());
         const QVector<std::size_t> outputSteps = strides(shape);
@@ -851,10 +889,9 @@ private:
             std::size_t outputFlat = 0;
             for (std::size_t index = 0; index < inputCoordinates.size(); ++index)
                 outputFlat += inputCoordinates[index] * outputSteps[shape.size() - 1 - index];
-            values[outputFlat] = inputValues[flat];
+            values[outputFlat] = input.values()[flat];
         }
-        return success(ArrayValue {dimensions, shape, ArrayStorage::physicalValues(
-            std::move(values), dimensions, shape, m_context.arrayStorageOrder)});
+        return success(ArrayValue {dimensions, shape, std::move(values)});
     }
 
     EvaluationResult subscript(const SubscriptNode &node)
@@ -965,8 +1002,7 @@ private:
             selections[position] = selection;
         }
 
-        const QVector<std::size_t> inputSteps = ArrayStorage::storageStrides(
-            input->dimensions(), input->shape(), m_context.arrayStorageOrder);
+        const QVector<std::size_t> inputSteps = ArrayStorage::strides(input->shape());
         const bool sliced = std::any_of(selections.begin(), selections.end(), [](const Selection &selection) {
             return selection.preserve;
         });
@@ -1002,8 +1038,7 @@ private:
         }
         if (elementCount(shape) != values.size())
             return failure(&node, "Invalid array slice");
-        return success(ArrayValue {dimensions, shape, ArrayStorage::physicalValues(
-            std::move(values), dimensions, shape, m_context.arrayStorageOrder)});
+        return success(ArrayValue {dimensions, shape, std::move(values)});
     }
 
     EvaluationResult arrayLiteral(const ArrayLiteralNode &node)
@@ -1044,8 +1079,7 @@ private:
             }
             return success(values[flat]);
         }
-        return success(ArrayValue {m_context.scope.dimensions, shape, ArrayStorage::physicalValues(
-            std::move(values), m_context.scope.dimensions, shape, m_context.arrayStorageOrder)});
+        return success(ArrayValue {m_context.scope.dimensions, shape, std::move(values)});
     }
 
     template <typename Call>
@@ -1062,8 +1096,7 @@ private:
         }
         if (id == FunctionId::Size)
             return success(static_cast<double>(array->values().size()));
-        const QVector<double> values = ArrayStorage::logicalValues(
-            array->values(), array->dimensions(), array->shape(), m_context.arrayStorageOrder);
+        const QVector<double> values = array->values();
         switch (id) {
         case FunctionId::Sum:
             return success(std::accumulate(values.begin(), values.end(), 0.0));
@@ -1093,9 +1126,7 @@ private:
         std::size_t rankIndex = 0;
         if (!rankValue || !subscriptIndex(*rankValue, count, rankIndex))
             return success(0.0);
-        const QVector<double> primaryValues = primary ? ArrayStorage::logicalValues(
-            primary->values(), primary->dimensions(), primary->shape(), m_context.arrayStorageOrder)
-            : QVector<double> {};
+        const QVector<double> primaryValues = primary ? primary->values() : QVector<double> {};
         const auto number = [&arguments, &primaryValues](std::size_t index) {
             if (arrayOf(arguments[0]))
                 return primaryValues[index];
@@ -1115,9 +1146,7 @@ private:
         }
         if (arguments.size() == 3 && !std::get_if<double>(&arguments[2]) && (!secondary || secondary->values().size() != count))
             return failure(&node, "RANK arrays must have the same number of elements");
-        const QVector<double> secondaryValues = secondary ? ArrayStorage::logicalValues(
-            secondary->values(), secondary->dimensions(), secondary->shape(), m_context.arrayStorageOrder)
-            : QVector<double> {};
+        const QVector<double> secondaryValues = secondary ? secondary->values() : QVector<double> {};
         std::sort(order.begin(), order.end(), [&](std::size_t left, std::size_t right) {
             if (number(left) != number(right))
                 return number(left) < number(right);
@@ -1177,6 +1206,8 @@ private:
             if (!stack.pushValue(std::move(*input.value)))
                 return failure(&node, "Execution stack overflow");
         }
+        if (dimensions.isEmpty() && m_context.scope.indices.isEmpty())
+            dimensions = m_context.scope.dimensions;
         std::array<double, ExecutionStack::maximumTimeFunctionArguments> values {};
         if (dimensions.isEmpty()) {
             for (int position = 0; position < node.argumentCount(); ++position)
@@ -1213,14 +1244,9 @@ private:
         const bool ordered = id == FunctionId::Random || id == FunctionId::Normal
             || id == FunctionId::Lognormal || id == FunctionId::Poisson || id == FunctionId::Exprnd;
         if (ordered) {
-            const QVector<std::size_t> mapping = m_context.arrayStorageOrder == ArrayStorage::Order::Canonical
-                    && !std::is_sorted(dimensions.begin(), dimensions.end())
-                ? ArrayStorage::logicalToPhysicalMapping(dimensions, *shape, m_context.arrayStorageOrder)
-                : QVector<std::size_t> {};
             for (std::size_t flat = 0; flat < outputValues.size(); ++flat) {
                 const QVector<std::size_t> outputCoordinates = coordinates(flat, *shape);
-                const std::size_t outputFlat = mapping.isEmpty() ? flat : mapping[flat];
-                EvaluationResult result = evaluateItem(outputFlat, &outputCoordinates);
+                EvaluationResult result = evaluateItem(flat, &outputCoordinates);
                 if (!result.value)
                     return result;
             }
@@ -1303,12 +1329,14 @@ private:
         if (!m_context.cachedValuePlans || !m_context.cachedValues || !m_context.cachedValueInitialized
             || node.state() >= m_context.cachedValuePlans->size())
             return failure(&node, "Invalid SAMPLE IF TRUE state binding");
-        const CachedValuePlan &plan = m_context.cachedValuePlans->at(node.state());
+        CachedValuePlan &plan = (*m_context.cachedValuePlans)[node.state()];
         if (m_context.scope.elementIndex >= plan.count)
             return failure(&node, "Invalid SAMPLE IF TRUE array element");
         EvaluationResult condition = evaluate(node.argument(0));
         if (!condition.value)
             return condition;
+        if (!ensureCachedShape(plan, *condition.value))
+            return failure(&node, "SAMPLE IF TRUE array shape is invalid or changed");
         const ArrayElementView conditionView(m_context, *condition.value, plan.dimensions, plan.shape);
         if (!conditionView.valid())
             return failure(&node, "Invalid SAMPLE IF TRUE condition");
@@ -1385,12 +1413,12 @@ private:
         if (!m_context.cachedValuePlans || !m_context.cachedValues || !m_context.cachedValueInitialized
             || node.state() >= m_context.cachedValuePlans->size())
             return failure(&node, "Invalid PREVIOUS state binding");
-        const CachedValuePlan &plan = m_context.cachedValuePlans->at(node.state());
+        CachedValuePlan &plan = (*m_context.cachedValuePlans)[node.state()];
         if (m_context.scope.elementIndex >= plan.count)
             return failure(&node, "Invalid PREVIOUS array element");
         const bool currentElement = !m_context.scope.indices.isEmpty();
         const std::size_t firstFlat = currentElement ? m_context.scope.elementIndex : 0;
-        const std::size_t count = currentElement ? 1 : plan.count;
+        std::size_t count = currentElement ? 1 : plan.count;
         bool initialize = false;
         for (std::size_t offset = 0; offset < count; ++offset)
             initialize = initialize || !m_context.cachedValueInitialized->at(plan.base + firstFlat + offset);
@@ -1398,6 +1426,9 @@ private:
             EvaluationResult initial = evaluate(node.argument(1));
             if (!initial.value)
                 return initial;
+            if (!ensureCachedShape(plan, *initial.value))
+                return failure(&node, "PREVIOUS array shape is invalid or changed");
+            count = currentElement ? 1 : plan.count;
             const ArrayElementView initialView(m_context, *initial.value, plan.dimensions, plan.shape);
             if (!initialView.valid())
                 return failure(&node, "Invalid PREVIOUS initial value");
@@ -1422,6 +1453,12 @@ private:
         return success(ArrayValue {plan.dimensions, plan.shape, std::move(values)});
     }
 
+    bool ensureCachedShape(CachedValuePlan &plan, const Value &value)
+    {
+        return qds::core::ensureCachedValueShape(plan, value, *m_context.cachedValuePlans,
+            *m_context.cachedValues, *m_context.cachedValueInitialized);
+    }
+
     EvaluationResult cachedValue(const CachedValueNode &node)
     {
         if (node.cachedValueKind() == CachedValueKind::Previous)
@@ -1434,12 +1471,12 @@ private:
         if (!m_context.cachedValuePlans || !m_context.cachedValues || !m_context.cachedValueInitialized
             || node.state() >= m_context.cachedValuePlans->size())
             return failure(&node, "Invalid INITIAL state binding");
-        const CachedValuePlan &plan = m_context.cachedValuePlans->at(node.state());
+        CachedValuePlan &plan = (*m_context.cachedValuePlans)[node.state()];
         if (m_context.scope.elementIndex >= plan.count)
             return failure(&node, "Invalid INITIAL array element");
         const bool currentElement = !m_context.scope.indices.isEmpty();
         const std::size_t firstFlat = currentElement ? m_context.scope.elementIndex : 0;
-        const std::size_t count = currentElement ? 1 : plan.count;
+        std::size_t count = currentElement ? 1 : plan.count;
         bool initialize = false;
         for (std::size_t offset = 0; offset < count; ++offset)
             initialize = initialize || !m_context.cachedValueInitialized->at(plan.base + firstFlat + offset);
@@ -1450,6 +1487,9 @@ private:
             EvaluationResult input = evaluate(node.argument(0));
             if (!input.value)
                 return input;
+            if (!ensureCachedShape(plan, *input.value))
+                return failure(&node, "INITIAL array shape is invalid or changed");
+            count = currentElement ? 1 : plan.count;
             const ArrayElementView inputView(m_context, *input.value, plan.dimensions, plan.shape);
             if (!inputView.valid())
                 return failure(&node, "Invalid INITIAL array element");
@@ -1475,6 +1515,47 @@ private:
         return success(ArrayValue {plan.dimensions, plan.shape, std::move(values)});
     }
 
+    bool ensureIntegratedShape(IntegratedStatePlan &plan, const Value &value)
+    {
+        return ensurePlanShape(plan, value, [&](std::size_t oldCount, std::size_t newCount) {
+            auto &plans = *m_context.integratedStatePlans;
+            const std::size_t target = plan.call->state();
+            const QVector<double> oldValues = *m_context.integratedStateValues;
+            const QVector<double> oldInputs = *m_context.integratedStateInputs;
+            const QVector<double> oldTimes = *m_context.integratedStateAverageTimes;
+            const QVector<bool> oldInitialized = *m_context.integratedStateInitialized;
+            QVector<std::size_t> oldBases;
+            QVector<std::size_t> oldCounts;
+            for (const IntegratedStatePlan &entry : plans) {
+                oldBases.push_back(entry.base);
+                oldCounts.push_back(entry.count);
+            }
+            std::size_t total = 0;
+            for (IntegratedStatePlan &entry : plans) {
+                entry.base = total;
+                total += &entry == &plan ? newCount : entry.count;
+            }
+            m_context.integratedStateValues->fill(0.0, total);
+            m_context.integratedStateInputs->fill(0.0, total);
+            m_context.integratedStateAverageTimes->fill(0.0, total);
+            m_context.integratedStateInitialized->fill(false, total);
+            for (std::size_t index = 0; index < plans.size(); ++index) {
+                const std::size_t count = index == target ? newCount : oldCounts[index];
+                for (std::size_t flat = 0; flat < count; ++flat) {
+                    const std::size_t source = oldBases[index] + (oldCounts[index] == 1 ? 0 : flat);
+                    const std::size_t targetSlot = plans[index].base + flat;
+                    if (oldValues.isEmpty())
+                        continue;
+                    (*m_context.integratedStateValues)[targetSlot] = oldValues[source];
+                    (*m_context.integratedStateInputs)[targetSlot] = oldInputs[source];
+                    (*m_context.integratedStateAverageTimes)[targetSlot] = oldTimes[source];
+                    (*m_context.integratedStateInitialized)[targetSlot] = oldInitialized[source];
+                }
+            }
+            return true;
+        });
+    }
+
     EvaluationResult integratedState(const IntegratedStateNode &node)
     {
         if (!m_context.integratedStatePlans || !m_context.integratedStateValues
@@ -1482,15 +1563,16 @@ private:
             || !m_context.integratedStateInitialized
             || node.state() >= m_context.integratedStatePlans->size())
             return failure(&node, "Invalid integrated state binding");
-        const IntegratedStatePlan &plan = m_context.integratedStatePlans->at(node.state());
+        IntegratedStatePlan &plan = (*m_context.integratedStatePlans)[node.state()];
         if (m_context.scope.elementIndex >= plan.count)
             return failure(&node, "Invalid integrated state array element");
         const bool currentElement = !m_context.scope.indices.isEmpty();
-        const std::size_t firstFlat = currentElement ? m_context.scope.elementIndex : 0;
-        const std::size_t count = currentElement ? 1 : plan.count;
         bool initialize = false;
-        for (std::size_t offset = 0; offset < count; ++offset)
-            initialize = initialize || !m_context.integratedStateInitialized->at(plan.base + firstFlat + offset);
+        const std::size_t initializedCount = currentElement ? 1 : plan.count;
+        for (std::size_t offset = 0; offset < initializedCount; ++offset) {
+            const std::size_t flat = currentElement ? m_context.scope.elementIndex : offset;
+            initialize = initialize || !m_context.integratedStateInitialized->at(plan.base + flat);
+        }
         if (initialize && !m_context.initialization)
             return failure(&node, "Integrated state was not initialized");
 
@@ -1523,6 +1605,12 @@ private:
             }
         }
 
+        const Value *shapeValue = initial.value ? &*initial.value : input.value ? &*input.value
+            : averageTime.value ? &*averageTime.value : parameter.value ? &*parameter.value : nullptr;
+        if (shapeValue && !ensureIntegratedShape(plan, *shapeValue))
+            return failure(&node, "Integrated state array shape is invalid or changed");
+        const std::size_t firstFlat = currentElement ? m_context.scope.elementIndex : 0;
+        const std::size_t count = currentElement ? 1 : plan.count;
         std::optional<ArrayElementView> initialView;
         std::optional<ArrayElementView> inputView;
         std::optional<ArrayElementView> averageTimeView;
@@ -1605,6 +1693,82 @@ private:
         return success(ArrayValue {plan.dimensions, plan.shape, std::move(outputValues)});
     }
 
+    bool ensureDelayShape(DelayPlan &plan, const Value &value)
+    {
+        return ensurePlanShape(plan, value, [&](std::size_t oldCount, std::size_t newCount) {
+            auto &plans = *m_context.delayPlans;
+            const std::size_t target = static_cast<std::size_t>(&plan - plans.data());
+            const auto capacityOf = [](const DelayPlan &entry) {
+                return entry.initializeOrder || entry.kind == DelayKind::Fixed
+                    ? std::size_t(DelayPlan::maximumOrder) : std::size_t(std::max(1, entry.order));
+            };
+            struct OldDelayState {
+                QVector<double> levels;
+                QVector<double> inputs;
+                QVector<double> times;
+                QVector<double> currentTimes;
+                QVector<double> outputs;
+                QVector<int> orders;
+                QVector<int> pointers;
+                QVector<bool> initialized;
+                QVector<bool> touched;
+                QVector<bool> outputValid;
+            };
+            const OldDelayState old {*m_context.delayLevels, *m_context.delayInputs, *m_context.delayTimes,
+                *m_context.delayCurrentTimes, *m_context.delayOutputs, *m_context.delayOrders, *m_context.delayPointers,
+                *m_context.delayInitialized, *m_context.delayTouched, *m_context.delayOutputValid};
+            QVector<std::size_t> oldBases;
+            QVector<std::size_t> oldCounts;
+            for (const DelayPlan &entry : plans) {
+                oldBases.push_back(entry.base);
+                oldCounts.push_back(entry.count);
+            }
+            std::size_t total = 0;
+            for (DelayPlan &entry : plans) {
+                entry.base = total;
+                total += (&entry == &plan ? newCount : entry.count) * capacityOf(entry);
+            }
+            m_context.delayLevels->fill(0.0, total);
+            m_context.delayInputs->fill(0.0, total);
+            m_context.delayTimes->fill(0.0, total);
+            m_context.delayCurrentTimes->fill(0.0, total);
+            m_context.delayOutputs->fill(0.0, total);
+            m_context.delayInitialized->fill(false, total);
+            m_context.delayTouched->fill(false, total);
+            m_context.delayOutputValid->fill(false, total);
+            m_context.delayOrders->fill(0, total);
+            m_context.delayPointers->fill(0, total);
+            if (old.levels.isEmpty())
+                return true;
+            for (std::size_t index = 0; index < plans.size(); ++index) {
+                const std::size_t count = index == target ? newCount : oldCounts[index];
+                const std::size_t capacity = capacityOf(plans[index]);
+                for (std::size_t level = 0; level < capacity; ++level) {
+                    for (std::size_t flat = 0; flat < count; ++flat) {
+                        const std::size_t source = oldBases[index] + level * oldCounts[index]
+                            + (oldCounts[index] == 1 ? 0 : flat);
+                        const std::size_t slot = plans[index].base + level * count + flat;
+                        (*m_context.delayLevels)[slot] = old.levels[source];
+                        (*m_context.delayInputs)[slot] = old.inputs[source];
+                        (*m_context.delayTimes)[slot] = old.times[source];
+                        (*m_context.delayCurrentTimes)[slot] = old.currentTimes[source];
+                        (*m_context.delayOutputs)[slot] = old.outputs[source];
+                        (*m_context.delayInitialized)[slot] = old.initialized[source];
+                        (*m_context.delayTouched)[slot] = old.touched[source];
+                        (*m_context.delayOutputValid)[slot] = old.outputValid[source];
+                    }
+                }
+                for (std::size_t flat = 0; flat < count; ++flat) {
+                    const std::size_t source = oldBases[index] + (oldCounts[index] == 1 ? 0 : flat);
+                    const std::size_t slot = plans[index].base + flat;
+                    (*m_context.delayOrders)[slot] = old.orders[source];
+                    (*m_context.delayPointers)[slot] = old.pointers[source];
+                }
+            }
+            return true;
+        });
+    }
+
     EvaluationResult delay(const DelayNode &node)
     {
         if (!m_context.delayPlans || !m_context.delayLevels || !m_context.delayInputs || !m_context.delayTimes
@@ -1612,7 +1776,7 @@ private:
             || !m_context.delayInitialized || !m_context.delayTouched || !m_context.delayOutputValid
             || !m_context.delayPointers || node.state() >= m_context.delayPlans->size())
             return failure(&node, "Invalid delay state binding");
-        const DelayPlan &plan = m_context.delayPlans->at(node.state());
+        DelayPlan &plan = (*m_context.delayPlans)[node.state()];
         if (m_context.scope.elementIndex >= plan.count)
             return failure(&node, "Invalid delay array element");
         Value *pipelineTarget = nullptr;
@@ -1631,6 +1795,8 @@ private:
         EvaluationResult time = evaluate(node.argument(1));
         if (!time.value)
             return time;
+        if (!ensureDelayShape(plan, *input.value))
+            return failure(&node, "Delay array shape is invalid or changed");
         const bool currentElement = !m_context.scope.indices.isEmpty();
         const auto initialized = [this, &plan](std::size_t index) {
             const int order = std::max(1, m_context.delayOrders->at(plan.base + index));
@@ -2020,6 +2186,41 @@ private:
 };
 
 } // namespace
+
+bool ensureCachedValueShape(CachedValuePlan &plan, const Value &value, QVector<CachedValuePlan> &plans,
+    QVector<double> &values, QVector<bool> &initialized)
+{
+    return ensurePlanShape(plan, value, [&](std::size_t oldCount, std::size_t newCount) {
+        const std::size_t target = static_cast<std::size_t>(&plan - plans.data());
+        const QVector<double> oldValues = values;
+        const QVector<bool> oldInitialized = initialized;
+        QVector<std::size_t> oldBases;
+        QVector<std::size_t> oldCounts;
+        for (const CachedValuePlan &entry : plans) {
+            oldBases.push_back(entry.base);
+            oldCounts.push_back(entry.count);
+        }
+        std::size_t total = 0;
+        for (CachedValuePlan &entry : plans) {
+            entry.base = total;
+            total += &entry == &plan ? newCount : entry.count;
+        }
+        values.fill(0.0, total);
+        initialized.fill(false, total);
+        for (std::size_t index = 0; index < plans.size(); ++index) {
+            const std::size_t count = index == target ? newCount : oldCounts[index];
+            for (std::size_t flat = 0; flat < count; ++flat) {
+                if (oldValues.isEmpty())
+                    continue;
+                const std::size_t source = oldBases[index] + (oldCounts[index] == 1 ? 0 : flat);
+                const std::size_t targetSlot = plans[index].base + flat;
+                values[targetSlot] = oldValues[source];
+                initialized[targetSlot] = oldInitialized[source];
+            }
+        }
+        return true;
+    });
+}
 
 EvaluationResult evaluateFormula(const FormulaNode *node, const EvaluationContext &context)
 {
