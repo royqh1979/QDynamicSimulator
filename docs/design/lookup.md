@@ -53,6 +53,9 @@ LookupDefinition 以值存入 ElementData 和 ModelElement；编译时复制到 
 - 内联 Variable/Flow 的求值顺序为 equation → LookupDefinition；数组对输出 values 逐元素应用。
 - 独立 Lookup 不进入输出变量列表；调用它的 Variable/Flow 正常输出。
 - Euler/RK4 每个实际求值点使用相同 Lookup 定义；Lookup 本身无状态，不需要历史槽或随机状态。
+- `VECTOR ELM MAP(vec,offset)` 使用零基平坦偏移，起点由 `vec` 的下标元素确定；源数组只求值一次，offset 标量返回标量，offset 数组决定输出布局。非法偏移在当前没有 `:NA:` 值类型的边界下明确报求值错误，不返回 NaN 冒充 NA。
+- `VECTOR LOOKUP(vec,x,xmin,xmax,mode)` 将最后一维映射到 `[xmin,xmax]` 的等距 x 点。前面的下标用于选择行，输出去掉最后一维；每次调用或每个行批次只建立一次临时 LookupDefinition。mode 0–4 分别复用普通、AREA、BACKWARD、EXTRAPOLATE、FORWARD，mode 7 使用带端部线性外推的 xmin→x 面积。
+- VECTOR LOOKUP 的 mode 5、6、8、9 以及 Lookup INVERT/SLOPE 需要 `:NA:`，当前明确诊断并留待 Data/NA 协议，不以普通数值结果替代。
 
 ## 5. 持久化与 XMILE
 

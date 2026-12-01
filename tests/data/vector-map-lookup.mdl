@@ -1,0 +1,168 @@
+{UTF-8}
+values[Dim]=
+    10,20,30
+    ~    dmnl
+    ~    |
+
+offsets[Dim]=
+    2,0,1
+    ~    dmnl
+    ~    |
+
+mapped[Dim]=
+    VECTOR ELM MAP(values[1],offsets[Dim])
+    ~    dmnl
+    ~    |
+
+mapped first=mapped[1]
+    ~    dmnl
+    ~    |
+
+mapped second=mapped[2]
+    ~    dmnl
+    ~    |
+
+mapped third=mapped[3]
+    ~    dmnl
+    ~    |
+
+flat source[Row,Dim]=
+    1,2,3;4,5,6
+    ~    dmnl
+    ~    |
+
+mapped grid[Row,Dim]=
+    VECTOR ELM MAP(flat source[1,1],(Row-1)*ELMCOUNT(Dim)+Dim-1)
+    ~    dmnl
+    ~    |
+
+mapped grid last=mapped grid[2,3]
+    ~    dmnl
+    ~    |
+
+lookup values[Dim]=
+    0,10,30
+    ~    dmnl
+    ~    |
+
+x values[Dim]=
+    -5,5,50
+    ~    dmnl
+    ~    |
+
+normal lookup[Dim]=
+    VECTOR LOOKUP(lookup values[1],x values[Dim],0,20,0)
+    ~    dmnl
+    ~    |
+
+normal first=normal lookup[1]
+    ~    dmnl
+    ~    |
+
+normal second=normal lookup[2]
+    ~    dmnl
+    ~    |
+
+normal third=normal lookup[3]
+    ~    dmnl
+    ~    |
+
+area lookup[Dim]=
+    VECTOR LOOKUP(lookup values[1],x values[Dim],0,20,1)
+    ~    dmnl
+    ~    |
+
+area first=area lookup[1]
+    ~    dmnl
+    ~    |
+
+area second=area lookup[2]
+    ~    dmnl
+    ~    |
+
+area third=area lookup[3]
+    ~    dmnl
+    ~    |
+
+backward lookup[Dim]=
+    VECTOR LOOKUP(lookup values[1],x values[Dim],0,20,2)
+    ~    dmnl
+    ~    |
+
+backward second=backward lookup[2]
+    ~    dmnl
+    ~    |
+
+extrapolated lookup[Dim]=
+    VECTOR LOOKUP(lookup values[1],x values[Dim],0,20,3)
+    ~    dmnl
+    ~    |
+
+extrapolated first=extrapolated lookup[1]
+    ~    dmnl
+    ~    |
+
+extrapolated third=extrapolated lookup[3]
+    ~    dmnl
+    ~    |
+
+forward lookup[Dim]=
+    VECTOR LOOKUP(lookup values[1],x values[Dim],0,20,4)
+    ~    dmnl
+    ~    |
+
+forward second=forward lookup[2]
+    ~    dmnl
+    ~    |
+
+extrapolated area[Dim]=
+    VECTOR LOOKUP(lookup values[1],x values[Dim],0,20,7)
+    ~    dmnl
+    ~    |
+
+extrapolated area first=extrapolated area[1]
+    ~    dmnl
+    ~    |
+
+extrapolated area third=extrapolated area[3]
+    ~    dmnl
+    ~    |
+
+matrix[Row,Dim]=
+    0,10,30;100,200,400
+    ~    dmnl
+    ~    |
+
+x slice[Row]=
+    VECTOR LOOKUP(matrix[Row,1],5,0,20,0)
+    ~    dmnl
+    ~    |
+
+two dimensional output=
+    VECTOR LOOKUP(x slice[1],0.5,0,1,0)
+    ~    dmnl
+    ~    |
+
+Dim: A,B,C
+    ~    ~
+    ~    |
+
+Row: R1,R2
+    ~    ~
+    ~    |
+
+FINAL TIME = 0
+    ~    Month
+    ~    |
+
+INITIAL TIME = 0
+    ~    Month
+    ~    |
+
+SAVEPER = 1
+    ~    Month
+    ~    |
+
+TIME STEP = 1
+    ~    Month
+    ~    |

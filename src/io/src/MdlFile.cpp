@@ -394,6 +394,10 @@ QString normalizeExpression(const QString &expression, const QVector<Symbol> &sy
             static const Symbol pulseTrain {QStringLiteral("PULSE TRAIN"), QStringLiteral("pulse_train")};
             static const Symbol pulse {QStringLiteral("PULSE"), QStringLiteral("vensim_pulse")};
             static const Symbol gammaLn {QStringLiteral("GAMMA LN"), QStringLiteral("gamma_ln")};
+            static const QVector<Symbol> vectorOperations {
+                {QStringLiteral("VECTOR ELM MAP"), QStringLiteral("vector_elm_map")},
+                {QStringLiteral("VECTOR LOOKUP"), QStringLiteral("vector_lookup")}
+            };
             static const QVector<Symbol> lookupOperations {
                 {QStringLiteral("LOOKUP EXTRAPOLATE"), QStringLiteral("lookup_extrapolate")},
                 {QStringLiteral("LOOKUP BACKWARD"), QStringLiteral("lookup_backward")},
@@ -428,6 +432,17 @@ QString normalizeExpression(const QString &expression, const QVector<Symbol> &sy
                 index = end;
                 continue;
             }
+            bool vectorOperation = false;
+            for (const Symbol &operation : vectorOperations) {
+                if (matchSymbolAt(expression, index, operation.displayName, end)) {
+                    result += operation.nameKey;
+                    index = end;
+                    vectorOperation = true;
+                    break;
+                }
+            }
+            if (vectorOperation)
+                continue;
             bool lookupOperation = false;
             for (const Symbol &operation : lookupOperations) {
                 if (matchSymbolAt(expression, index, operation.displayName, end)) {

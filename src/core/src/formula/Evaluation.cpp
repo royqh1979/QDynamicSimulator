@@ -894,7 +894,7 @@ private:
         return success(ArrayValue {dimensions, shape, std::move(values)});
     }
 
-    EvaluationResult subscript(const SubscriptNode &node)
+    EvaluationResult subscript(const SubscriptNode &node, bool fullLastDimension = false)
     {
         EvaluationResult target = evaluate(node.target());
         if (!target.value)
@@ -917,6 +917,11 @@ private:
         }
         for (std::size_t position = 0; position < node.indexCount(); ++position) {
             Selection selection {0, input->shape()[position] - 1, false};
+            if (fullLastDimension && position + 1 == node.indexCount()) {
+                selection.preserve = true;
+                selections[position] = selection;
+                continue;
+            }
             const FormulaNode *indexNode = node.index(position);
             if (indexNode->kind() == FormulaNodeKind::Wildcard) {
                 selection.preserve = true;
@@ -1157,6 +1162,184 @@ private:
             return left < right;
         });
         return success(static_cast<double>(order[rankIndex] + 1));
+    }
+
+    std::optional<std::size_t> fixedSubscriptPosition(const FormulaNode *node,
+        const Dimension *expectedDimension = nullptr) const
+    {
+        if (node->kind() == FormulaNodeKind::Number) {
+            const double value = static_cast<const NumberNode *>(node)->value();
+            if (value >= 1.0 && std::floor(value) == value)
+                return static_cast<std::size_t>(value);
+            return 0;
+        }
+        if (node->kind() != FormulaNodeKind::Reference)
+            return std::nullopt;
+        const auto &reference = static_cast<const ReferenceNode &>(*node);
+        if (reference.targetKind() == ReferenceTargetKind::DimensionElement)
+            return static_cast<const BoundReferenceNode &>(reference).element();
+        const int separator = reference.nameKey().indexOf('.');
+        const Dimension *dimension = expectedDimension;
+        QString elementName = reference.nameKey();
+        if (separator >= 0) {
+            dimension = m_context.readDimension ? m_context.readDimension(reference.nameKey().left(separator)) : nullptr;
+            elementName = reference.nameKey().mid(separator + 1);
+        }
+        const DimensionElement *element = dimension ? dimension->findElement(elementName) : nullptr;
+        return element ? std::optional<std::size_t>(element - dimension->elements.data() + 1) : std::nullopt;
+    }
+
+    EvaluationResult vectorMapSource(const FormulaNode *node, std::size_t &base)
+    {
+        if (node->kind() != FormulaNodeKind::Subscript)
+            return failure(node, "VECTOR ELM MAP requires a subscripted array source");
+        const auto &subscriptNode = static_cast<const SubscriptNode &>(*node);
+        EvaluationResult source = evaluate(subscriptNode.target());
+        const ArrayValue *vector = source.value ? arrayOf(*source.value) : nullptr;
+        if (!vector || !validArray(*vector))
+            return source.value ? failure(node, "VECTOR ELM MAP requires an array source") : source;
+        if (subscriptNode.indexCount() > vector->dimensions().size())
+            return failure(node, "Too many VECTOR ELM MAP source subscripts");
+        const QVector<std::size_t> steps = ArrayStorage::strides(vector->shape());
+        base = 0;
+        for (std::size_t position = 0; position < subscriptNode.indexCount(); ++position) {
+            const FormulaNode *indexNode = subscriptNode.index(position);
+            if (indexNode->kind() == FormulaNodeKind::Wildcard)
+                continue;
+            if (indexNode->kind() == FormulaNodeKind::Range)
+                indexNode = static_cast<const RangeNode *>(indexNode)->begin();
+            const Dimension *dimension = m_context.readDimension
+                ? m_context.readDimension(vector->dimensions()[position]) : nullptr;
+            auto index = fixedSubscriptPosition(indexNode, dimension);
+            if (!index) {
+                EvaluationResult evaluated = evaluate(indexNode);
+                const double *value = evaluated.value ? std::get_if<double>(&*evaluated.value) : nullptr;
+                std::size_t converted = 0;
+                if (!value || !subscriptIndex(*value, vector->shape()[position], converted))
+                    return failure(indexNode, "Invalid VECTOR ELM MAP source subscript");
+                index = converted + 1;
+            }
+            if (*index == 0 || *index > vector->shape()[position])
+                return failure(indexNode, "Invalid VECTOR ELM MAP source subscript");
+            base += (*index - 1) * steps[position];
+        }
+        return source;
+    }
+
+    EvaluationResult vectorLookupSource(const FormulaNode *node)
+    {
+        if (node->kind() != FormulaNodeKind::Subscript)
+            return failure(node, "VECTOR LOOKUP requires a subscripted array source");
+        return subscript(static_cast<const SubscriptNode &>(*node), true);
+    }
+
+    EvaluationResult vectorElmMap(const FormulaNode &node, const QVector<Value> &arguments, std::size_t base)
+    {
+        const ArrayValue *vector = arrayOf(arguments[0]);
+        if (!vector || !validArray(*vector))
+            return failure(&node, "VECTOR ELM MAP requires an array source");
+        const auto mapOne = [&vector, base](double offset) -> std::optional<double> {
+            if (!std::isfinite(offset) || offset < 0.0 || std::floor(offset) != offset
+                || offset >= static_cast<double>(vector->values().size() - base))
+                return std::nullopt;
+            return vector->values()[base + static_cast<std::size_t>(offset)];
+        };
+        if (const auto *offset = std::get_if<double>(&arguments[1])) {
+            const auto value = mapOne(*offset);
+            return value ? success(*value) : failure(&node, "VECTOR ELM MAP offset is outside the source array");
+        }
+        const ArrayValue &offsets = *arrayOf(arguments[1]);
+        QVector<double> values(offsets.values().size());
+        for (int index = 0; index < offsets.values().size(); ++index) {
+            const auto value = mapOne(offsets.values()[index]);
+            if (!value)
+                return failure(&node, "VECTOR ELM MAP offset is outside the source array");
+            values[index] = *value;
+        }
+        return success(ArrayValue {offsets.dimensions(), offsets.shape(), std::move(values)});
+    }
+
+    bool validVectorLookupSource(const FormulaNode *node) const
+    {
+        if (node->kind() != FormulaNodeKind::Subscript)
+            return false;
+        const auto &subscript = static_cast<const SubscriptNode &>(*node);
+        if (subscript.indexCount() == 0)
+            return false;
+        const FormulaNode *last = subscript.index(subscript.indexCount() - 1);
+        if (last->kind() == FormulaNodeKind::Wildcard)
+            return true;
+        if (last->kind() == FormulaNodeKind::Range)
+            last = static_cast<const RangeNode *>(last)->begin();
+        const auto position = fixedSubscriptPosition(last);
+        return position && *position == 1;
+    }
+
+    EvaluationResult vectorLookup(const FormulaNode &node, const FormulaNode *source,
+        const QVector<Value> &arguments)
+    {
+        const ArrayValue *vector = arrayOf(arguments[0]);
+        if (!vector || !validArray(*vector) || vector->dimensions().isEmpty()
+            || !validVectorLookupSource(source))
+            return failure(&node, "VECTOR LOOKUP requires the first element of an array vector");
+        const auto *minimum = std::get_if<double>(&arguments[2]);
+        const auto *maximum = std::get_if<double>(&arguments[3]);
+        const auto *modeValue = std::get_if<double>(&arguments[4]);
+        if (!minimum || !maximum || !modeValue || !std::isfinite(*minimum) || !std::isfinite(*maximum)
+            || *minimum >= *maximum || !std::isfinite(*modeValue) || std::floor(*modeValue) != *modeValue
+            || *modeValue < 0.0 || *modeValue > 9.0)
+            return failure(&node, "Invalid VECTOR LOOKUP range or mode");
+        const int mode = static_cast<int>(*modeValue);
+        if (mode == 5 || mode == 6 || mode == 8 || mode == 9)
+            return failure(&node, "VECTOR LOOKUP mode requires NA support: " + QString::number(mode));
+
+        const int count = static_cast<int>(vector->shape().back());
+        if (count < 2)
+            return failure(&node, "VECTOR LOOKUP requires at least two finite values");
+        QVector<double> x(count);
+        for (int index = 0; index < count; ++index)
+            x[index] = *minimum + (*maximum - *minimum) * index / (count - 1);
+        const auto evaluateOne = [minimum = *minimum, mode](const LookupDefinition &table, double input) {
+            switch (mode) {
+            case 0: return table.evaluate(input);
+            case 1: return table.area(minimum, input);
+            case 2: return table.evaluateBackward(input);
+            case 3: return table.evaluateExtrapolate(input);
+            case 4: return table.evaluateForward(input);
+            case 7: return table.areaExtrapolate(minimum, input);
+            default: return std::numeric_limits<double>::quiet_NaN();
+            }
+        };
+        const int batches = vector->values().size() / count;
+        if (batches == 1) {
+            auto table = LookupDefinition::create(std::move(x), vector->values(), LookupKind::Continuous);
+            if (!table)
+                return failure(&node, "VECTOR LOOKUP requires at least two finite values");
+            return elementwise(arguments[1], node, [&table, &evaluateOne](double input) {
+                return evaluateOne(*table, input);
+            });
+        }
+
+        QVector<QString> dimensions = vector->dimensions();
+        QVector<std::size_t> shape = vector->shape();
+        dimensions.removeLast();
+        shape.removeLast();
+        EvaluationResult inputs = broadcast(arguments[1], dimensions, node);
+        if (!inputs.value)
+            return inputs;
+        const ArrayValue *inputArray = arrayOf(*inputs.value);
+        if (inputArray && inputArray->values().size() != batches)
+            return failure(&node, "VECTOR LOOKUP input dimensions are incompatible");
+        QVector<double> output(batches);
+        for (int batch = 0; batch < batches; ++batch) {
+            auto table = LookupDefinition::create(x, vector->values().mid(batch * count, count),
+                LookupKind::Continuous);
+            if (!table)
+                return failure(&node, "VECTOR LOOKUP requires at least two finite values");
+            const double input = inputArray ? inputArray->values()[batch] : *std::get_if<double>(&*inputs.value);
+            output[batch] = evaluateOne(*table, input);
+        }
+        return success(ArrayValue {dimensions, shape, std::move(output)});
     }
 
     template <typename Call, typename Reader>
@@ -2188,12 +2371,23 @@ private:
 
         QVector<Value> arguments;
         arguments.reserve(node.argumentCount());
+        std::size_t vectorBase = 0;
         for (std::size_t position = 0; position < node.argumentCount(); ++position) {
-            EvaluationResult value = evaluate(node.argument(position));
+            EvaluationResult value;
+            if (position == 0 && id == FunctionId::VectorElmMap)
+                value = vectorMapSource(node.argument(position), vectorBase);
+            else if (position == 0 && id == FunctionId::VectorLookup)
+                value = vectorLookupSource(node.argument(position));
+            else
+                value = evaluate(node.argument(position));
             if (!value.value)
                 return value;
             arguments.push_back(std::move(*value.value));
         }
+        if (id == FunctionId::VectorElmMap)
+            return vectorElmMap(node, arguments, vectorBase);
+        if (id == FunctionId::VectorLookup)
+            return vectorLookup(node, node.argument(0), arguments);
         if (arrayReduction)
             return reduce(node, arguments[0], id);
         if (id == FunctionId::Xidz || id == FunctionId::Zidz) {

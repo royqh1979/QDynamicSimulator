@@ -187,6 +187,7 @@ private slots:
     void integerQuantumModel();
     void arrayAggregationModel();
     void withLookupModel();
+    void vectorMapLookupModel();
     void delaysModel();
     void smoothModel();
     void delayXmileModel();
@@ -292,6 +293,12 @@ void TestSimulationResults::arrayAggregationModel()
 void TestSimulationResults::withLookupModel()
 {
     verifyMdlReferenceModel(QStringLiteral(QDS_WITH_LOOKUP_MDL_PATH), QStringLiteral(QDS_WITH_LOOKUP_OUTPUT_PATH));
+}
+
+void TestSimulationResults::vectorMapLookupModel()
+{
+    verifyMdlReferenceModel(QStringLiteral(QDS_VECTOR_MAP_LOOKUP_MDL_PATH),
+        QStringLiteral(QDS_VECTOR_MAP_LOOKUP_OUTPUT_PATH));
 }
 
 void TestSimulationResults::delaysModel()
