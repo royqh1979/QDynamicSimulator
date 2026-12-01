@@ -111,6 +111,7 @@ private slots:
     void simulationSettingsImport();
     void xmileExport();
     void xmileRejectsZip();
+    void vensimPulseExportRejected();
     void missingViewsAreCompleted();
     void workspaceValidation();
     void invalidInput();
@@ -502,6 +503,20 @@ void TestXmileFile::xmileRejectsZip()
     Document imported;
     QVERIFY(!qds::io::XmileFile::importFile(path, imported, &error));
     QVERIFY(error.contains("uncompressed XML"));
+}
+
+void TestXmileFile::vensimPulseExportRejected()
+{
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const QString path = directory.filePath(QStringLiteral("vensim-pulse.xmile"));
+    Document document;
+    const EntityId variable = document.createVariable(ElementKind::Variable);
+    document.setEquation(variable, "vensim_pulse(1,2)");
+    QString error;
+    QVERIFY(!qds::io::XmileFile::exportFile(path, document, &error));
+    QVERIFY(error.contains("Vensim PULSE"));
+    QVERIFY(!QFile::exists(path));
 }
 
 void TestXmileFile::missingViewsAreCompleted()

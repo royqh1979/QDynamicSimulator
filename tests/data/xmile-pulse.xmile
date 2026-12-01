@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<xmile version="1.0" xmlns="http://docs.oasis-open.org/xmile/ns/XMILE/v1.0">
+  <sim_specs method="euler" time_units="Time">
+    <start>0</start>
+    <stop>4</stop>
+    <dt>0.5</dt>
+  </sim_specs>
+  <model>
+    <variables>
+      <aux name="single"><eqn>PULSE(2,1)</eqn></aux>
+      <aux name="repeating"><eqn>PULSE(3,1,2)</eqn></aux>
+      <aux name="zero_interval"><eqn>PULSE(4,2,0)</eqn></aux>
+    </variables>
+  </model>
+</xmile>

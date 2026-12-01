@@ -73,6 +73,8 @@ target_compile_definitions(test-simulation-results PRIVATE
     QDS_INLINE_LOOKUP_OUTPUT_PATH="${CMAKE_SOURCE_DIR}/3rdparty/test-models/tests/lookups_inline/output.tab"
     QDS_TIME_INPUT_MDL_PATH="${CMAKE_SOURCE_DIR}/3rdparty/test-models/tests/input_functions/test_inputs.mdl"
     QDS_TIME_INPUT_OUTPUT_PATH="${CMAKE_SOURCE_DIR}/3rdparty/test-models/tests/input_functions/output.csv"
+    QDS_XMILE_PULSE_MODEL_PATH="${CMAKE_SOURCE_DIR}/tests/data/xmile-pulse.xmile"
+    QDS_XMILE_PULSE_OUTPUT_PATH="${CMAKE_SOURCE_DIR}/tests/data/xmile-pulse-output.csv"
     QDS_DELAYS_MDL_PATH="${CMAKE_SOURCE_DIR}/3rdparty/test-models/tests/delays/test_delays.mdl"
     QDS_DELAYS_OUTPUT_PATH="${CMAKE_SOURCE_DIR}/3rdparty/test-models/tests/delays/output.tab"
     QDS_SMOOTH_MDL_PATH="${CMAKE_SOURCE_DIR}/3rdparty/test-models/tests/smooth/test_smooth.mdl"

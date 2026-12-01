@@ -1357,8 +1357,11 @@ void TestSimulation::timeFunctionBoundaries()
         document.setEquation(id, equation);
     };
     addVariable("step_output", "STEP(2, 1)");
-    addVariable("pulse_output", "PULSE(1, 1)");
-    addVariable("zero_width_output", "PULSE(1, 0)");
+    addVariable("pulse_output", "vensim_pulse(1, 1)");
+    addVariable("zero_width_output", "vensim_pulse(1, 0)");
+    addVariable("xmile_single", "PULSE(2, 1)");
+    addVariable("xmile_repeating", "PULSE(3, 1, 2)");
+    addVariable("xmile_zero_interval", "PULSE(4, 2, 0)");
     addVariable("train_output", "pulse_train(1, 1, 2, 3)");
     addVariable("single_output", "pulse_train(1, 1, 0, 4)");
     addVariable("ramp_output", "RAMP(2, 1, 3)");
@@ -1368,6 +1371,9 @@ void TestSimulation::timeFunctionBoundaries()
     QCOMPARE(run.series("step_output"), (QVector<double> {0.0, 0.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0}));
     QCOMPARE(run.series("pulse_output"), (QVector<double> {0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0}));
     QCOMPARE(run.series("zero_width_output"), (QVector<double> {0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0}));
+    QCOMPARE(run.series("xmile_single"), (QVector<double> {0.0, 0.0, 4.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0}));
+    QCOMPARE(run.series("xmile_repeating"), (QVector<double> {0.0, 0.0, 6.0, 0.0, 0.0, 0.0, 6.0, 0.0, 0.0}));
+    QCOMPARE(run.series("xmile_zero_interval"), (QVector<double> {0.0, 0.0, 0.0, 0.0, 8.0, 0.0, 0.0, 0.0, 0.0}));
     QCOMPARE(run.series("train_output"), (QVector<double> {0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0}));
     QCOMPARE(run.series("single_output"), (QVector<double> {0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0}));
     QCOMPARE(run.series("ramp_output"), (QVector<double> {0.0, 0.0, 0.0, 1.0, 2.0, 3.0, 4.0, 4.0, 4.0}));
@@ -1376,6 +1382,7 @@ void TestSimulation::timeFunctionBoundaries()
     const SimulationRun rk4 = runModel(document);
     QCOMPARE(rk4.status(), SimulationRunStatus::Completed);
     for (const QString &name : {QStringLiteral("step_output"), QStringLiteral("pulse_output"), QStringLiteral("zero_width_output"),
+             QStringLiteral("xmile_single"), QStringLiteral("xmile_repeating"), QStringLiteral("xmile_zero_interval"),
              QStringLiteral("train_output"), QStringLiteral("single_output"), QStringLiteral("ramp_output")})
         QCOMPARE(rk4.series(name), run.series(name));
 
@@ -1393,11 +1400,17 @@ void TestSimulation::timeFunctionBoundaries()
     array.rename(output, "output");
     array.setDimensions(output, {"N"});
     array.setEquation(output, "STEP(height, start)");
+    const EntityId pulse = array.createVariable(ElementKind::Variable);
+    array.rename(pulse, "array_pulse");
+    array.setDimensions(pulse, {"N"});
+    array.setEquation(pulse, "PULSE(height, start)");
     array.setSimulationSettings({0.0, 1.0, 1.0, 1.0});
     const SimulationRun arrayRun = runModel(array);
     QCOMPARE(arrayRun.status(), SimulationRunStatus::Completed);
     QCOMPARE(arrayRun.arraySeries("output").at(0).values(), (QVector<double> {2.0, 0.0}));
     QCOMPARE(arrayRun.arraySeries("output").at(1).values(), (QVector<double> {2.0, 3.0}));
+    QCOMPARE(arrayRun.arraySeries("array_pulse").at(0).values(), (QVector<double> {2.0, 0.0}));
+    QCOMPARE(arrayRun.arraySeries("array_pulse").at(1).values(), (QVector<double> {0.0, 3.0}));
 }
 
 void TestSimulation::randomFunctionsReproducibility()

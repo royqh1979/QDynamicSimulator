@@ -42,6 +42,7 @@ enum class FunctionId {
     Smooth3,
     SmoothN,
     Pulse,
+    VensimPulse,
     PulseTrain,
     Ramp,
     Step,

@@ -181,6 +181,7 @@ private slots:
     void lookupXscaleModel();
     void inlineLookupModel();
     void timeInputModel();
+    void xmilePulseModel();
     void delaysModel();
     void smoothModel();
     void delayXmileModel();
@@ -255,6 +256,11 @@ void TestSimulationResults::inlineLookupModel()
 void TestSimulationResults::timeInputModel()
 {
     verifyMdlReferenceModel(QStringLiteral(QDS_TIME_INPUT_MDL_PATH), QStringLiteral(QDS_TIME_INPUT_OUTPUT_PATH));
+}
+
+void TestSimulationResults::xmilePulseModel()
+{
+    verifyReferenceModel(QStringLiteral(QDS_XMILE_PULSE_MODEL_PATH), QStringLiteral(QDS_XMILE_PULSE_OUTPUT_PATH));
 }
 
 void TestSimulationResults::delaysModel()
