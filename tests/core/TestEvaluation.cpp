@@ -194,7 +194,7 @@ void TestEvaluation::initialState()
     QCOMPARE(formula.kind(), FormulaNodeKind::Call);
     QCOMPARE(formula.targetKind(), CallTargetKind::Builtin);
     QCOMPARE(formula.stateKind(), FunctionStateKind::CachedValue);
-    const QVector<CachedValuePlan> plans {{1, 0, {}, {}}};
+    QVector<CachedValuePlan> plans {{1, 0, {}, {}}};
     QVector<double> cachedValues(1, 0.0);
     QVector<bool> initialized(1, false);
     double input = 7.0;

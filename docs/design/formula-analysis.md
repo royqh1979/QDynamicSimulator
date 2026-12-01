@@ -324,7 +324,7 @@ ArrayValue 的维度长度等于 shape 长度，元素数等于各维长度乘�
 
 ### 10.3 广播与逐元素语义
 
-标量对数组广播。数组间运算要求维度集合一致，顺序可以不同；按名称重排到输出维度，不仅按位置比较 shape。当前方程提供 scope.dimensions 时以它为输出顺序，否则采用数组操作数的维度顺序。维度集合不一致返回错误，不隐式引入 sub-range。
+标量对数组广播。数组按维度名称匹配，顺序可以不同；低维输入可扩展到包含其全部维度的目标，额外目标维度按逻辑位置重复。当前方程提供 scope.dimensions 时以它为输出顺序，否则采用数组操作数的维度顺序。维度冲突、目标缺少输入维度或 shape 不一致时返回错误，不按位置猜测。
 
 算术、比较、逻辑、一元数学函数和双参数 MAX/MIN 逐元素执行；标量条件保持短路。数组条件的 IF/AND/OR 逐元素求值，不能沿用标量短路。数组条件分支和逻辑结果仍使用 0/1 double。
 
@@ -338,7 +338,7 @@ Delay 与 mapped functions 共用 Evaluator 内部的短寿命 ArrayElementView�
 
 兼容 Vensim 在 eqn 中使用的扁平逗号初始化列表，新增 `ArrayLiteralNode` 保存有序标量表达式。列表只在公式根节点解释，逗号在函数参数和下标中仍保持原语法。求值必须有 scope.dimensions，按输出 shape 校验元素总数，数据按行主序生成 ArrayValue；指定 scope.indices 时返回当前元素标量。列表项允许表达式但不得返回数组，元素数不足或过多均报错，不做隐式截断/补零。
 
-高级图形函数、队列/Conveyor、命名模型和外部 Data 等仍未实现；随机函数、DELAY/SMOOTH 和 CachedValue 历史状态按各自设计文档已经实现。宏按第 11 节在编译期静态展开。展开变量区分 caller 求值作用域与可选 assignment 目标：参数只携带前者，主返回和内部方程才具有调用点目标布局；标量和数组元素共用同一求值、assignment 与状态协议。元素级依赖调度沿用上一阶段的明确边界，不因数组值可求值就声称完整仿真排序已完成。
+高级图形函数、队列/Conveyor、命名模型和外部 Data 等仍未实现；随机函数、DELAY/SMOOTH 和 CachedValue 历史状态按各自设计文档已经实现。宏按第 11 节在编译期静态展开，Expander 不处理维度、布局、广播或调用方布局。普通/展开公式整体产生自身 Value，原始目标的声明维度由 Document 直接进入 Plan，标量和数组元素共用同一求值、assignment 与状态协议。元素级依赖调度沿用上一阶段的明确边界，不因数组值可求值就声称完整仿真排序已完成。
 
 ## 11. 表达式宏
 
@@ -364,7 +364,7 @@ Document 以值对象保存 MacroDefinition；宏、参数、输出和局部定�
 
 展开后的参数、主返回、内部变量和输出都是 ExpandedModel 的普通变量，参与同一个初始化/运行期依赖 DAG：
 
-1. 每个实参生成独立参数变量，保证表达式只求值一次；形参多次引用只读取对应 StateSlot。参数只保存 caller `evaluationDimensions`，没有 `assignmentDimensions`，整体求值后直接保存自身标量/数组 Value；调用目标只在宏主/内部方程及最终 assignment 中提供目标布局。
+1. 每个实参生成独立参数变量，保证表达式只求值一次；形参多次引用只读取对应 StateSlot。ExpandedVariable 不保存 caller 维度、evaluationDimensions、assignmentDimensions 或 owner；普通/展开公式整体求值后直接保存自身标量/数组 Value，原始目标布局由 Document 直接进入 Plan。
 2. 默认参数可以引用已经展开的前序参数；只有实际缺失的实参使用默认表达式。
 3. 宏内部方程的文本顺序不决定执行顺序，局部代数依赖与全局依赖统一拓扑排序；源级宏环仍由 Analysis 报告 `macro-algebraic-cycle`。
 4. 主返回变量替换父公式中的宏调用；输出目标保存对生产者的引用，嵌套输出在展开期形成引用链。输出公式只求值一次，不复制公式或状态节点，也不需要 OutputReferenceStack 或 caller Frame。

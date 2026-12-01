@@ -129,6 +129,7 @@ struct CachedValuePlan {
     std::size_t base = 0;
     QVector<QString> dimensions;
     QVector<std::size_t> shape;
+    bool shapeLocked = false;
 };
 
 class IntegratedStateNode;
@@ -141,6 +142,7 @@ struct IntegratedStatePlan {
     std::size_t base = 0;
     QVector<QString> dimensions;
     QVector<std::size_t> shape;
+    bool shapeLocked = false;
 };
 
 struct DelayPlan {
@@ -155,6 +157,7 @@ struct DelayPlan {
     bool pipeline = false;
     QVector<QString> dimensions;
     QVector<std::size_t> shape;
+    bool shapeLocked = false;
 };
 
 struct EvaluationScope {
@@ -190,7 +193,7 @@ struct EvaluationContext {
     mutable ExecutionStack executionStack;
     StateSlot stateBase = 0;
     mutable RandomStreamState randomStreams;
-    const QVector<DelayPlan> *delayPlans = nullptr;
+    QVector<DelayPlan> *delayPlans = nullptr;
     QVector<double> *delayLevels = nullptr;
     QVector<double> *delayInputs = nullptr;
     QVector<double> *delayTimes = nullptr;
@@ -201,10 +204,10 @@ struct EvaluationContext {
     QVector<bool> *delayInitialized = nullptr;
     QVector<bool> *delayTouched = nullptr;
     QVector<bool> *delayOutputValid = nullptr;
-    const QVector<CachedValuePlan> *cachedValuePlans = nullptr;
+    QVector<CachedValuePlan> *cachedValuePlans = nullptr;
     QVector<double> *cachedValues = nullptr;
     QVector<bool> *cachedValueInitialized = nullptr;
-    const QVector<IntegratedStatePlan> *integratedStatePlans = nullptr;
+    QVector<IntegratedStatePlan> *integratedStatePlans = nullptr;
     QVector<double> *integratedStateValues = nullptr;
     QVector<double> *integratedStateInputs = nullptr;
     QVector<double> *integratedStateAverageTimes = nullptr;
@@ -218,6 +221,8 @@ struct EvaluationResult {
     SourceSpan errorSpan;
 };
 
+bool ensureCachedValueShape(CachedValuePlan &plan, const Value &value, QVector<CachedValuePlan> &plans,
+    QVector<double> &values, QVector<bool> &initialized);
 EvaluationResult evaluateFormula(const FormulaNode *node, const EvaluationContext &context);
 
 } // namespace qds::core

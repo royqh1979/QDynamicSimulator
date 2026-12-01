@@ -213,7 +213,7 @@ void TestArrayEvaluation::transposeAndBroadcast()
     expectArray(evaluate("XIDZ(A, B, 9)"), {"location", "n"}, {3, 2}, {9, 1, 9, 4.0 / 3.0, 9, 1});
     expectArray(evaluate("ZIDZ(2, B)"), {"location", "n"}, {3, 2}, {0, 1, 0, 2.0 / 3.0, 0, 1.0 / 3.0});
     expectArray(evaluate("A > 3"), {"location", "n"}, {3, 2}, {0, 0, 0, 1, 1, 1});
-    QVERIFY(!evaluate("A + C").value);
+    expectArray(evaluate("A + C"), {"location", "n"}, {3, 2}, {8, 10, 10, 12, 12, 14});
 }
 
 void TestArrayEvaluation::applyToAllScope()

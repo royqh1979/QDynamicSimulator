@@ -117,6 +117,7 @@ private:
     QVector<StateSlot> m_evaluationOrder;
     QVector<EntityId> m_outputOrder;
     QVector<EntityId> m_outputOnly;
+    QSet<EntityId> m_assignmentTargets;
     QHash<EntityId, StateSlot> m_stateSlots;
     QHash<EntityId, QSet<EntityId>> m_references;
     QHash<EntityId, QSet<EntityId>> m_sourceReferences;

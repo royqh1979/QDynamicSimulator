@@ -174,8 +174,11 @@ int main(int argc, char **argv)
                 double checksum = 0.0;
                 for (int index = 0; index < runs; ++index) {
                     const SimulationRun run = SimulationRunner(*compiled.plan).run();
-                    if (run.status() != SimulationRunStatus::Completed)
+                    if (run.status() != SimulationRunStatus::Completed) {
+                        for (const ModelIssue &issue : run.issues())
+                            QTextStream(stderr) << scenario.name << ':' << issue.code << ':' << issue.message << '\n';
                         return 4;
+                    }
                     checksum += finalChecksum(run, array);
                 }
                 const qint64 runNs = timer.nsecsElapsed();

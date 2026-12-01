@@ -9,6 +9,14 @@
 
 namespace qds::core::ArrayStorage {
 
+inline std::size_t elementCount(const QVector<std::size_t> &shape)
+{
+    std::size_t count = 1;
+    for (const std::size_t size : shape)
+        count *= size;
+    return count;
+}
+
 inline QVector<std::size_t> strides(const QVector<std::size_t> &shape)
 {
     QVector<std::size_t> result(shape.size(), 1);
@@ -59,11 +67,28 @@ inline bool compatibleDimensions(const QVector<QString> &leftDimensions, const Q
     return true;
 }
 
+inline bool broadcastableDimensions(const QVector<QString> &sourceDimensions, const QVector<std::size_t> &sourceShape,
+    const QVector<QString> &targetDimensions, const QVector<std::size_t> &targetShape)
+{
+    if (sourceDimensions.size() > targetDimensions.size() || sourceShape.size() != sourceDimensions.size()
+        || targetShape.size() != targetDimensions.size())
+        return false;
+    for (int source = 0; source < sourceDimensions.size(); ++source) {
+        const auto found = std::find(targetDimensions.begin(), targetDimensions.end(), sourceDimensions[source]);
+        if (found == targetDimensions.end())
+            return false;
+        const std::size_t target = static_cast<std::size_t>(found - targetDimensions.begin());
+        if (sourceShape[source] != targetShape[target])
+            return false;
+    }
+    return true;
+}
+
 inline QVector<std::size_t> reorderMapping(const QVector<QString> &sourceDimensions,
     const QVector<std::size_t> &sourceShape, const QVector<QString> &targetDimensions,
     const QVector<std::size_t> &targetShape)
 {
-    if (!compatibleDimensions(sourceDimensions, sourceShape, targetDimensions, targetShape))
+    if (!broadcastableDimensions(sourceDimensions, sourceShape, targetDimensions, targetShape))
         return {};
     std::size_t count = 1;
     for (const std::size_t size : targetShape)
@@ -73,17 +98,17 @@ inline QVector<std::size_t> reorderMapping(const QVector<QString> &sourceDimensi
         std::iota(result.begin(), result.end(), 0);
         return result;
     }
-    QVector<std::size_t> sourcePositions;
-    sourcePositions.reserve(targetDimensions.size());
-    for (const QString &name : targetDimensions)
-        sourcePositions.push_back(static_cast<std::size_t>(std::find(sourceDimensions.begin(),
-            sourceDimensions.end(), name) - sourceDimensions.begin()));
+    QVector<std::size_t> targetPositions;
+    targetPositions.reserve(sourceDimensions.size());
+    for (const QString &name : sourceDimensions)
+        targetPositions.push_back(static_cast<std::size_t>(std::find(targetDimensions.begin(),
+            targetDimensions.end(), name) - targetDimensions.begin()));
     const QVector<std::size_t> sourceStrides = strides(sourceShape);
     for (std::size_t flat = 0; flat < count; ++flat) {
         const QVector<std::size_t> coordinates = ArrayStorage::coordinates(flat, targetShape);
         std::size_t sourceFlat = 0;
-        for (int index = 0; index < sourcePositions.size(); ++index)
-            sourceFlat += coordinates[index] * sourceStrides[sourcePositions[index]];
+        for (int index = 0; index < targetPositions.size(); ++index)
+            sourceFlat += coordinates[targetPositions[index]] * sourceStrides[index];
         result[flat] = sourceFlat;
     }
     return result;
@@ -94,11 +119,11 @@ inline QVector<double> reorderedValues(const QVector<double> &values, const QVec
     const QVector<std::size_t> &targetShape)
 {
     const QVector<std::size_t> mapping = reorderMapping(sourceDimensions, sourceShape, targetDimensions, targetShape);
-    if (mapping.size() != values.size())
+    if (mapping.size() != elementCount(targetShape))
         return {};
     if (sameLayout(sourceDimensions, sourceShape, targetDimensions, targetShape))
         return values;
-    QVector<double> result(values.size());
+    QVector<double> result(mapping.size());
     for (int target = 0; target < result.size(); ++target)
         result[target] = values[mapping[target]];
     return result;
