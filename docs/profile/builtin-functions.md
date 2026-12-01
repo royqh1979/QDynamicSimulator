@@ -205,3 +205,16 @@ Release 两轮 `profile-builtins.exe 100000 16`：
 | gamma_ln_array，16 元素 | 72.4952 / 74.4831 | 724.952 / 744.831 | 177.19788651183487 |
 
 初版绝对 1e-9 校验在十万次累加后暴露约 1.3e-9 的浮点累加误差；保留实际值诊断，并将校验改为随校验和幅值缩放，未修改参考结果。两轮输出一致，无新增状态或重复求值。
+
+## INTEGER / QUANTUM
+
+INTEGER 按 Vensim CHM 向零截断，与现有 INT 的向下取整分离。QUANTUM(A,B) 在 B>0 时返回 `B*trunc(A/B)`，B≤0 时返回 A；支持标量/数组和 inlineSafe，无状态。`tests/data/integer-quantum.mdl` 使用 PySD 3.14.2 生成参考序列，脚本为 `tests/reference/generate_integer_quantum.py`，CTest 入口为 `test-simulation-results integerQuantumModel`。
+
+两轮 `profile-builtins.exe 100000 16`：
+
+| 场景 | 两轮总耗时 ms | 每轮 ns | checksum |
+| --- | --- | --- | --- |
+| integer_quantum_scalar | 12.8686 / 13.2837 | 128.686 / 132.837 | 115 |
+| integer_quantum_array，16 元素 | 135.1906 / 131.3617 | 1351.906 / 1313.617 | 192 |
+
+零点、负数、B≤0、数组和参数个数均有测试；checksum 与 PySD 一致，无新增状态或重复求值。

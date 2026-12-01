@@ -16,6 +16,8 @@ enum class FunctionId {
     Sinh,
     Tanh,
     GammaLn,
+    Integer,
+    Quantum,
     Exp,
     Infinity,
     Int,

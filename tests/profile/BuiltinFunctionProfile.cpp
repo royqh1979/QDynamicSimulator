@@ -361,6 +361,36 @@ int main(int argc, char **argv)
             << QString::number(elapsedNs / double(iterations), 'f', 3) << ','
             << QString::number(checksum / iterations, 'g', 17) << ",\n";
     }
+    const Formula integerQuantumScalar = analyzeFormula("INTEGER(5.4) + QUANTUM(112.3, 10)");
+    const Formula integerQuantumArray = analyzeFormula("INTEGER(input / 2) + QUANTUM(input, 2)");
+    double integerQuantumArrayExpected = 0.0;
+    for (int index = 0; index < arraySize; ++index)
+        integerQuantumArrayExpected += std::trunc((index + 1.0) / 2.0) + 2.0 * std::trunc((index + 1.0) / 2.0);
+    for (int scenario = 0; scenario < 2; ++scenario) {
+        const Formula &formula = scenario == 0 ? integerQuantumScalar : integerQuantumArray;
+        QElapsedTimer timer;
+        timer.start();
+        double checksum = 0.0;
+        for (int iteration = 0; iteration < iterations; ++iteration) {
+            const EvaluationResult result = evaluateFormula(formula.root(), context);
+            if (!result.value)
+                return 52;
+            if (scenario == 0)
+                checksum += std::get<double>(*result.value);
+            else {
+                for (const double value : std::get<ArrayValue>(*result.value).values())
+                    checksum += value;
+            }
+        }
+        const qint64 elapsedNs = timer.nsecsElapsed();
+        const double expected = scenario == 0 ? 115.0 : integerQuantumArrayExpected;
+        if (std::abs(checksum / iterations - expected) > 1e-9 * std::max(1.0, std::abs(expected)))
+            return 53;
+        out << (scenario == 0 ? "integer_quantum_scalar" : "integer_quantum_array") << ','
+            << iterations << ',' << arraySize << ',' << QString::number(elapsedNs / 1e6, 'f', 6) << ','
+            << QString::number(elapsedNs / double(iterations), 'f', 3) << ','
+            << QString::number(checksum / iterations, 'g', 17) << ",\n";
+    }
     for (const CachedValueKind kind : {CachedValueKind::Initial, CachedValueKind::Reinitial}) {
         for (const bool array : {false, true}) {
             if (const int status = profileInitial(iterations, arraySize, array, kind, out))

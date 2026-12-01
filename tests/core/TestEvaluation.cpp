@@ -164,6 +164,10 @@ void TestEvaluation::constantsAndMath()
     expectValue("TANH(1) - SINH(1) / COSH(1)", 0.0);
     expectValue("EXP(GAMMA_LN(4))", 6.0);
     expectValue("GAMMA_LN(1)", 0.0);
+    expectValue("INTEGER(5.4) + INTEGER(-5.4)", 0.0);
+    expectValue("QUANTUM(112.3, 10)", 110.0);
+    expectValue("QUANTUM(-1.9, 1) + QUANTUM(-0.9, 1)", -1.0);
+    expectValue("QUANTUM(5, 0) + QUANTUM(-2, -1)", 3.0);
     expectValue("SUM(1) + SIZE(5) + STDDEV(2)", 2.0);
     expectValue("XIDZ(6, 0, 7)", 7.0);
     expectValue("ZIDZ(6, 0)", 0.0);

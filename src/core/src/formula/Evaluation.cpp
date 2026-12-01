@@ -2174,6 +2174,11 @@ private:
             return elementwise(arguments[0], arguments.size() == 1 ? arguments[0] : arguments[1], node,
                 [maximum](double left, double right) { return maximum ? std::max(left, right) : std::min(left, right); });
         }
+        if (id == FunctionId::Quantum) {
+            return elementwise(arguments[0], arguments[1], node, [](double value, double quantum) {
+                return quantum > 0.0 ? quantum * std::trunc(value / quantum) : value;
+            });
+        }
         return elementwise(arguments[0], node, [id, first](double value) {
             switch (id) {
             case FunctionId::Abs: return std::abs(value);
@@ -2187,6 +2192,7 @@ private:
             case FunctionId::GammaLn:
                 return value > 0.0 ? std::lgamma(value) : std::numeric_limits<double>::quiet_NaN();
             case FunctionId::Exp: return std::exp(value);
+            case FunctionId::Integer: return std::trunc(value);
             case FunctionId::Int: return std::floor(value);
             case FunctionId::Ln:
             case FunctionId::Log: return std::log(value);

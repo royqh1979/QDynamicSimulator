@@ -1,0 +1,31 @@
+{UTF-8}
+integer output=
+    INTEGER(TIME - 1.5)
+    ~    dmnl
+    ~    |
+
+quantum output=
+    QUANTUM(TIME - 1.5, 0.5)
+    ~    dmnl
+    ~    |
+
+zero quantum output=
+    QUANTUM(TIME, 0)
+    ~    dmnl
+    ~    |
+
+FINAL TIME = 2
+    ~    Month
+    ~    |
+
+INITIAL TIME = 0
+    ~    Month
+    ~    |
+
+SAVEPER = 0.5
+    ~    Month
+    ~    |
+
+TIME STEP = 0.5
+    ~    Month
+    ~    |
