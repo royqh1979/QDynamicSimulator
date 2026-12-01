@@ -234,20 +234,27 @@ private:
 class SubscriptNode final : public FormulaNode
 {
 public:
-    SubscriptNode(std::unique_ptr<FormulaNode> target, std::vector<std::unique_ptr<FormulaNode>> indices, SourceSpan span)
+    SubscriptNode(std::unique_ptr<FormulaNode> target, std::vector<std::unique_ptr<FormulaNode>> indices,
+        SourceSpan span, QVector<bool> reductions = {})
         : FormulaNode(FormulaNodeKind::Subscript, span)
         , m_target(std::move(target))
         , m_indices(std::move(indices))
+        , m_reductions(std::move(reductions))
     {
     }
 
     const FormulaNode *target() const { return m_target.get(); }
     std::size_t indexCount() const { return m_indices.size(); }
     const FormulaNode *index(std::size_t position) const { return m_indices[position].get(); }
+    bool isReduction(std::size_t position) const
+    {
+        return position < static_cast<std::size_t>(m_reductions.size()) && m_reductions[position];
+    }
 
 private:
     std::unique_ptr<FormulaNode> m_target;
     std::vector<std::unique_ptr<FormulaNode>> m_indices;
+    QVector<bool> m_reductions;
 };
 
 class WildcardNode final : public FormulaNode

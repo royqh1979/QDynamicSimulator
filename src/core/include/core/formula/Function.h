@@ -79,7 +79,8 @@ enum class FunctionId {
     LookupSlope,
     WithLookup,
     VectorElmMap,
-    VectorLookup
+    VectorLookup,
+    VectorSelect
 };
 
 enum class FunctionStateKind {

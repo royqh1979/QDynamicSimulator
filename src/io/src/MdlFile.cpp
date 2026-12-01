@@ -396,7 +396,8 @@ QString normalizeExpression(const QString &expression, const QVector<Symbol> &sy
             static const Symbol gammaLn {QStringLiteral("GAMMA LN"), QStringLiteral("gamma_ln")};
             static const QVector<Symbol> vectorOperations {
                 {QStringLiteral("VECTOR ELM MAP"), QStringLiteral("vector_elm_map")},
-                {QStringLiteral("VECTOR LOOKUP"), QStringLiteral("vector_lookup")}
+                {QStringLiteral("VECTOR LOOKUP"), QStringLiteral("vector_lookup")},
+                {QStringLiteral("VECTOR SELECT"), QStringLiteral("vector_select")}
             };
             static const QVector<Symbol> lookupOperations {
                 {QStringLiteral("LOOKUP EXTRAPOLATE"), QStringLiteral("lookup_extrapolate")},

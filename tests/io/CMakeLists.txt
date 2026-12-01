@@ -87,6 +87,8 @@ target_compile_definitions(test-simulation-results PRIVATE
     QDS_WITH_LOOKUP_OUTPUT_PATH="${CMAKE_SOURCE_DIR}/tests/data/with-lookup-output.csv"
     QDS_VECTOR_MAP_LOOKUP_MDL_PATH="${CMAKE_SOURCE_DIR}/tests/data/vector-map-lookup.mdl"
     QDS_VECTOR_MAP_LOOKUP_OUTPUT_PATH="${CMAKE_SOURCE_DIR}/tests/data/vector-map-lookup-output.csv"
+    QDS_VECTOR_SELECT_MDL_PATH="${CMAKE_SOURCE_DIR}/3rdparty/test-models/tests/vector_select/test_vector_select.mdl"
+    QDS_VECTOR_SELECT_OUTPUT_PATH="${CMAKE_SOURCE_DIR}/3rdparty/test-models/tests/vector_select/output.tab"
     QDS_DELAYS_MDL_PATH="${CMAKE_SOURCE_DIR}/3rdparty/test-models/tests/delays/test_delays.mdl"
     QDS_DELAYS_OUTPUT_PATH="${CMAKE_SOURCE_DIR}/3rdparty/test-models/tests/delays/output.tab"
     QDS_SMOOTH_MDL_PATH="${CMAKE_SOURCE_DIR}/3rdparty/test-models/tests/smooth/test_smooth.mdl"

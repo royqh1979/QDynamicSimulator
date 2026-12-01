@@ -28,6 +28,7 @@ private slots:
     void transposeAndBroadcast();
     void applyToAllScope();
     void arrayFunctions();
+    void vectorSelect();
     void arrayLiterals();
     void conditionsAndErrors();
 
@@ -297,6 +298,44 @@ void TestArrayEvaluation::arrayFunctions()
     for (const int mode : {5, 6, 8, 9, 10})
         QVERIFY(!evaluate(QStringLiteral("VECTOR_LOOKUP(A[1, *], C, 0, 1, %1)").arg(mode)).value);
     context.scope.dimensions = {"location", "n"};
+}
+
+void TestArrayEvaluation::vectorSelect()
+{
+    context.scope.dimensions = {"location", "n"};
+    setArray("a", {"location", "n"}, {3, 2}, {0, 2, 0, 3, 4, 0});
+    setArray("b", {"location", "n"}, {3, 2}, {1, 2, 3, 4, 5, 6});
+    const double *sourceData = arrays.constFind("b")->values().constData();
+    const QVector<double> expected {36.0, 960.0, 4.0, 20.0, 12.0, 160000.0, 11.0, 40.0, 2.0, 5.0, 11.0 / 3.0};
+    for (int action = 0; action < expected.size(); ++action)
+        expectScalar(evaluate(QStringLiteral("VECTOR_SELECT(A[Location!, N!], B[Location!, N!], -9, %1, 0)")
+            .arg(action)), expected[action]);
+    QCOMPARE(arrays.constFind("b")->values().constData(), sourceData);
+
+    setArray("c", {"n"}, {2}, {7, 8});
+    context.scope.dimensions = {"location"};
+    expectArray(evaluate("VECTOR_SELECT(A[Location, N!], C[N!], -9, 0, 0)"),
+        {"location"}, {3}, {16.0, 24.0, 28.0});
+    expectArray(evaluate("VECTOR_SELECT(A[Location!, N], C[N!], -9, 0, 0)"),
+        {"n"}, {2}, {60.0, 75.0});
+
+    setArray("c", {"location"}, {3}, {10, 20, 30});
+    context.scope.dimensions = {"n"};
+    expectArray(evaluate("VECTOR_SELECT(A[Location!, N], C[Location!], -9, 0, 0)"),
+        {"n"}, {2}, {120.0, 80.0});
+
+    context.scope.dimensions = {"location", "n"};
+    setArray("a", {"location", "n"}, {3, 2}, {0, 0, 0, 0, 0, 0});
+    expectScalar(evaluate("VECTOR_SELECT(A[Location!, N!], B[Location!, N!], -9, 0, 0)"), -9.0);
+    expectScalar(evaluate("VECTOR_SELECT(A[Location!, N!], B[Location!, N!], -9, 0, 2)"), -9.0);
+    QVERIFY(!evaluate("VECTOR_SELECT(A[Location!, N!], B[Location!, N!], -9, 0, 1)").value);
+    QVERIFY(!evaluate("VECTOR_SELECT(A[Location!, N!], B[Location!, N!], -9, 0, 3)").value);
+    setArray("a", {"location", "n"}, {3, 2}, {0, 2, 0, 3, 4, 0});
+    QVERIFY(!evaluate("VECTOR_SELECT(A[Location!, N!], B[Location!, N!], -9, 0, 2)").value);
+    QVERIFY(!evaluate("VECTOR_SELECT(A[Location!, N!], B[Location!, N!], -9, 0, 3)").value);
+    QVERIFY(!evaluate("VECTOR_SELECT(A[Location!, N!], B[Location!, N!], -9, 11, 0)").value);
+    QVERIFY(!evaluate("VECTOR_SELECT(A[Location!, N!], B[Location!, N!], -9, 0, 4)").value);
+    QVERIFY(!evaluate("VECTOR_SELECT(A, B, -9, 0, 0)").value);
 }
 
 void TestArrayEvaluation::arrayLiterals()

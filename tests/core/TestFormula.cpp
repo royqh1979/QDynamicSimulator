@@ -168,6 +168,15 @@ void TestFormula::identifiersCommentsAndSubscripts()
     const auto *indexSum = dynamic_cast<const BinaryNode *>(subscript->index(1));
     QVERIFY(indexSum && indexSum->op() == BinaryOperator::Add);
     QVERIFY(!analyzeFormula("A[]").issues().empty());
+
+    const auto reduced = analyzeFormula("VECTOR_SELECT(A[x!, y], B[x!], 0, 0, 0)");
+    const auto *reducedCall = call(reduced.root());
+    QVERIFY(reducedCall && reduced.issues().isEmpty());
+    const auto *selection = dynamic_cast<const SubscriptNode *>(reducedCall->argument(0));
+    const auto *expression = dynamic_cast<const SubscriptNode *>(reducedCall->argument(1));
+    QVERIFY(selection && selection->isReduction(0) && !selection->isReduction(1));
+    QVERIFY(expression && expression->isReduction(0));
+    QVERIFY(!analyzeFormula("A[x!!]").issues().isEmpty());
 }
 
 void TestFormula::diagnostics()

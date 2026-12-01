@@ -87,6 +87,8 @@ public:
 
 Conditional、Subscript、Range 等节点采用相同的私有状态和 const 子节点访问。集合节点只提供数量及按位置的 const 元素访问，不公开 `unique_ptr` 容器。Formula 私有持有原始 QString、AST 和 issues，构建完成后只读；公式变化时替换整个 Formula。
 
+SubscriptNode 除有序下标外保存逐位置 reduction 标记，对应 Vensim 的 `dimension!`。它是下标属性，不新增 FormulaNodeKind；宏展开、编译和优化复制必须保留。普通下标求值始终保留该维，VECTOR SELECT 再消费归约信息。两个参数的同名归约维共享坐标，但一个参数的输出维与另一个参数的同名归约维是不同轴，不能直接按名称合并。
+
 FormulaNodeKind 只表示 Number、Reference、Call、Unary/Binary 等表达式结构。引用解析结果由 ReferenceTargetKind 表示，调用解析对象由 CallTargetKind 表示；内置具体操作使用 FunctionId，状态协议使用 FunctionStateKind，支持性使用独立的 simulationSupported。四种语义不得互相代替，也不在 FormulaNodeKind 中复制 Bound/Delay/CachedValue/Unsupported 等值。AST 遍历先按结构 kind 分派，再按引用或调用 target kind 分派，不使用 dynamic_cast 失败链识别节点。
 
 `isNumericLiteralFormula(const Formula&)` 直接检查已有 AST，只接受 Number 及外层一元正负号，不重新解析 source。`Document::isConstantLiteralVariable(id)` 仅对用户原始普通 Variable 应用该规则，供滑动条/SimSynth 和 Run 元数据共用；表达式、引用、宏生成变量及没有自身字面量公式的输出目标均不属于 Constant Literal。

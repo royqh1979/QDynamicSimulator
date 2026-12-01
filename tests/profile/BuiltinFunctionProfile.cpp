@@ -489,6 +489,29 @@ int main(int argc, char **argv)
             analyzeFormula("VECTOR_LOOKUP(input[1], input, 1, " + QString::number(arraySize) + ", 7)"),
             (inputSquares - arraySize) / 2.0))
         return status;
+    {
+        const Formula formula = analyzeFormula("VECTOR_SELECT(input[N!], input[N!], 0, 0, 0)");
+        const int readsBefore = inputReads;
+        QElapsedTimer timer;
+        timer.start();
+        double checksum = 0.0;
+        for (int iteration = 0; iteration < iterations; ++iteration) {
+            const EvaluationResult result = evaluateFormula(formula.root(), context);
+            if (!result.value)
+                return 62;
+            checksum += std::get<double>(*result.value);
+        }
+        const qint64 elapsedNs = timer.nsecsElapsed();
+        if (std::abs(checksum / iterations - inputSquares) > 1e-9 * inputSquares)
+            return 63;
+        const int readsPerIteration = (inputReads - readsBefore) / iterations;
+        if (readsPerIteration != 2)
+            return 64;
+        out << "vector_select_weighted_sum," << iterations << ',' << arraySize << ','
+            << QString::number(elapsedNs / 1e6, 'f', 6) << ','
+            << QString::number(elapsedNs / double(iterations), 'f', 3) << ','
+            << QString::number(checksum / iterations, 'g', 17) << ',' << readsPerIteration << "\n";
+    }
     for (const CachedValueKind kind : {CachedValueKind::Initial, CachedValueKind::Reinitial}) {
         for (const bool array : {false, true}) {
             if (const int status = profileInitial(iterations, arraySize, array, kind, out))
