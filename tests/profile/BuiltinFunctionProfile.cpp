@@ -255,12 +255,18 @@ int main(int argc, char **argv)
     for (int index = 0; index < arraySize; ++index)
         values[index] = index + 1.0;
     const ArrayValue input {{"N"}, {static_cast<std::size_t>(arraySize)}, values};
+    QVector<double> orderValues(arraySize);
+    for (int index = 0; index < arraySize; ++index)
+        orderValues[index] = arraySize - index - 1.0;
+    const ArrayValue order {{"N"}, {static_cast<std::size_t>(arraySize)}, orderValues};
     EvaluationContext context;
     context.readDimension = [&document](const QString &name) { return document.findDimension(name); };
     int inputReads = 0;
-    context.readVariable = [&input, &inputReads](const QString &name) -> std::optional<Value> {
+    context.readVariable = [&input, &order, &inputReads](const QString &name) -> std::optional<Value> {
         ++inputReads;
-        return name == "input" ? std::optional<Value>(input) : std::nullopt;
+        if (name == "input")
+            return input;
+        return name == "order" ? std::optional<Value>(order) : std::nullopt;
     };
 
     const Formula scalarFormula = analyzeFormula("XIDZ(6, 0, 7) + ZIDZ(6, 0) + XIDZ(6, 3, 7) + ZIDZ(6, 3)");
@@ -451,7 +457,7 @@ int main(int argc, char **argv)
             << QString::number(elapsedNs / double(iterations), 'f', 3) << ','
             << QString::number(checksum / iterations, 'g', 17) << ",\n";
     }
-    const auto profileVector = [&](const QString &name, const Formula &formula, double expected) {
+    const auto profileVector = [&](const QString &name, const Formula &formula, double expected, int expectedReads) {
         const int readsBefore = inputReads;
         QElapsedTimer timer;
         timer.start();
@@ -467,7 +473,7 @@ int main(int argc, char **argv)
         if (std::abs(checksum / iterations - expected) > 1e-9 * std::max(1.0, std::abs(expected)))
             return 60;
         const int readsPerIteration = (inputReads - readsBefore) / iterations;
-        if (readsPerIteration != 2)
+        if (readsPerIteration != expectedReads)
             return 61;
         out << name << ',' << iterations << ',' << arraySize << ','
             << QString::number(elapsedNs / 1e6, 'f', 6) << ','
@@ -480,14 +486,23 @@ int main(int argc, char **argv)
     for (int index = 0; index < arraySize; ++index)
         inputSquares += (index + 1.0) * (index + 1.0);
     if (const int status = profileVector(QStringLiteral("vector_elm_map"),
-            analyzeFormula("VECTOR_ELM_MAP(input[1], input - 1)"), inputSum))
+            analyzeFormula("VECTOR_ELM_MAP(input[1], input - 1)"), inputSum, 2))
         return status;
     if (const int status = profileVector(QStringLiteral("vector_lookup_linear"),
-            analyzeFormula("VECTOR_LOOKUP(input[1], input, 1, " + QString::number(arraySize) + ", 0)"), inputSum))
+            analyzeFormula("VECTOR_LOOKUP(input[1], input, 1, " + QString::number(arraySize) + ", 0)"), inputSum, 2))
         return status;
     if (const int status = profileVector(QStringLiteral("vector_lookup_area_extrapolate"),
             analyzeFormula("VECTOR_LOOKUP(input[1], input, 1, " + QString::number(arraySize) + ", 7)"),
-            (inputSquares - arraySize) / 2.0))
+            (inputSquares - arraySize) / 2.0, 2))
+        return status;
+    if (const int status = profileVector(QStringLiteral("vector_sort_order"),
+            analyzeFormula("VECTOR_SORT_ORDER(input, 1)"), arraySize * (arraySize - 1.0) / 2.0, 1))
+        return status;
+    if (const int status = profileVector(QStringLiteral("vector_rank"),
+            analyzeFormula("VECTOR_RANK(input, 1)"), inputSum, 1))
+        return status;
+    if (const int status = profileVector(QStringLiteral("vector_reorder"),
+            analyzeFormula("VECTOR_REORDER(input, order)"), inputSum, 2))
         return status;
     {
         const Formula formula = analyzeFormula("VECTOR_SELECT(input[N!], input[N!], 0, 0, 0)");

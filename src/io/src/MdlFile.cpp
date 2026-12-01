@@ -397,7 +397,10 @@ QString normalizeExpression(const QString &expression, const QVector<Symbol> &sy
             static const QVector<Symbol> vectorOperations {
                 {QStringLiteral("VECTOR ELM MAP"), QStringLiteral("vector_elm_map")},
                 {QStringLiteral("VECTOR LOOKUP"), QStringLiteral("vector_lookup")},
-                {QStringLiteral("VECTOR SELECT"), QStringLiteral("vector_select")}
+                {QStringLiteral("VECTOR SELECT"), QStringLiteral("vector_select")},
+                {QStringLiteral("VECTOR SORT ORDER"), QStringLiteral("vector_sort_order")},
+                {QStringLiteral("VECTOR RANK"), QStringLiteral("vector_rank")},
+                {QStringLiteral("VECTOR REORDER"), QStringLiteral("vector_reorder")}
             };
             static const QVector<Symbol> lookupOperations {
                 {QStringLiteral("LOOKUP EXTRAPOLATE"), QStringLiteral("lookup_extrapolate")},
