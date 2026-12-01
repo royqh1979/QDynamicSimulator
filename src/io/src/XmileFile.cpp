@@ -34,6 +34,99 @@ void setError(QString *errorMessage, const QString &message)
         *errorMessage = message;
 }
 
+bool hasVensimPulse(const core::FormulaNode *node)
+{
+    if (!node)
+        return false;
+    using core::FormulaNodeKind;
+    switch (node->kind()) {
+    case FormulaNodeKind::Call: {
+        const auto *call = static_cast<const core::CallNode *>(node);
+        if (call->nameKey() == QStringLiteral("vensim_pulse"))
+            return true;
+        for (std::size_t position = 0; position < call->argumentCount(); ++position) {
+            if (hasVensimPulse(call->argument(position)))
+                return true;
+        }
+        for (std::size_t position = 0; position < call->outputCount(); ++position) {
+            if (hasVensimPulse(call->output(position)))
+                return true;
+        }
+        return false;
+    }
+    case FormulaNodeKind::Unary:
+        return hasVensimPulse(static_cast<const core::UnaryNode *>(node)->operand());
+    case FormulaNodeKind::Binary: {
+        const auto *binary = static_cast<const core::BinaryNode *>(node);
+        return hasVensimPulse(binary->left()) || hasVensimPulse(binary->right());
+    }
+    case FormulaNodeKind::Conditional: {
+        const auto *conditional = static_cast<const core::ConditionalNode *>(node);
+        return hasVensimPulse(conditional->condition()) || hasVensimPulse(conditional->thenExpression())
+            || hasVensimPulse(conditional->elseExpression());
+    }
+    case FormulaNodeKind::Subscript: {
+        const auto *subscript = static_cast<const core::SubscriptNode *>(node);
+        if (hasVensimPulse(subscript->target()))
+            return true;
+        for (std::size_t position = 0; position < subscript->indexCount(); ++position) {
+            if (hasVensimPulse(subscript->index(position)))
+                return true;
+        }
+        return false;
+    }
+    case FormulaNodeKind::Range: {
+        const auto *range = static_cast<const core::RangeNode *>(node);
+        return hasVensimPulse(range->begin()) || hasVensimPulse(range->end());
+    }
+    case FormulaNodeKind::ArrayLiteral: {
+        const auto *literal = static_cast<const core::ArrayLiteralNode *>(node);
+        for (std::size_t position = 0; position < literal->valueCount(); ++position) {
+            if (hasVensimPulse(literal->value(position)))
+                return true;
+        }
+        return false;
+    }
+    case FormulaNodeKind::Number:
+    case FormulaNodeKind::Reference:
+    case FormulaNodeKind::Wildcard:
+    case FormulaNodeKind::DimensionPosition:
+        return false;
+    }
+    return false;
+}
+
+bool hasVensimPulse(const core::Formula &formula)
+{
+    return hasVensimPulse(formula.root());
+}
+
+bool hasVensimPulse(const core::Document &document)
+{
+    for (const core::MacroDefinition &macro : document.macros()) {
+        for (const core::MacroEquation &equation : macro.equations()) {
+            if (hasVensimPulse(equation.formula()))
+                return true;
+        }
+        for (const core::MacroParameter &parameter : macro.parameters()) {
+            if (hasVensimPulse(parameter.defaultFormula()))
+                return true;
+        }
+    }
+    for (const core::ModelElement &element : document.model().elements()) {
+        if (hasVensimPulse(element.formula()))
+            return true;
+        if (element.kind() == core::ElementKind::Stock
+            && hasVensimPulse(static_cast<const core::Stock &>(element).initialFormula()))
+            return true;
+        for (const core::ArrayElementFormula &entry : element.elementEquations()) {
+            if (hasVensimPulse(entry.formula()))
+                return true;
+        }
+    }
+    return false;
+}
+
 std::optional<core::IntegrationMethod> xmileIntegrationMethod(const QString &text)
 {
     bool rk2 = false;
@@ -379,6 +472,10 @@ void writeXmileArrayDefinition(QXmlStreamWriter &writer, const core::Document &d
 
 QByteArray writeXml(const core::Document &document, QString *errorMessage)
 {
+    if (hasVensimPulse(document)) {
+        setError(errorMessage, translate("XMILE export cannot represent the Vensim PULSE protocol."));
+        return {};
+    }
     for (const core::MacroDefinition &macro : document.macros()) {
         if (!macro.outputs().empty() || macro.equations().size() != 1) {
             setError(errorMessage, translate("XMILE export requires macros to contain only their main equation."));

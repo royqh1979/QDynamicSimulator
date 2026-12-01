@@ -391,6 +391,7 @@ QString normalizeExpression(const QString &expression, const QVector<Symbol> &sy
         if (identifierStart(c) && (index == 0 || !identifierPart(expression.at(index - 1)))) {
             static const Symbol ifThenElse {QStringLiteral("IF THEN ELSE"), QStringLiteral("if_then_else")};
             static const Symbol pulseTrain {QStringLiteral("PULSE TRAIN"), QStringLiteral("pulse_train")};
+            static const Symbol pulse {QStringLiteral("PULSE"), QStringLiteral("vensim_pulse")};
             static const Symbol delayFixed {QStringLiteral("DELAY FIXED"), QStringLiteral("delay_fixed")};
             static const Symbol timeStep {QStringLiteral("TIME STEP"), QStringLiteral("dt")};
             static const Symbol delayN {QStringLiteral("DELAY N"), QStringLiteral("delayn")};
@@ -404,6 +405,11 @@ QString normalizeExpression(const QString &expression, const QVector<Symbol> &sy
             }
             if (matchSymbolAt(expression, index, pulseTrain.displayName, end)) {
                 result += pulseTrain.nameKey;
+                index = end;
+                continue;
+            }
+            if (matchSymbolAt(expression, index, pulse.displayName, end)) {
+                result += pulse.nameKey;
                 index = end;
                 continue;
             }

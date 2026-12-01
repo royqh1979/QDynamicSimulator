@@ -253,7 +253,8 @@ int main(int argc, char **argv)
         timeInputDocument.setEquation(id, equation);
     };
     addTimeInput("step_output", "STEP(2, 2)");
-    addTimeInput("pulse_output", "PULSE(2, 2)");
+    addTimeInput("pulse_output", "vensim_pulse(2, 2)");
+    addTimeInput("xmile_pulse_output", "PULSE(2, 2, 3)");
     addTimeInput("train_output", "pulse_train(1, 1, 2, 10)");
     addTimeInput("ramp_output", "RAMP(2, 1, 3)");
     timeInputDocument.setSimulationSettings({0.0, steps * 0.01, 0.01, 0.01});
@@ -268,7 +269,7 @@ int main(int argc, char **argv)
         if (run.status() != SimulationRunStatus::Completed || run.times().size() != steps + 1)
             return 25;
         for (const QString &name : {QStringLiteral("step_output"), QStringLiteral("pulse_output"),
-                 QStringLiteral("train_output"), QStringLiteral("ramp_output")})
+                 QStringLiteral("xmile_pulse_output"), QStringLiteral("train_output"), QStringLiteral("ramp_output")})
             timeInputChecksum += run.series(name).back();
         ++timeInputRunCount;
     }

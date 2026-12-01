@@ -2014,6 +2014,18 @@ private:
             });
         }
         if (id == FunctionId::Pulse) {
+            return mappedFunction(node, id, [this, &node](const std::array<double, ExecutionStack::maximumTimeFunctionArguments> &values) {
+                const double time = m_context.inputTime + m_context.inputDt / 2.0;
+                if (time <= values[1])
+                    return 0.0;
+                double elapsed = time - values[1];
+                const double interval = node.argumentCount() == 3 ? values[2] : 0.0;
+                if (interval > 0.0)
+                    elapsed = std::fmod(elapsed, interval);
+                return elapsed < m_context.inputDt ? values[0] / m_context.inputDt : 0.0;
+            });
+        }
+        if (id == FunctionId::VensimPulse) {
             return mappedFunction(node, id, [this](const std::array<double, ExecutionStack::maximumTimeFunctionArguments> &values) {
                 const double width = values[1] == 0.0 ? m_context.inputDt : values[1];
                 const double time = m_context.inputTime + m_context.inputDt / 2.0;
