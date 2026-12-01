@@ -252,6 +252,11 @@ void TestArrayEvaluation::arrayFunctions()
         {std::lgamma(1.0), std::lgamma(2.0), std::lgamma(3.0), std::lgamma(4.0), std::lgamma(5.0), std::lgamma(6.0)});
     expectArray(evaluate("QUANTUM(A, 2)"), {"location", "n"}, {3, 2}, {0.0, 2.0, 2.0, 4.0, 4.0, 6.0});
     expectArray(evaluate("INTEGER(A / 2)"), {"location", "n"}, {3, 2}, {0.0, 1.0, 1.0, 2.0, 2.0, 3.0});
+    expectScalar(evaluate("PROD(A)"), 720.0);
+    expectScalar(evaluate("VMAX(A)"), 6.0);
+    expectScalar(evaluate("VMIN(A)"), 1.0);
+    expectScalar(evaluate("ELMCOUNT(Location)"), 3.0);
+    QVERIFY(!evaluate("ELMCOUNT(A)").value);
     expectArray(evaluate("MAX(A, 2)"), {"location", "n"}, {3, 2}, {2, 2, 3, 4, 5, 6});
 
     setArray("a", {"location", "n"}, {3, 2}, {20, 10, 20, 10, 40, 30});

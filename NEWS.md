@@ -116,3 +116,4 @@
 - 新增 COSH、SINH、TANH 标量/数组函数，复用纯函数映射与 inlineSafe，覆盖双曲恒等式、PySD 参考序列和独立性能 profile。
 - 新增 GAMMA LN 标量/数组函数及正数定义域检查，MDL 支持 GAMMA LN 名称映射；使用 SciPy gammaln 验证参考序列，PySD 未实现该函数。
 - 新增 INTEGER 向零截断和 QUANTUM 标量/数组量化，区分 INT 向下取整，支持 B≤0 返回原值，并通过 PySD 参考序列验证。
+- 新增 PROD 数组乘积、VMAX/VMIN 极值和 ELMCOUNT 维度计数；VMAX/VMIN 复用 MAX/MIN 协议，ELMCOUNT 直接查询 Dimension，参考差异与 profile 已记录。

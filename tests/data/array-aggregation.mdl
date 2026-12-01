@@ -1,0 +1,45 @@
+{UTF-8}
+values[Dim]=
+    1,2,3
+    ~    dmnl
+    ~    |
+
+prod output=
+    PROD(values[Dim])
+    ~    dmnl
+    ~    |
+
+max output=
+    VMAX(values[Dim])
+    ~    dmnl
+    ~    |
+
+min output=
+    VMIN(values[Dim])
+    ~    dmnl
+    ~    |
+
+count output=
+    ELMCOUNT(Dim)
+    ~    dmnl
+    ~    |
+
+Dim: A,B,C
+    ~    ~
+    ~    |
+
+FINAL TIME = 0
+    ~    Month
+    ~    |
+
+INITIAL TIME = 0
+    ~    Month
+    ~    |
+
+SAVEPER = 1
+    ~    Month
+    ~    |
+
+TIME STEP = 1
+    ~    Month
+    ~    |

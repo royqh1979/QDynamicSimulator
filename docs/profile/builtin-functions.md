@@ -218,3 +218,17 @@ INTEGER 按 Vensim CHM 向零截断，与现有 INT 的向下取整分离。QUAN
 | integer_quantum_array，16 元素 | 135.1906 / 131.3617 | 1351.906 / 1313.617 | 192 |
 
 零点、负数、B≤0、数组和参数个数均有测试；checksum 与 PySD 一致，无新增状态或重复求值。
+
+## PROD / VMAX / VMIN / ELMCOUNT
+
+PROD 复用现有数组 reduce，标量保持原值、数组按全部元素乘积归约；VMAX/VMIN 直接共享 MAX/MIN 的 FunctionId；ELMCOUNT 直接读取 Dimension 元素数，不先求值维度表达式。全部无状态且 inlineSafe。
+
+`tests/data/array-aggregation.mdl` 覆盖数组乘积、最大/最小值和维度计数。PySD 3.14.2 将 PROD(values) 翻译为 `prod(values(), dim=[])`，产生逐元素恒等结果，与 Vensim 文档的全元素乘积不一致，因此不作为该语义参考。`tests/reference/generate_array_aggregation.py` 改用 NumPy prod/max/min/len 生成参考，生成 Python 仍保留该 PySD 行为供审查。
+
+两轮 `profile-builtins.exe 100000 16` 的 `array_aggregation` 场景同时执行 PROD、VMAX、VMIN、ELMCOUNT：
+
+| 两轮总耗时 ms | 两轮每轮 ns | checksum |
+| --- | --- | --- |
+| 53.8098 / 53.6400 | 538.098 / 536.400 | 20922789888013.23 |
+
+数组、非法输入和参数个数测试通过；没有新增状态或重复求值。全量 Release/Debug 按本轮批次安排统一执行。
