@@ -148,7 +148,7 @@ SimulationRun                     一次运行的完整不可变记录
 - SimulationPlan 包含 ExpandedModel、CompiledFormula、ArrayLayout 和 Stock/Flow 对齐的完整执行描述；全部执行数据由 Plan 自持有并在编译发布后不可变。宏调用已在展开期消除，Lookup 绑定只指向 Plan 内 LookupDefinition。
 - ArrayLayout 固定逻辑 dimensions/shape、行主序 strides 和元素数；FlowRatePlan 固定 Flow 方向、兼容性及异序局部映射。它们是编译结果，不是运行期可变缓存。
 - 全局变量、Dimension、DimensionElement、TIME/DT/STARTTIME/STOPTIME/PI/INF 和调用在编译时转换为显式绑定节点，取代 ReferenceBinding；SELF 仿真仍明确拒绝。宏参数、内部变量和输出在展开后同样按 StateSlot 读取，不再存在宏局部 Frame 或运行时名称查找。
-- 内置函数注册项直接提供 FunctionId、FunctionStateKind 和 simulationSupported。运行期按 FunctionId 执行具体操作，按 CallTargetKind/FunctionStateKind 选择调用与状态协议，不再进行字符串函数分派。
+- 内置函数注册项直接提供 FunctionId、FunctionStateKind、simulationSupported 和 inlineSafe。运行期按 FunctionId 执行具体操作，按 CallTargetKind/FunctionStateKind 选择调用与状态协议；Optimizer 按 inlineSafe 判断函数级内联资格，不再维护 FunctionId 排除表。
 - 每个 FlowRatePlan 固定 Flow、加减方向、兼容性和异序局部映射。相同维度顺序直接平铺，异序兼容时按映射累加；不兼容布局保留运行时 `incompatible-stock-flow` 和失败前缀，不改写成编译失败。
 - Plan 为全部可输出模型变量分配固定 StateSlot，保留 `QHash<EntityId,StateSlot>` 仅用于编译绑定和外部身份边界；初始化/运行期顺序、BoundReferenceNode、Stock/Flow 和显式积分 owner 都保存 slot。每个 Run 的当前 DT、下一 DT、RK4 阶段及 NetRateResult 使用同布局连续 Value 容器，读写不再按 EntityId 查询。Release 依赖私有 Plan 的拓扑和失败即停止保证先写后读；Debug 以 initialized + Q_ASSERT 检查该内部不变量。
 - SimulationRun 的标量/数组历史及变量元数据使用与 Plan 相同的 slot 下标，采样直接写入 `histories[slot]`，不另做 EntityId 历史表查询。StateSlot 不进入持久化、跨 Run 身份或公开结果接口；公开查询仍使用 nameKey，并在访问边界定位 slot。

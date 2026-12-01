@@ -2512,10 +2512,17 @@ void TestEditor::connectToolTargetsFlow()
     Document nativeLoaded;
     qds::io::Workspace workspace;
     QVERIFY2(qds::io::DocumentFile::open(nativePath, nativeLoaded, workspace, &error), qPrintable(error));
-    const auto *nativeConnector = dynamic_cast<const Connector *>(nativeLoaded.find(connector));
+    const Connector *nativeConnector = nullptr;
+    for (const DocumentElement &element : nativeLoaded.elements()) {
+        if (element.kind() == ElementKind::Connector)
+            nativeConnector = static_cast<const Connector *>(&element);
+    }
     QVERIFY(nativeConnector);
-    QCOMPARE(nativeConnector->from(), source);
-    QCOMPARE(nativeConnector->to(), flow);
+    const ModelElement *nativeSource = nativeLoaded.findByName("Variable1");
+    const ModelElement *nativeFlow = nativeLoaded.findByName("Flow1");
+    QVERIFY(nativeSource && nativeFlow);
+    QCOMPARE(nativeConnector->from(), nativeSource->id());
+    QCOMPARE(nativeConnector->to(), nativeFlow->id());
 
     const QString xmilePath = directory.filePath(QStringLiteral("connector-to-flow.xmile"));
     QVERIFY2(qds::io::XmileFile::exportFile(xmilePath, controller.document(), &error), qPrintable(error));

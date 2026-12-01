@@ -14,6 +14,7 @@
 namespace qds::core {
 
 class MacroExpander;
+class ExpandedFormulaOptimizer;
 
 class ExpandedVariable
 {
@@ -31,6 +32,7 @@ public:
 
 private:
     friend class MacroExpander;
+    friend class ExpandedFormulaOptimizer;
 
     EntityId m_id = 0;
     ElementKind m_kind = ElementKind::Variable;
@@ -55,6 +57,7 @@ public:
 
 private:
     friend class MacroExpander;
+    friend class ExpandedFormulaOptimizer;
 
     ExpandedVariable *find(EntityId id);
     void reindex();

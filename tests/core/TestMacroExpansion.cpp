@@ -1,6 +1,7 @@
 #include "../ExpandedEvaluation.h"
 
 #include <core/MacroExpansion.h>
+#include <core/simulation/Simulation.h>
 
 #include <QtTest>
 
@@ -25,6 +26,12 @@ private slots:
     void independentInstances();
     void statefulExpansion();
     void outputsReferenceProducers();
+    void generatedAliasChainsAreForwarded();
+    void originalModelElementsAreRetained();
+    void singleUsePureFormulasAreInlined();
+    void singleUsePureCallsAreInlined();
+    void singleUseRandomCallsAreRetained();
+    void conditionalAndSharedArgumentsAreRetained();
     void defaultArgumentsUsePreviousParameterScope();
     void outputErrorsBelongToProducer();
     void recursionRejected();
@@ -127,6 +134,170 @@ void TestMacroExpansion::outputsReferenceProducers()
     QCOMPARE(produced->formula().root()->kind(), FormulaNodeKind::Call);
     const auto *integ = static_cast<const CallNode *>(produced->formula().root());
     QCOMPARE(integ->nameKey(), QStringLiteral("integ"));
+}
+
+void TestMacroExpansion::generatedAliasChainsAreForwarded()
+{
+    Document document;
+    MacroDefinitionData identity {"Identity", {{"x", {}}}, "x"};
+    MacroDefinitionData nested {"Nested", {{"x", {}}}, "Identity(x)"};
+    QVERIFY(document.defineMacro(identity));
+    QVERIFY(document.defineMacro(nested));
+    const EntityId input = document.createVariable(ElementKind::Variable);
+    document.rename(input, "input");
+    document.setEquation(input, "5");
+    const EntityId output = document.createVariable(ElementKind::Variable);
+    document.rename(output, "output");
+    document.setEquation(output, "Nested(input)");
+
+    document.setSimulationSettings({0.0, 0.0, 1.0, 1.0});
+    const SimulationCompileResult compiled = compileSimulation(document);
+    QVERIFY2(compiled.plan, compiled.issues.isEmpty() ? "Compilation failed"
+        : qPrintable(compiled.issues.front().message));
+    const ExpandedModel &model = compiled.plan->model();
+    QCOMPARE(model.variables().size(), std::size_t(2));
+    const ExpandedVariable *target = model.find(output);
+    QVERIFY(target && target->formula().root());
+    QCOMPARE(target->formula().root()->kind(), FormulaNodeKind::Reference);
+    const auto *reference = static_cast<const ReferenceNode *>(target->formula().root());
+    QCOMPARE(reference->nameKey(), QStringLiteral("input"));
+
+    const SimulationRun run = SimulationRunner(*compiled.plan).run();
+    QCOMPARE(run.status(), SimulationRunStatus::Completed);
+    QCOMPARE(run.series("output"), QVector<double> {5.0});
+}
+
+void TestMacroExpansion::originalModelElementsAreRetained()
+{
+    Document document;
+    MacroDefinitionData identity {"Identity", {{"x", {}}}, "x"};
+    QVERIFY(document.defineMacro(identity));
+    const EntityId global = document.createVariable(ElementKind::Variable);
+    document.rename(global, "global");
+    document.setEquation(global, "7");
+    const EntityId stock = document.createVariable(ElementKind::Stock);
+    document.rename(stock, "stock");
+    document.setInitialEquation(stock, "Identity(global)");
+    const EntityId cloud = document.createCloud();
+    const EntityId flow = document.createFlow(cloud, stock);
+    document.rename(flow, "flow");
+    document.setEquation(flow, "Identity(global)");
+    const EntityId alias = document.createVariable(ElementKind::Variable);
+    document.rename(alias, "alias");
+    document.setEquation(alias, "global");
+    document.setSimulationSettings({0.0, 1.0, 1.0, 1.0});
+
+    const SimulationCompileResult compiled = compileSimulation(document);
+    QVERIFY2(compiled.plan, compiled.issues.isEmpty() ? "Compilation failed"
+        : qPrintable(compiled.issues.front().message));
+    const ExpandedModel &model = compiled.plan->model();
+    QVERIFY(model.find(global) && model.find(global)->kind() == ElementKind::Variable);
+    QVERIFY(model.find(stock) && model.find(stock)->kind() == ElementKind::Stock);
+    QVERIFY(model.find(flow) && model.find(flow)->kind() == ElementKind::Flow);
+    QVERIFY(model.find(alias) && model.find(alias)->kind() == ElementKind::Variable);
+    QVERIFY(model.find(alias)->formula().root());
+
+    const SimulationRun run = SimulationRunner(*compiled.plan).run();
+    QCOMPARE(run.status(), SimulationRunStatus::Completed);
+    QCOMPARE(run.series("stock"), (QVector<double> {7.0, 14.0}));
+    QCOMPARE(run.series("flow"), (QVector<double> {7.0, 7.0}));
+    QCOMPARE(run.series("alias"), (QVector<double> {7.0, 7.0}));
+}
+
+void TestMacroExpansion::singleUsePureFormulasAreInlined()
+{
+    Document document;
+    MacroDefinitionData scale {"Scale", {{"x", {}}, {"factor", "2"}}, "x * factor"};
+    QVERIFY(document.defineMacro(scale));
+    const EntityId input = document.createVariable(ElementKind::Variable);
+    document.rename(input, "input");
+    document.setEquation(input, "3");
+    const EntityId output = document.createVariable(ElementKind::Variable);
+    document.rename(output, "output");
+    document.setEquation(output, "Scale(input)");
+    document.setSimulationSettings({0.0, 0.0, 1.0, 1.0});
+
+    const SimulationCompileResult compiled = compileSimulation(document);
+    QVERIFY2(compiled.plan, compiled.issues.isEmpty() ? "Compilation failed"
+        : qPrintable(compiled.issues.front().message));
+    const ExpandedModel &model = compiled.plan->model();
+    QCOMPARE(model.variables().size(), std::size_t(2));
+    const ExpandedVariable *target = model.find(output);
+    QVERIFY(target && target->formula().root());
+    QCOMPARE(target->formula().root()->kind(), FormulaNodeKind::Binary);
+    const SimulationRun run = SimulationRunner(*compiled.plan).run();
+    QCOMPARE(run.status(), SimulationRunStatus::Completed);
+    QCOMPARE(run.series("output"), QVector<double> {6.0});
+}
+
+void TestMacroExpansion::singleUsePureCallsAreInlined()
+{
+    Document document;
+    MacroDefinitionData twice {"Twice", {{"x", {}}}, "x * 2"};
+    QVERIFY(document.defineMacro(twice));
+    const EntityId output = document.createVariable(ElementKind::Variable);
+    document.rename(output, "output");
+    document.setEquation(output, "Twice(ABS(-3))");
+    document.setSimulationSettings({0.0, 0.0, 1.0, 1.0});
+    const SimulationCompileResult compiled = compileSimulation(document);
+    QVERIFY(compiled.plan);
+    QCOMPARE(compiled.plan->model().variables().size(), std::size_t(1));
+    QCOMPARE(SimulationRunner(*compiled.plan).run().series("output"), QVector<double> {6.0});
+}
+
+void TestMacroExpansion::singleUseRandomCallsAreRetained()
+{
+    Document document;
+    MacroDefinitionData identity {"Identity", {{"x", {}}}, "x"};
+    QVERIFY(document.defineMacro(identity));
+    const EntityId output = document.createVariable(ElementKind::Variable);
+    document.rename(output, "output");
+    document.setEquation(output, "Identity(RANDOM(0, 1))");
+    document.setSimulationSettings({0.0, 0.0, 1.0, 1.0});
+    const SimulationCompileResult compiled = compileSimulation(document);
+    QVERIFY(compiled.plan);
+    const ExpandedVariable *parameter = nullptr;
+    for (const ExpandedVariable &variable : compiled.plan->model().variables()) {
+        if (variable.nameKey().endsWith(">x"))
+            parameter = &variable;
+    }
+    QVERIFY(parameter && parameter->formula().root());
+    QCOMPARE(parameter->formula().root()->kind(), FormulaNodeKind::Call);
+    QCOMPARE(SimulationRunner(*compiled.plan).run().status(), SimulationRunStatus::Completed);
+}
+
+void TestMacroExpansion::conditionalAndSharedArgumentsAreRetained()
+{
+    Document shared;
+    MacroDefinitionData square {"Square", {{"x", {}}}, "x * x"};
+    QVERIFY(shared.defineMacro(square));
+    const EntityId sharedOutput = shared.createVariable(ElementKind::Variable);
+    shared.rename(sharedOutput, "output");
+    shared.setEquation(sharedOutput, "Square(1 + 2)");
+    shared.setSimulationSettings({0.0, 0.0, 1.0, 1.0});
+    const SimulationCompileResult sharedCompiled = compileSimulation(shared);
+    QVERIFY(sharedCompiled.plan);
+    const ExpandedVariable *sharedParameter = nullptr;
+    for (const ExpandedVariable &variable : sharedCompiled.plan->model().variables()) {
+        if (variable.nameKey().endsWith(">x"))
+            sharedParameter = &variable;
+    }
+    QVERIFY(sharedParameter && sharedParameter->formula().root());
+    QCOMPARE(sharedParameter->formula().root()->kind(), FormulaNodeKind::Binary);
+    QCOMPARE(SimulationRunner(*sharedCompiled.plan).run().series("output"), QVector<double> {9.0});
+
+    Document conditional;
+    MacroDefinitionData choice {"Choice", {{"x", {}}, {"condition", {}}},
+        "IF condition THEN x ELSE 0"};
+    QVERIFY(conditional.defineMacro(choice));
+    const EntityId conditionalOutput = conditional.createVariable(ElementKind::Variable);
+    conditional.rename(conditionalOutput, "output");
+    conditional.setEquation(conditionalOutput, "Choice(1 / 0, 0)");
+    conditional.setSimulationSettings({0.0, 0.0, 1.0, 1.0});
+    const SimulationCompileResult conditionalCompiled = compileSimulation(conditional);
+    QVERIFY(conditionalCompiled.plan);
+    const SimulationRun conditionalRun = SimulationRunner(*conditionalCompiled.plan).run();
+    QCOMPARE(conditionalRun.status(), SimulationRunStatus::Failed);
 }
 
 void TestMacroExpansion::defaultArgumentsUsePreviousParameterScope()
