@@ -24,6 +24,8 @@ add_library(qds-core STATIC
     src/Diagram.cpp
     src/Dimension.cpp
     src/Document.cpp
+    src/ExpandedFormulaOptimizer.cpp
+    src/ExpandedFormulaOptimizer.h
     src/formula/Analysis.cpp
     src/formula/Evaluation.cpp
     src/formula/Formula.cpp

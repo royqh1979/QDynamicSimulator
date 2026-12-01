@@ -49,6 +49,8 @@ Document 自己承担 registry 职责，不增加独立 registry 对象或只为
 
 ExpandedModel 是 Plan 私有的不可变执行表示，不是第二套可编辑 Document，也不保存 MacroDefinition 或 MacroCallNode。其 ID/nameKey 查找表使用整数 vector 下标；追加变量时只增量 insert 新项，不在每次追加后全量 reindex。vector 扩容不改变下标有效性。
 
+仿真编译在字面展开后、StateSlot 和状态布局前执行独立 ExpandedFormulaOptimizer。当前只对编译器生成的完整 Reference 公式做 DAG 复制传播，并删除转发后失效的生成变量；原始 Variable、Stock、Flow 和实际状态调用保留。优化后 Plan 不承诺提供被删除 `#...` 变量的历史。通用 `expandSimulationModel()` 不执行该优化，仍返回完整字面展开并保持外部 reader 求值次数。
+
 ## 4. SimulationPlan 的所有权
 
 ```text
@@ -77,11 +79,12 @@ CompiledFormula 保存其内部 CachedValueNode 的 Initial/Previous const 指�
 - BuiltinCallNode 保存 FunctionSignature；LookupCallNode 指向 Plan 内 LookupDefinition；DelayNode、CachedValueNode 和 IntegratedStateNode 分别保存自己的状态计划下标。
 - BoundOutputTarget 只用于内建 DELAYP 的模型变量 StateSlot。宏输出在展开阶段已经成为目标变量公式，不再经过运行时输出引用栈。
 
-编译分三个明确阶段：
+编译分四个明确阶段：
 
 1. **静态展开**：生成 ExpandedModel 和展开 AST，只处理源码语义、参数、输出和静态实例身份。
-2. **变量及状态布局**：统一分配 StateSlot、ArrayLayout 和 Delay/CachedValue/IntegratedState 状态区，建立初始化/运行期依赖和执行顺序。
-3. **AST 绑定与执行**：把展开 AST 中的变量引用绑定为 StateSlot。裸地址只属于具体 Run 和 RK 阶段，不写入共享 AST。
+2. **公式优化**：在布局前复制传播生成别名并删除失效公式，不做复杂表达式内联。
+3. **变量及状态布局**：统一分配 StateSlot、ArrayLayout 和 Delay/CachedValue/IntegratedState 状态区，建立初始化/运行期依赖和执行顺序。
+4. **AST 绑定与执行**：把展开 AST 中的变量引用绑定为 StateSlot。裸地址只属于具体 Run 和 RK 阶段，不写入共享 AST。
 
 执行拓扑只使用展开依赖。原始宏调用的 Causes 使用独立保存的源级传递依赖，不把内部展开节点冒充源模型原因；普通公式继续使用编译器的初始化/运行期分阶段依赖。`analyzeDocument()` 只提供这份源级元数据，不参与执行拓扑构建。
 

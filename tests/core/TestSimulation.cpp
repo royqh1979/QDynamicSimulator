@@ -475,30 +475,12 @@ void TestSimulation::arrayMacroArgumentsUseCopyOnWrite()
         document.setSimulationSettings({0.0, 1.0, 0.5, 0.5, method});
         const SimulationRun run = runModel(document);
         QCOMPARE(run.status(), SimulationRunStatus::Completed);
-        QString parameterName;
-        QString mainName;
-        for (const RunVariableInfo &variable : run.variables()) {
-            if (variable.nameKey().endsWith(">input"))
-                parameterName = variable.nameKey();
-            if (variable.nameKey().endsWith(">identity"))
-                mainName = variable.nameKey();
-        }
-        QVERIFY(!parameterName.isEmpty());
-        QVERIFY(!mainName.isEmpty());
         const QVector<ArrayValue> inputs = run.arraySeries("input");
-        const QVector<ArrayValue> parameters = run.arraySeries(parameterName);
-        const QVector<ArrayValue> mains = run.arraySeries(mainName);
         const QVector<ArrayValue> outputs = run.arraySeries("output");
         QCOMPARE(inputs.size(), 3);
-        QCOMPARE(parameters.size(), inputs.size());
-        QCOMPARE(mains.size(), inputs.size());
         QCOMPARE(outputs.size(), inputs.size());
         for (int index = 0; index < inputs.size(); ++index) {
-            QCOMPARE(parameters[index].values(), inputs[index].values());
-            QCOMPARE(mains[index].values(), inputs[index].values());
             QCOMPARE(outputs[index].values(), inputs[index].values());
-            QCOMPARE(parameters[index].values().data(), inputs[index].values().data());
-            QCOMPARE(mains[index].values().data(), inputs[index].values().data());
             QCOMPARE(outputs[index].values().data(), inputs[index].values().data());
         }
         QVector<ArrayValue> modifiedOutputs = outputs;
@@ -527,16 +509,10 @@ void TestSimulation::arrayMacroArgumentsUseCopyOnWrite()
     reordered.setSimulationSettings({0.0, 0.0, 1.0, 1.0});
     const SimulationRun run = runModel(reordered);
     QCOMPARE(run.status(), SimulationRunStatus::Completed);
-    QString parameterName;
-    for (const RunVariableInfo &variable : run.variables()) {
-        if (variable.nameKey().endsWith(">input"))
-            parameterName = variable.nameKey();
-    }
-    QVERIFY(!parameterName.isEmpty());
-    const QVector<ArrayValue> parameters = run.arraySeries(parameterName);
-    QCOMPARE(parameters.size(), 1);
-    QCOMPARE(parameters.front().dimensions(), (QVector<QString> {"a", "b"}));
-    QCOMPARE(parameters.front().values(), (QVector<double> {11.0, 21.0, 12.0, 22.0}));
+    const QVector<ArrayValue> sources = run.arraySeries("source");
+    QCOMPARE(sources.size(), 1);
+    QCOMPARE(sources.front().dimensions(), (QVector<QString> {"a", "b"}));
+    QCOMPARE(sources.front().values(), (QVector<double> {11.0, 21.0, 12.0, 22.0}));
     const QVector<ArrayValue> results = run.arraySeries("result");
     QCOMPARE(results.size(), 1);
     QCOMPARE(results.front().dimensions(), (QVector<QString> {"b", "a"}));

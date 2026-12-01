@@ -1,5 +1,7 @@
 #include <core/simulation/Simulation.h>
 
+#include "../ExpandedFormulaOptimizer.h"
+
 #include <core/formula/Analysis.h>
 #include <core/formula/Function.h>
 
@@ -1236,6 +1238,7 @@ SimulationCompileResult compileSimulation(const Document &document, quint64 simu
         result.issues.append(expanded.issues);
         return result;
     }
+    optimizeExpandedModel(*expanded.model, document);
     SimulationPlan plan;
     plan.m_model = std::move(*expanded.model);
     plan.m_simulationRevision = simulationRevision;
