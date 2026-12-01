@@ -190,3 +190,18 @@ profile-builtins.exe 100000 16
 两轮 checksum 与 PySD 参考一致，未出现重复求值或状态分配。该功能不需要进一步优化。
 
 工具兼容修正：`profile-builtins` 原有的三个 CachedValuePlan 局部对象仍按旧 const 指针接口编译失败；仅将工具的局部对象改为与当前 EvaluationContext 一致的非 const 指针目标，不修改生产接口或状态协议。
+
+## GAMMA LN
+
+`GAMMA_LN(x)` 使用正数输入的 `std::lgamma`；非正数返回 NaN，沿用现有非有限值失败语义。函数支持标量/数组，inlineSafe 为 true，无 Run 状态。
+
+PySD 3.14.2 实测将该函数翻译为 `not_implemented_function("gamma_ln")`，运行抛出 NotImplementedError，因此不声称经过 PySD 数值验证。`tests/reference/generate_gamma_ln.py` 改用 SciPy `scipy.special.gammaln` 生成 `tests/data/gamma-ln-output.csv`，同时覆盖直接 GAMMA LN 和 EXP(GAMMA_LN(N+1)) 的阶乘关系。Vensim CHM `fn_gamma_ln.htm` 与本地 `FunctionExamples/GAMMA LN.mdl` 用于确认定义域和用途；MDL 导入将 GAMMA LN 映射为 gamma_ln。
+
+Release 两轮 `profile-builtins.exe 100000 16`：
+
+| 场景 | 两轮总耗时 ms | 两轮每轮 ns | checksum |
+| --- | --- | --- | --- |
+| gamma_ln_scalar | 7.4174 / 7.3811 | 74.174 / 73.811 | 1.7917594692267347 |
+| gamma_ln_array，16 元素 | 72.4952 / 74.4831 | 724.952 / 744.831 | 177.19788651183487 |
+
+初版绝对 1e-9 校验在十万次累加后暴露约 1.3e-9 的浮点累加误差；保留实际值诊断，并将校验改为随校验和幅值缩放，未修改参考结果。两轮输出一致，无新增状态或重复求值。

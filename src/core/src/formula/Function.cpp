@@ -17,6 +17,7 @@ const FunctionSignature *findFunctionSignature(const QString &nameKey)
         {"cosh", {1, 1, Id::Cosh, State::None, true, 0, true}},
         {"sinh", {1, 1, Id::Sinh, State::None, true, 0, true}},
         {"tanh", {1, 1, Id::Tanh, State::None, true, 0, true}},
+        {"gamma_ln", {1, 1, Id::GammaLn, State::None, true, 0, true}},
         {"exp", {1, 1, Id::Exp, State::None, true, 0, true}},
         {"inf", {0, 0, Id::Infinity, State::None, true, 0, true}},
         {"int", {1, 1, Id::Int, State::None, true, 0, true}},

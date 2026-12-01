@@ -67,7 +67,8 @@ void TestAnalysis::functionSignatures()
         " + FORCST(Variable1, 1, 2) + TREND(Variable1, 1, 0)"
         " + RANDOM(0, 1) + POISSON(1) + EXPRND(1) + LOGNORMAL(1, 2) + SUM(Variable1) + MEAN(Variable1)"
         " + STDDEV(Variable1) + PREVIOUS(Variable1, 0) + INIT(Variable1) + if_then_else(1, 2, 3)"
-        " + ARCCOS(1) + ARCSIN(1) + ARCTAN(1) + COS(1) + EXP(1) + INT(1) + LN(1) + LOG10(1)"
+        " + ARCCOS(1) + ARCSIN(1) + ARCTAN(1) + COS(1) + COSH(1) + SINH(1) + TANH(1) + GAMMA_LN(1)"
+        " + EXP(1) + INT(1) + LN(1) + LOG10(1)"
         " + MIN(1, 2) + SIN(1) + SQRT(1) + TAN(1) + DELAY(Variable1, 1) + DELAY1(Variable1, 1)"
         " + DELAY1I(Variable1, 1, 0) + DELAY3(Variable1, 1) + DELAY3I(Variable1, 1, 0)"
         " + SMOOTH3(Variable1, 1) + SMOOTHI(Variable1, 1, 0) + SMOOTH3I(Variable1, 1, 0)"
@@ -83,7 +84,7 @@ void TestAnalysis::functionSignatures()
     QVERIFY(!hasIssue(analyzeDocument(document), "invalid-arity"));
     const QVector<QString> invalidCalls {
         "POISSON()", "POISSON(1, 2, 3)", "RANK(Variable1)", "RANK(Variable1, 1, 2, 3)",
-        "ABS()", "ABS(1, 2)", "MAX()", "MAX(1, 2, 3)", "PREVIOUS(Variable1)",
+        "ABS()", "ABS(1, 2)", "GAMMA_LN()", "GAMMA_LN(1, 2)", "MAX()", "MAX(1, 2, 3)", "PREVIOUS(Variable1)",
         "DELAYN(Variable1, 1, 2)", "SMTHN(Variable1, 1, 2)", "PULSE(1, 2, 3, 4)", "VENSIM_PULSE(1, 2, 3)", "RAMP(1, 2)", "pulse_train(1, 2, 3)", "pulse_train(1, 2, 3, 4, 5)"
     };
     for (const QString &call : invalidCalls) {

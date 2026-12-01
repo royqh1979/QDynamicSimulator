@@ -2184,6 +2184,8 @@ private:
             case FunctionId::Cosh: return std::cosh(value);
             case FunctionId::Sinh: return std::sinh(value);
             case FunctionId::Tanh: return std::tanh(value);
+            case FunctionId::GammaLn:
+                return value > 0.0 ? std::lgamma(value) : std::numeric_limits<double>::quiet_NaN();
             case FunctionId::Exp: return std::exp(value);
             case FunctionId::Int: return std::floor(value);
             case FunctionId::Ln:
