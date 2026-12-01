@@ -269,10 +269,11 @@ int main(int argc, char **argv)
     for (int index = 0; index < arraySize; ++index)
         profileValues << 1.0 << arraySize / 2.0 << 2.0 << 0.0;
     const ArrayValue profileInput {{"N", "profile"}, {static_cast<std::size_t>(arraySize), 4}, profileValues};
+    const ArrayValue priorityInput {{"N"}, {static_cast<std::size_t>(arraySize)}, QVector<double>(arraySize, 1.0)};
     EvaluationContext context;
     context.readDimension = [&document](const QString &name) { return document.findDimension(name); };
     int inputReads = 0;
-    context.readVariable = [&input, &order, &matrixInput, &profileInput, &inputReads](const QString &name) -> std::optional<Value> {
+    context.readVariable = [&input, &order, &matrixInput, &profileInput, &priorityInput, &inputReads](const QString &name) -> std::optional<Value> {
         ++inputReads;
         if (name == "input")
             return input;
@@ -280,7 +281,9 @@ int main(int argc, char **argv)
             return order;
         if (name == "matrix_input")
             return matrixInput;
-        return name == "profile_input" ? std::optional<Value>(profileInput) : std::nullopt;
+        if (name == "profile_input")
+            return profileInput;
+        return name == "priority_input" ? std::optional<Value>(priorityInput) : std::nullopt;
     };
 
     const Formula scalarFormula = analyzeFormula("XIDZ(6, 0, 7) + ZIDZ(6, 0) + XIDZ(6, 3, 7) + ZIDZ(6, 3)");
@@ -529,6 +532,33 @@ int main(int argc, char **argv)
             analyzeFormula("ALLOCATE_AVAILABLE(input, profile_input, " + QString::number(inputSum / 2.0) + ")"),
             inputSum / 2.0, 2))
         return status;
+    if (const int status = profileVector(QStringLiteral("alloc_p"),
+            analyzeFormula("ALLOC_P(input, priority_input, 2, 1)"), inputSum / 2.0, 2))
+        return status;
+    {
+        const Formula formula = analyzeFormula("MARKETP(input, priority_input, " + QString::number(arraySize)
+            + ", 2, " + QString::number(inputSum / 2.0) + ")");
+        const int readsBefore = inputReads;
+        QElapsedTimer timer;
+        timer.start();
+        double checksum = 0.0;
+        for (int iteration = 0; iteration < iterations; ++iteration) {
+            const EvaluationResult result = evaluateFormula(formula.root(), context);
+            if (!result.value)
+                return 65;
+            checksum += std::get<double>(*result.value);
+        }
+        const qint64 elapsedNs = timer.nsecsElapsed();
+        if (std::abs(checksum / iterations - 1.0) > 1e-9)
+            return 66;
+        const int readsPerIteration = (inputReads - readsBefore) / iterations;
+        if (readsPerIteration != 2)
+            return 67;
+        out << "marketp," << iterations << ',' << arraySize << ','
+            << QString::number(elapsedNs / 1e6, 'f', 6) << ','
+            << QString::number(elapsedNs / double(iterations), 'f', 3) << ','
+            << QString::number(checksum / iterations, 'g', 17) << ',' << readsPerIteration << "\n";
+    }
     {
         const Formula formula = analyzeFormula("VECTOR_SELECT(input[N!], input[N!], 0, 0, 0)");
         const int readsBefore = inputReads;

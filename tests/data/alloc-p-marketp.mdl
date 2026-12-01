@@ -1,0 +1,61 @@
+{UTF-8}
+market priority=
+    MARKETP(demand[1],priority[1],ELMCOUNT(region),priority width,total supply available)
+    ~    dmnl
+    ~    |
+
+total shipments=
+    SUM(shipments[region!])
+    ~    dmnl
+    ~    |
+
+priority[region]=
+    1,2,3
+    ~    dmnl
+    ~    |
+
+total supply available=
+    Time
+    ~    dmnl
+    ~    |
+
+region:
+    Boston,Dayton,Fresno
+    ~    ~
+    ~    |
+
+demand[region]=
+    3,2,4
+    ~    dmnl
+    ~    |
+
+shipments[region]=
+    ALLOC P(demand[region],priority[region],priority width,market priority)
+    ~    dmnl
+    ~    |
+
+direct allocation[region]=
+    ALLOCATE BY PRIORITY(demand[region],priority[region],ELMCOUNT(region),priority width,total supply available)
+    ~    dmnl
+    ~    |
+
+priority width=
+    1
+    ~    dmnl
+    ~    |
+
+FINAL TIME = 12
+    ~    Month
+    ~    |
+
+INITIAL TIME = 0
+    ~    Month
+    ~    |
+
+SAVEPER = 1
+    ~    Month
+    ~    |
+
+TIME STEP = 1
+    ~    Month
+    ~    |

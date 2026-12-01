@@ -96,7 +96,9 @@ const FunctionSignature *findFunctionSignature(const QString &nameKey)
         {"vector_reorder", {2, 2, Id::VectorReorder, State::None, true, 0, true}},
         {"invert_matrix", {2, 2, Id::InvertMatrix, State::None, true, 0, true}},
         {"allocate_by_priority", {5, 5, Id::AllocateByPriority, State::None, true, 0, true}},
-        {"allocate_available", {3, 3, Id::AllocateAvailable, State::None, true, 0, true}}
+        {"allocate_available", {3, 3, Id::AllocateAvailable, State::None, true, 0, true}},
+        {"alloc_p", {4, 4, Id::AllocP, State::None, true, 0, true}},
+        {"marketp", {5, 5, Id::MarketP, State::None, true, 0, true}}
     };
     const auto found = signatures.find(nameKey);
     return found == signatures.end() ? nullptr : &found.value();

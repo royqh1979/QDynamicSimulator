@@ -33,6 +33,7 @@ private slots:
     void invertMatrix();
     void allocateByPriority();
     void allocateAvailable();
+    void allocPMarketP();
     void arrayLiterals();
     void conditionsAndErrors();
 
@@ -421,6 +422,24 @@ void TestArrayEvaluation::allocateAvailable()
     QVERIFY(!evaluate("ALLOCATE_AVAILABLE(A, B, 10)").value);
     setArray("a", {"location"}, {3}, {500, -300, 750});
     QVERIFY(!evaluate("ALLOCATE_AVAILABLE(A, B, 10)").value);
+}
+
+void TestArrayEvaluation::allocPMarketP()
+{
+    context.scope.dimensions = {"location", "n"};
+    setArray("a", {"location"}, {3}, {3, 2, 4});
+    setArray("b", {"location"}, {3}, {1, 2, 3});
+    expectArray(evaluate("ALLOC_P(A, B, 1, 2.25)"), {"location"}, {3}, {0, 0.5, 4});
+    expectArray(evaluate("ALLOC_P(A, B, 1, 0.5)"), {"location"}, {3}, {3, 2, 4});
+    expectArray(evaluate("ALLOC_P(A, B, 1, 3.5)"), {"location"}, {3}, {0, 0, 0});
+    expectScalar(evaluate("MARKETP(A, B, 3, 1, 4.5)"), 2.25);
+    expectScalar(evaluate("MARKETP(A, B, 3, 1, 0)"), 3.5);
+    expectScalar(evaluate("MARKETP(A, B, 3, 1, 9)"), 0.5);
+    expectArray(evaluate("ALLOCATE_BY_PRIORITY(A, B, 3, 1, 4.5)"), {"location"}, {3}, {0, 0.5, 4});
+    QVERIFY(!evaluate("ALLOC_P(A, B, 0, 1)").value);
+    QVERIFY(!evaluate("MARKETP(A, B, 4, 1, 1)").value);
+    QVERIFY(!evaluate("MARKETP(A, B, 3, 0, 1)").value);
+    QVERIFY(!evaluate("MARKETP(A, B, 3, 1, -1)").value);
 }
 
 void TestArrayEvaluation::arrayLiterals()

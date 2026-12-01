@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- 新增 ALLOC P 与 MARKETP：按 Wood 矩形面积算法截取分配并求市场出清优先级，支持批维度、边界和总分配守恒；通过 SciPy 参考及 ALLOCATE BY PRIORITY 等价回归验证。
 - 新增 ALLOCATE AVAILABLE 连续分配：支持矩形、三角、正态和指数优先级 profile、多维批供给及单调二分求解；通过 SDXorg Vensim/PySD 对照与性能 profile 验证。`ptype+10` 整数变体待协议确认，当前明确拒绝。
 - 新增 ALLOCATE BY PRIORITY：支持标量/多维批供给、优先级宽度、零需求与分段比例分配，通过 SDXorg Vensim 全输出和 PySD 255 列一致性验证；算法独立为只读 Allocation 模块并附性能 profile。
 - 新增 INVERT MATRIX：对最后两维的 n×n 方阵执行带部分主元的 Gauss–Jordan 求逆，支持批量矩阵、奇异/非有限输入诊断及输入不变性，通过 PySD/NumPy 参考和 Release profile 验证。
