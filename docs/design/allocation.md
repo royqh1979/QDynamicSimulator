@@ -27,3 +27,7 @@
 依据 [保存的 Wood 算法资料](../references/vensim/allocation-by-priority.md)，每个请求是中心为 priority、宽度为 width、面积为 request 的矩形。ALLOC P 返回市场优先级右侧的面积：`request * clamp((priority + width/2 - marketPriority)/width, 0, 1)`。
 
 MARKETP 在全部满足和全零的优先级边界之间执行 80 次二分，使总面积等于供给。供给充足时返回最低左缘，供给为零时返回最高右缘。请求/优先级下标常量是完整数组的访问标记，不求成标量。两者支持相同批维度、纯只读执行，不保存跨 DT 求解状态。
+
+## DEMAND AT PRICE
+
+该函数直接读取请求、四值 profile 和 price，不需要 FIND MARKET PRICE 或任何 Run 状态。ptype 0 返回固定请求；1–4 复用对应连续需求曲线；5 使用官方常弹性公式：price>pwidth 时为 `q*(price/ppriority)^(-pextra)`，否则为 `q*(pwidth/ppriority)^(-pextra)`；pextra≤0 时按协议退化为固定请求。非法类型、非有限/负请求及非有限结果明确失败。批维度复用 ValueView，pp 的 ptype 下标标记保留完整 profile。

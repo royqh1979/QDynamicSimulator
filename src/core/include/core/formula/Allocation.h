@@ -12,5 +12,7 @@ EvaluationResult evaluateAllocP(const FormulaNode &node, const QVector<Value> &a
     const EvaluationContext &context);
 EvaluationResult evaluateMarketP(const FormulaNode &node, const QVector<Value> &arguments,
     const EvaluationContext &context);
+EvaluationResult evaluateDemandAtPrice(const FormulaNode &node, const QVector<Value> &arguments,
+    const EvaluationContext &context);
 
 } // namespace qds::core
