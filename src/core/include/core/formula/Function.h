@@ -15,6 +15,7 @@ enum class FunctionId {
     Cosh,
     Sinh,
     Tanh,
+    GammaLn,
     Exp,
     Infinity,
     Int,

@@ -1,0 +1,31 @@
+{UTF-8}
+x=
+    TIME + 0.5
+    ~    dmnl
+    ~    |
+
+gamma output=
+    GAMMA LN(x)
+    ~    dmnl
+    ~    |
+
+factorial output=
+    EXP(GAMMA LN(TIME + 1))
+    ~    dmnl
+    ~    |
+
+FINAL TIME = 2
+    ~    Month
+    ~    |
+
+INITIAL TIME = 0
+    ~    Month
+    ~    |
+
+SAVEPER = 0.5
+    ~    Month
+    ~    |
+
+TIME STEP = 0.5
+    ~    Month
+    ~    |

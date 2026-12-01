@@ -162,6 +162,8 @@ void TestEvaluation::constantsAndMath()
     expectValue("COSH(0) + SINH(0) + TANH(0)", 1.0);
     expectValue("COSH(1) * COSH(1) - SINH(1) * SINH(1)", 1.0);
     expectValue("TANH(1) - SINH(1) / COSH(1)", 0.0);
+    expectValue("EXP(GAMMA_LN(4))", 6.0);
+    expectValue("GAMMA_LN(1)", 0.0);
     expectValue("SUM(1) + SIZE(5) + STDDEV(2)", 2.0);
     expectValue("XIDZ(6, 0, 7)", 7.0);
     expectValue("ZIDZ(6, 0)", 0.0);
@@ -171,6 +173,8 @@ void TestEvaluation::constantsAndMath()
     QVERIFY(infinity.value && std::isinf(*std::get_if<double>(&*infinity.value)));
     const EvaluationResult nan = evaluate(analyzeFormula("SQRT(-1)"));
     QVERIFY(nan.value && std::isnan(*std::get_if<double>(&*nan.value)));
+    const EvaluationResult invalidGamma = evaluate(analyzeFormula("GAMMA_LN(-1)"));
+    QVERIFY(invalidGamma.value && std::isnan(*std::get_if<double>(&*invalidGamma.value)));
 }
 
 void TestEvaluation::shortCircuit()

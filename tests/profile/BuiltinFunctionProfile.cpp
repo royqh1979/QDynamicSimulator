@@ -6,6 +6,7 @@
 #include <QElapsedTimer>
 #include <QTextStream>
 
+#include <algorithm>
 #include <cmath>
 
 using namespace qds::core;
@@ -322,6 +323,40 @@ int main(int argc, char **argv)
         if (std::abs(checksum / iterations - expected) > 1e-9)
             return 49;
         out << (scenario == 0 ? "hyperbolic_scalar" : "hyperbolic_array") << ','
+            << iterations << ',' << arraySize << ',' << QString::number(elapsedNs / 1e6, 'f', 6) << ','
+            << QString::number(elapsedNs / double(iterations), 'f', 3) << ','
+            << QString::number(checksum / iterations, 'g', 17) << ",\n";
+    }
+    const Formula gammaScalar = analyzeFormula("GAMMA_LN(4)");
+    const Formula gammaArray = analyzeFormula("GAMMA_LN(input)");
+    double gammaArrayExpected = 0.0;
+    for (int index = 0; index < arraySize; ++index)
+        gammaArrayExpected += std::lgamma(index + 1.0);
+    for (int scenario = 0; scenario < 2; ++scenario) {
+        const Formula &formula = scenario == 0 ? gammaScalar : gammaArray;
+        QElapsedTimer timer;
+        timer.start();
+        double checksum = 0.0;
+        for (int iteration = 0; iteration < iterations; ++iteration) {
+            const EvaluationResult result = evaluateFormula(formula.root(), context);
+            if (!result.value)
+                return 50;
+            if (scenario == 0)
+                checksum += std::get<double>(*result.value);
+            else {
+                for (const double value : std::get<ArrayValue>(*result.value).values())
+                    checksum += value;
+            }
+        }
+        const qint64 elapsedNs = timer.nsecsElapsed();
+        const double expected = scenario == 0 ? std::lgamma(4.0) : gammaArrayExpected;
+        if (std::abs(checksum / iterations - expected) > 1e-9 * std::max(1.0, std::abs(expected))) {
+            QTextStream(stderr) << "Gamma checksum mismatch: actual "
+                                << QString::number(checksum / iterations, 'g', 17)
+                                << " expected " << QString::number(expected, 'g', 17) << "\n";
+            return 51;
+        }
+        out << (scenario == 0 ? "gamma_ln_scalar" : "gamma_ln_array") << ','
             << iterations << ',' << arraySize << ',' << QString::number(elapsedNs / 1e6, 'f', 6) << ','
             << QString::number(elapsedNs / double(iterations), 'f', 3) << ','
             << QString::number(checksum / iterations, 'g', 17) << ",\n";

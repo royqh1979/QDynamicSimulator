@@ -183,6 +183,7 @@ private slots:
     void timeInputModel();
     void xmilePulseModel();
     void hyperbolicModel();
+    void gammaLnModel();
     void delaysModel();
     void smoothModel();
     void delayXmileModel();
@@ -267,6 +268,11 @@ void TestSimulationResults::xmilePulseModel()
 void TestSimulationResults::hyperbolicModel()
 {
     verifyMdlReferenceModel(QStringLiteral(QDS_HYPERBOLIC_MDL_PATH), QStringLiteral(QDS_HYPERBOLIC_OUTPUT_PATH));
+}
+
+void TestSimulationResults::gammaLnModel()
+{
+    verifyMdlReferenceModel(QStringLiteral(QDS_GAMMA_LN_MDL_PATH), QStringLiteral(QDS_GAMMA_LN_OUTPUT_PATH));
 }
 
 void TestSimulationResults::delaysModel()
