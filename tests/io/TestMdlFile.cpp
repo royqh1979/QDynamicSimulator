@@ -37,6 +37,7 @@ private slots:
     void openCloudLifecycle();
     void invalidInput_data();
     void invalidInput();
+    void lookupDefinitionsAndWithLookup();
     void documentFileRoundTrip();
 };
 
@@ -576,6 +577,28 @@ void TestMdlFile::invalidInput()
     QVERIFY2(!MdlFile::importText(text, document, &error, &warnings), qPrintable(text));
     QVERIFY(!error.isEmpty());
     QVERIFY(document.findByName("Existing"));
+}
+
+void TestMdlFile::lookupDefinitionsAndWithLookup()
+{
+    const Document document = import(QStringLiteral(
+        "table(\n"
+        "[(0,0)-(2,2)],(0,0),(1,1),(2,2))\n"
+        "~ dmnl ~ |\n"
+        "input=1.5~~|\n"
+        "direct output=table(input)~~|\n"
+        "forward output=LOOKUP FORWARD(table,input)~~|\n"
+        "inline output=WITH LOOKUP(input, ((0,0),(1,1),(2,2)))~~|\n"
+        "FINAL TIME=0~~|\nINITIAL TIME=0~~|\nTIME STEP=1~~|\nSAVEPER=1~~|\n"));
+    QVERIFY(document.findByName("table"));
+    QCOMPARE(document.findByName("table")->kind(), ElementKind::Lookup);
+    const ModelElement *inlineLookup = document.findByName("#inline lookup inline output");
+    QVERIFY(inlineLookup && inlineLookup->kind() == ElementKind::Lookup);
+    const SimulationRun run = SimulationRunner(*compileSimulation(document).plan).run();
+    QCOMPARE(run.status(), SimulationRunStatus::Completed);
+    QCOMPARE(run.series("direct_output"), QVector<double> {1.5});
+    QCOMPARE(run.series("forward_output"), QVector<double> {2.0});
+    QCOMPARE(run.series("inline_output"), QVector<double> {1.5});
 }
 
 void TestMdlFile::documentFileRoundTrip()

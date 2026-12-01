@@ -1083,6 +1083,22 @@ private:
             return std::make_unique<DelayNode>(node.nameKey(), index, std::move(arguments), node.span(),
                 std::move(outputTargets));
         }
+        if (signature && (signature->id == FunctionId::LookupExtrapolate || signature->id == FunctionId::LookupForward
+                || signature->id == FunctionId::LookupBackward || signature->id == FunctionId::LookupArea)) {
+            const FormulaNode *source = node.argument(0);
+            const ReferenceNode *reference = source && source->kind() == FormulaNodeKind::Reference
+                ? static_cast<const ReferenceNode *>(source) : nullptr;
+            const ExpandedVariable *model = reference ? m_model.findByName(reference->nameKey()) : nullptr;
+            if (!model || model->kind() != ElementKind::Lookup || !model->lookup()) {
+                addIssue(*m_result, m_owner, "Lookup operation requires a Lookup reference", "invalid-lookup-operand",
+                    source ? source->span() : node.span());
+                return nullptr;
+            }
+            m_currentInitializationReferences.insert(model->id());
+            m_currentReferences.insert(model->id());
+            return std::make_unique<LookupCallNode>(node.nameKey(), &*model->lookup(), std::move(arguments), node.span(),
+                signature->id);
+        }
         if (signature)
             return std::make_unique<BuiltinCallNode>(node.nameKey(), *signature, std::move(arguments), node.span());
         if (const ExpandedVariable *model = m_model.findByName(node.nameKey());

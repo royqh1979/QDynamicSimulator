@@ -70,7 +70,14 @@ enum class FunctionId {
     IfThenElse,
     SampleIfTrue,
     Integ,
-    Lookup
+    Lookup,
+    LookupExtrapolate,
+    LookupForward,
+    LookupBackward,
+    LookupArea,
+    LookupInvert,
+    LookupSlope,
+    WithLookup
 };
 
 enum class FunctionStateKind {

@@ -83,6 +83,8 @@ target_compile_definitions(test-simulation-results PRIVATE
     QDS_INTEGER_QUANTUM_OUTPUT_PATH="${CMAKE_SOURCE_DIR}/tests/data/integer-quantum-output.csv"
     QDS_ARRAY_AGGREGATION_MDL_PATH="${CMAKE_SOURCE_DIR}/tests/data/array-aggregation.mdl"
     QDS_ARRAY_AGGREGATION_OUTPUT_PATH="${CMAKE_SOURCE_DIR}/tests/data/array-aggregation-output.csv"
+    QDS_WITH_LOOKUP_MDL_PATH="${CMAKE_SOURCE_DIR}/tests/data/with-lookup.mdl"
+    QDS_WITH_LOOKUP_OUTPUT_PATH="${CMAKE_SOURCE_DIR}/tests/data/with-lookup-output.csv"
     QDS_DELAYS_MDL_PATH="${CMAKE_SOURCE_DIR}/3rdparty/test-models/tests/delays/test_delays.mdl"
     QDS_DELAYS_OUTPUT_PATH="${CMAKE_SOURCE_DIR}/3rdparty/test-models/tests/delays/output.tab"
     QDS_SMOOTH_MDL_PATH="${CMAKE_SOURCE_DIR}/3rdparty/test-models/tests/smooth/test_smooth.mdl"

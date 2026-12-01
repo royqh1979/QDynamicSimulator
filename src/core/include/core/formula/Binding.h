@@ -80,16 +80,20 @@ class LookupCallNode final : public BoundCallNode
 {
 public:
     LookupCallNode(QString nameKey, const LookupDefinition *lookup,
-        std::vector<std::unique_ptr<FormulaNode>> arguments, SourceSpan span)
+        std::vector<std::unique_ptr<FormulaNode>> arguments, SourceSpan span,
+        FunctionId operation = FunctionId::Lookup)
         : BoundCallNode(CallTargetKind::Lookup, FunctionStateKind::None, std::move(nameKey), std::move(arguments), span)
         , m_lookup(lookup)
+        , m_operation(operation)
     {
     }
 
     const LookupDefinition *lookup() const { return m_lookup; }
+    FunctionId operation() const { return m_operation; }
 
 private:
     const LookupDefinition *m_lookup;
+    FunctionId m_operation = FunctionId::Lookup;
 };
 
 class DelayNode final : public BoundCallNode
