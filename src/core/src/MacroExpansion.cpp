@@ -89,15 +89,17 @@ public:
     bool failed() const { return m_failed; }
 
 private:
-    ExpandedVariable &appendVariable(const QString &displayName, const QVector<QString> &dimensions,
-        ElementKind kind = ElementKind::Variable, EntityId id = 0, QString nameKey = {})
+    ExpandedVariable &appendVariable(const QString &displayName, const QVector<QString> &evaluationDimensions,
+        std::optional<QVector<QString>> assignmentDimensions, ElementKind kind = ElementKind::Variable,
+        EntityId id = 0, QString nameKey = {})
     {
         ExpandedVariable variable;
         variable.m_id = id ? id : m_nextId++;
         variable.m_kind = kind;
         variable.m_displayName = displayName;
         variable.m_nameKey = nameKey.isEmpty() ? normalizeIdentifier(displayName) : std::move(nameKey);
-        variable.m_dimensions = dimensions;
+        variable.m_evaluationDimensions = evaluationDimensions;
+        variable.m_assignmentDimensions = std::move(assignmentDimensions);
         m_model.m_variables.emplace_back(std::move(variable));
         const int index = static_cast<int>(m_model.m_variables.size() - 1);
         const ExpandedVariable &appended = m_model.m_variables.back();
@@ -108,8 +110,8 @@ private:
 
     void appendOriginal(const ModelElement &element)
     {
-        ExpandedVariable &variable = appendVariable(element.displayName(), element.dimensions(), element.kind(),
-            element.id(), element.nameKey());
+        ExpandedVariable &variable = appendVariable(element.displayName(), element.dimensions(), element.dimensions(),
+            element.kind(), element.id(), element.nameKey());
         m_nextId = std::max(m_nextId, element.id() + 1);
         variable.m_unit = element.unit();
         variable.m_lookup = element.lookup();
@@ -244,14 +246,16 @@ private:
         const QString prefix = '#' + QString::number(m_nextInstance++) + '>';
         ExpansionContext instance { {}, context.dimensions };
         for (const MacroEquation &equation : macro->equations()) {
-            ExpandedVariable &variable = appendVariable(prefix + equation.displayName(), context.dimensions);
+            ExpandedVariable &variable = appendVariable(prefix + equation.displayName(), context.dimensions,
+                context.dimensions);
             instance.locals.insert(equation.nameKey(), variable.id());
             if (equation.nameKey() == macro->nameKey())
                 instance.locals.insert(QStringLiteral("$main"), variable.id());
         }
         for (std::size_t position = 0; position < macro->parameters().size(); ++position) {
             const MacroParameter &parameter = macro->parameters()[position];
-            ExpandedVariable &variable = appendVariable(prefix + parameter.displayName(), context.dimensions);
+            ExpandedVariable &variable = appendVariable(prefix + parameter.displayName(), context.dimensions,
+                std::nullopt);
             const EntityId id = variable.id();
             if (position < node.argumentCount()) {
                 Formula argument {QString(), expandNode(node.argument(position), context), {}};

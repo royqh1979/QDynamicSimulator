@@ -772,9 +772,9 @@ public:
                 continue;
             m_owner = element.id();
             m_arrayCount = 1;
-            m_dimensions = element.dimensions();
+            m_dimensions = element.evaluationDimensions();
             m_shape.clear();
-            for (const QString &name : element.dimensions()) {
+            for (const QString &name : element.evaluationDimensions()) {
                 const Dimension *dimension = m_model.findDimension(name);
                 const std::size_t count = dimension->elements.size();
                 m_shape.push_back(count);
@@ -1287,7 +1287,7 @@ SimulationCompileResult compileSimulation(const Document &document, quint64 simu
         }
         if (!element.elementEquations().empty()) {
             std::size_t expected = 1;
-            for (const QString &name : element.dimensions()) {
+            for (const QString &name : element.evaluationDimensions()) {
                 const Dimension *dimension = model.findDimension(name);
                 if (dimension)
                     expected *= dimension->elements.size();
@@ -1347,10 +1347,10 @@ SimulationCompileResult compileSimulation(const Document &document, quint64 simu
     plan.m_evaluationOrder = bindOrder(topologicalOrder(runtimeRoots, model, compiler.integralOwners(),
         compiler.dependencies(), false, result));
     for (const ExpandedVariable &element : model.variables()) {
-        if (element.dimensions().isEmpty())
+        if (element.evaluationDimensions().isEmpty())
             continue;
         QVector<std::size_t> shape;
-        for (const QString &name : element.dimensions()) {
+        for (const QString &name : element.evaluationDimensions()) {
             const Dimension *dimension = model.findDimension(name);
             if (!dimension) {
                 addIssue(result, element.id(), "Unknown array dimension: " + name, "invalid-simulation-array-shape");
@@ -1363,7 +1363,7 @@ SimulationCompileResult compileSimulation(const Document &document, quint64 simu
             addIssue(result, element.id(), "Array shape is invalid or too large", "invalid-simulation-array-shape");
             continue;
         }
-        plan.m_arrayLayouts.insert(element.id(), ArrayLayout(element.dimensions(), std::move(shape)));
+        plan.m_arrayLayouts.insert(element.id(), ArrayLayout(element.evaluationDimensions(), std::move(shape)));
     }
     for (EntityId stock : stocks) {
         StockFlows binding;
@@ -1678,7 +1678,13 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
                 return ModelIssue {id, IssueSeverity::Error, "Simulation formula is not compiled", "missing-simulation-formula", {}};
             const FormulaNode *formula = compiled->second.formula.root();
             context.scope = {};
-            if (element->dimensions().isEmpty()) {
+            if (!element->assignmentDimensions()) {
+                context.scope = {element->evaluationDimensions(), {}, element->nameKey()};
+                const EvaluationResult evaluated = evaluateFormula(formula, context);
+                if (!evaluated.value)
+                    return ModelIssue {id, IssueSeverity::Error, evaluated.error, "simulation-evaluation", evaluated.errorSpan};
+                target.value(stateSlot) = std::move(*evaluated.value);
+            } else if (element->assignmentDimensions()->isEmpty()) {
                 const EvaluationResult evaluated = evaluateFormula(formula, context);
                 if (!evaluated.value)
                     return ModelIssue {id, IssueSeverity::Error, evaluated.error, "simulation-evaluation", evaluated.errorSpan};
@@ -1690,6 +1696,7 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
                     value = element->lookup()->evaluate(value);
                 target.value(stateSlot) = value;
             } else {
+                const QVector<QString> &targetDimensions = *element->assignmentDimensions();
                 const auto layout = m_plan.m_arrayLayouts.constFind(id);
                 if (layout == m_plan.m_arrayLayouts.constEnd())
                     return ModelIssue {id, IssueSeverity::Error, "Array shape is invalid or too large", "invalid-simulation-array-shape", {}};
@@ -1725,7 +1732,7 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
                             context.scope.elementIndex = physical;
                             const EvaluationResult evaluated = evaluateFormula(formula, context);
                             ModelIssue issue;
-                            const auto value = evaluatedScalar(evaluated, element->dimensions(), context.scope.indices, id, issue);
+                            const auto value = evaluatedScalar(evaluated, targetDimensions, context.scope.indices, id, issue);
                             if (!value)
                                 return issue;
                             output.values()[physical] = *value;
@@ -1736,10 +1743,10 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
                             const auto flat = layout->physicalIndex(entry.indices);
                             if (!flat)
                                 return ModelIssue {id, IssueSeverity::Error, "Array element index is invalid", "invalid-array-element-index", {}};
-                            context.scope = {element->dimensions(), entry.indices, element->nameKey(), *flat};
+                            context.scope = {element->evaluationDimensions(), entry.indices, element->nameKey(), *flat};
                             const EvaluationResult evaluated = evaluateFormula(entry.formula.root(), context);
                             ModelIssue issue;
-                            const auto value = evaluatedScalar(evaluated, element->dimensions(), entry.indices, id, issue);
+                            const auto value = evaluatedScalar(evaluated, targetDimensions, entry.indices, id, issue);
                             if (!value)
                                 return issue;
                             output.values()[*flat] = *value;
@@ -1786,7 +1793,7 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
                 return std::nullopt;
             };
             context.scope = {};
-            if (element->dimensions().isEmpty()) {
+            if (element->evaluationDimensions().isEmpty()) {
                 if (const auto issue = invoke(compiled->second.formula))
                     return *issue;
                 continue;
@@ -1810,7 +1817,7 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
                         return ModelIssue {id, IssueSeverity::Error, "Array element index is invalid",
                             "invalid-array-element-index", {}};
                     }
-                    context.scope = {element->dimensions(), entry.indices, element->nameKey(), *flat};
+                    context.scope = {element->evaluationDimensions(), entry.indices, element->nameKey(), *flat};
                     if (const auto issue = invoke(entry.formula))
                         return *issue;
                 }
@@ -1834,7 +1841,7 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
             [&context](const CachedValueNode *call, const ExpandedVariable *element) -> std::optional<ModelIssue> {
                 const EvaluationResult input = evaluateFormula(call->argument(0), context);
                 ModelIssue issue;
-                const auto value = evaluatedScalar(input, element->dimensions(), context.scope.indices, element->id(), issue);
+                const auto value = evaluatedScalar(input, element->evaluationDimensions(), context.scope.indices, element->id(), issue);
                 if (!value)
                     return issue;
                 const CachedValuePlan &plan = context.cachedValuePlans->at(call->state());

@@ -550,6 +550,35 @@ private:
         return checkedValue(m_context.readVariable(nameKey), nameKey, node);
     }
 
+    EvaluationResult dimensionValue(const ReferenceNode &node)
+    {
+        const auto scope = std::find(m_context.scope.dimensions.begin(), m_context.scope.dimensions.end(), node.nameKey());
+        if (scope == m_context.scope.dimensions.end())
+            return failure(&node, "Dimension requires a current array element: " + node.nameKey());
+        const std::size_t dimensionPosition = static_cast<std::size_t>(scope - m_context.scope.dimensions.begin());
+        if (!m_context.scope.indices.isEmpty()) {
+            if (dimensionPosition >= m_context.scope.indices.size())
+                return failure(&node, "Dimension requires a current array element: " + node.nameKey());
+            return success(static_cast<double>(m_context.scope.indices[dimensionPosition] + 1));
+        }
+        QVector<std::size_t> shape;
+        shape.reserve(m_context.scope.dimensions.size());
+        for (const QString &name : m_context.scope.dimensions) {
+            const Dimension *dimension = m_context.readDimension ? m_context.readDimension(name) : nullptr;
+            if (!dimension)
+                return failure(&node, "Unknown array dimension: " + name);
+            shape.push_back(dimension->elements.size());
+        }
+        const std::size_t count = elementCount(shape);
+        QVector<double> values(count);
+        for (std::size_t flat = 0; flat < count; ++flat) {
+            const QVector<std::size_t> indices = coordinates(flat, shape);
+            values[flat] = static_cast<double>(indices[dimensionPosition] + 1);
+        }
+        return success(ArrayValue {m_context.scope.dimensions, shape, ArrayStorage::physicalValues(
+            std::move(values), m_context.scope.dimensions, shape, m_context.arrayStorageOrder)});
+    }
+
     EvaluationResult boundReference(const BoundReferenceNode &node)
     {
         switch (node.targetKind()) {
@@ -558,12 +587,7 @@ private:
                 return failure(&node, "No variable reader for: " + node.nameKey());
             return checkedValue(m_context.readState(node.stateSlot()), node.nameKey(), node);
         case ReferenceTargetKind::Dimension:
-            for (std::size_t index = 0; index < m_context.scope.dimensions.size(); ++index) {
-                if (m_context.scope.dimensions[index] == node.nameKey()
-                    && index < m_context.scope.indices.size())
-                    return success(static_cast<double>(m_context.scope.indices[index] + 1));
-            }
-            return failure(&node, "Dimension requires a current array element: " + node.nameKey());
+            return dimensionValue(node);
         case ReferenceTargetKind::DimensionElement:
             return success(static_cast<double>(node.element()));
         case ReferenceTargetKind::Time:
@@ -601,12 +625,7 @@ private:
         }
         if (m_context.readDimension) {
             if (const Dimension *dimension = m_context.readDimension(node.nameKey())) {
-                for (std::size_t index = 0; index < m_context.scope.dimensions.size(); ++index) {
-                    if (m_context.scope.dimensions[index] == dimension->nameKey
-                        && index < m_context.scope.indices.size())
-                        return success(static_cast<double>(m_context.scope.indices[index] + 1));
-                }
-                return failure(&node, "Dimension requires a current array element: " + node.nameKey());
+                return dimensionValue(node);
             }
         }
         return readVariable(node.nameKey(), node);

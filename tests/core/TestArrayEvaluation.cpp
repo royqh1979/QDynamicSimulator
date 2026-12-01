@@ -218,6 +218,8 @@ void TestArrayEvaluation::transposeAndBroadcast()
 
 void TestArrayEvaluation::applyToAllScope()
 {
+    expectArray(evaluate("Location"), {"location", "n"}, {3, 2}, {1, 1, 2, 2, 3, 3});
+    expectArray(evaluate("N"), {"location", "n"}, {3, 2}, {1, 2, 1, 2, 1, 2});
     expectArray(evaluate("A[Location, N]"), {"location", "n"}, {3, 2}, {1, 2, 3, 4, 5, 6});
     context.scope.indices = {2, 1};
     expectScalar(evaluate("A[Location, N]"), 6.0);

@@ -300,7 +300,7 @@ using VariableReader = std::function<std::optional<Value>(const QString &nameKey
 using DimensionReader = std::function<const Dimension *(const QString &)>;
 
 struct EvaluationScope {
-    QVector<QString> dimensions; // 当前方程输出维度
+    QVector<QString> dimensions; // 当前公式的数组求值作用域，不是 assignment 目标形状
     QVector<std::size_t> indices;    // 为空表示整体求值，否则为当前元素零基下标
     QString self; // 当前方程元素的 nameKey，供 SELF 与普通变量共用读取入口
 };
@@ -320,7 +320,7 @@ ArrayValue 的维度长度等于 shape 长度，元素数等于各维长度乘�
 
 普通下标是 1 起始的整数实数，非整数、非有限值或越界按 XMILE 返回 0。命名元素和 `Dimension.Element` 转换为对应位置。不足的下标按尾部通配处理；全部下标为单值时返回 double，含通配/区间时返回保留所选维度的 ArrayValue，数据仍按行主序。
 
-维度名和 `@n` 依赖 EvaluationScope：指定当前元素下标时转为单值；整体求值时相当于沿该维通配，使 Apply-to-All 公式能保留输出维度。`@n` 取当前方程第 n 个输出维度。转置反转维度和 shape，并重排行主序数据，而不是只改显示。
+维度名和 `@n` 依赖 EvaluationScope：指定当前元素下标时转为单值；整体求值时，裸维度名生成该维度位置在完整求值作用域上的值网格，`@n` 在下标中相当于沿该维通配。多维作用域按对应维度坐标重复位置值。`@n` 取当前公式求值作用域的第 n 个维度。转置反转维度和 shape，并重排行主序数据，而不是只改显示。
 
 ### 10.3 广播与逐元素语义
 
@@ -338,7 +338,7 @@ Delay 与 mapped functions 共用 Evaluator 内部的短寿命 ArrayElementView�
 
 兼容 Vensim 在 eqn 中使用的扁平逗号初始化列表，新增 `ArrayLiteralNode` 保存有序标量表达式。列表只在公式根节点解释，逗号在函数参数和下标中仍保持原语法。求值必须有 scope.dimensions，按输出 shape 校验元素总数，数据按行主序生成 ArrayValue；指定 scope.indices 时返回当前元素标量。列表项允许表达式但不得返回数组，元素数不足或过多均报错，不做隐式截断/补零。
 
-高级图形函数、队列/Conveyor、命名模型和外部 Data 等仍未实现；随机函数、DELAY/SMOOTH 和 CachedValue 历史状态按各自设计文档已经实现。宏按第 11 节在编译期静态展开，展开变量继承调用方数组布局，标量和数组元素共用同一求值与状态协议。元素级依赖调度沿用上一阶段的明确边界，不因数组值可求值就声称完整仿真排序已完成。
+高级图形函数、队列/Conveyor、命名模型和外部 Data 等仍未实现；随机函数、DELAY/SMOOTH 和 CachedValue 历史状态按各自设计文档已经实现。宏按第 11 节在编译期静态展开。展开变量区分 caller 求值作用域与可选 assignment 目标：参数只携带前者，主返回和内部方程才具有调用点目标布局；标量和数组元素共用同一求值、assignment 与状态协议。元素级依赖调度沿用上一阶段的明确边界，不因数组值可求值就声称完整仿真排序已完成。
 
 ## 11. 表达式宏
 
@@ -364,7 +364,7 @@ Document 以值对象保存 MacroDefinition；宏、参数、输出和局部定�
 
 展开后的参数、主返回、内部变量和输出都是 ExpandedModel 的普通变量，参与同一个初始化/运行期依赖 DAG：
 
-1. 每个实参生成独立参数变量，保证表达式只求值一次；形参多次引用只读取对应 StateSlot。
+1. 每个实参生成独立参数变量，保证表达式只求值一次；形参多次引用只读取对应 StateSlot。参数只保存 caller `evaluationDimensions`，没有 `assignmentDimensions`，整体求值后直接保存自身标量/数组 Value；调用目标只在宏主/内部方程及最终 assignment 中提供目标布局。
 2. 默认参数可以引用已经展开的前序参数；只有实际缺失的实参使用默认表达式。
 3. 宏内部方程的文本顺序不决定执行顺序，局部代数依赖与全局依赖统一拓扑排序；源级宏环仍由 Analysis 报告 `macro-algebraic-cycle`。
 4. 主返回变量替换父公式中的宏调用；输出目标保存对生产者的引用，嵌套输出在展开期形成引用链。输出公式只求值一次，不复制公式或状态节点，也不需要 OutputReferenceStack 或 caller Frame。

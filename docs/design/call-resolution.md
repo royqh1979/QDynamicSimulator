@@ -42,6 +42,7 @@ Document 自己承担 registry 职责，不增加独立 registry 对象或只为
 - 原始变量保留原 EntityId、nameKey、displayName、kind、unit、Dimension、Lookup 和 FlowEndpoints；生成变量使用不与原 ID 冲突的新 EntityId。
 - 每次宏调用按静态调用树生成独立的参数、主返回、内部变量和输出实例，名称采用 `#编号>名称#` 形式。
 - 每个实参或实际使用的默认参数生成独立变量，保证实参只求值一次；宏内引用替换为对应展开变量引用，不做文本替换。
+- ExpandedVariable 分开保存 `evaluationDimensions` 与可选 `assignmentDimensions`。原始变量和宏主/内部方程二者都有；参数只有 caller 求值作用域，不从 LHS 获得赋值目标。参数公式整体求值后直接保存 Value，标量广播、列表绑定和目标校验只在实际 assignment 中执行。
 - 输出生产者仍按原公式只求值一次，调用方目标或 caller 的展开局部目标保存对该生产者的引用，不复制输出公式；重复生产、重复写入及非法目标在展开期诊断。
 - 直接和间接自递归在展开期以 `recursive-macro` 拒绝，不进入运行时。
 - 宏内 INTEG、DELAY、SMOOTH、INITIAL 等调用保留为普通展开公式，后续复用与宏外相同的状态协议；每个静态调用实例和数组元素因此拥有独立状态。
