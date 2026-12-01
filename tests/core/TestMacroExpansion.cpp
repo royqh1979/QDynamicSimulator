@@ -1,3 +1,5 @@
+#include "../ExpandedEvaluation.h"
+
 #include <core/MacroExpansion.h>
 
 #include <QtTest>
@@ -23,6 +25,8 @@ private slots:
     void independentInstances();
     void statefulExpansion();
     void outputsReferenceProducers();
+    void defaultArgumentsUsePreviousParameterScope();
+    void outputErrorsBelongToProducer();
     void recursionRejected();
 };
 
@@ -123,6 +127,59 @@ void TestMacroExpansion::outputsReferenceProducers()
     QCOMPARE(produced->formula().root()->kind(), FormulaNodeKind::Call);
     const auto *integ = static_cast<const CallNode *>(produced->formula().root());
     QCOMPARE(integ->nameKey(), QStringLiteral("integ"));
+}
+
+void TestMacroExpansion::defaultArgumentsUsePreviousParameterScope()
+{
+    Document document;
+    const EntityId global = document.createVariable(ElementKind::Variable);
+    document.rename(global, "Helper");
+    document.setEquation(global, "100");
+
+    MacroDefinitionData macro;
+    macro.displayName = "DefaultScope";
+    macro.parameters = {{"x", {}}, {"y", "x + 1"}, {"z", "Helper"}};
+    macro.equations = {{"DefaultScope", "x + y + z"}, {"Helper", "1"}};
+    QVERIFY(document.defineMacro(macro));
+    const EntityId output = document.createVariable(ElementKind::Variable);
+    document.rename(output, "output");
+    document.setEquation(output, "DefaultScope(2)");
+
+    const MacroExpansionResult expanded = expandSimulationModel(document);
+    QVERIFY(expanded.issues.isEmpty());
+    QVERIFY(expanded.model);
+    const EvaluationResult evaluated = qds::test::evaluateExpanded(*expanded.model, output);
+    QVERIFY2(evaluated.value.has_value(), qPrintable(evaluated.error));
+    const auto *value = std::get_if<double>(&*evaluated.value);
+    QVERIFY(value);
+    QCOMPARE(*value, 105.0);
+}
+
+void TestMacroExpansion::outputErrorsBelongToProducer()
+{
+    Document document;
+    MacroDefinitionData macro;
+    macro.displayName = "BrokenOutput";
+    macro.parameters = {{"x", {}}};
+    macro.equations = {{"BrokenOutput", "x"}, {"extra", "1 +"}};
+    macro.outputs = {{"extra"}};
+    QVERIFY(document.defineMacro(macro));
+    const EntityId main = document.createVariable(ElementKind::Variable);
+    document.rename(main, "main");
+    document.setEquation(main, "BrokenOutput(0:output)");
+    const EntityId output = document.createVariable(ElementKind::Variable);
+    document.rename(output, "output");
+
+    const MacroExpansionResult expanded = expandSimulationModel(document);
+    QVERIFY(expanded.model);
+    const ExpandedVariable *target = expanded.model->find(output);
+    QVERIFY(target && target->formula().root());
+    QCOMPARE(target->formula().root()->kind(), FormulaNodeKind::Reference);
+    const auto *reference = static_cast<const ReferenceNode *>(target->formula().root());
+    const ExpandedVariable *producer = expanded.model->findByName(reference->nameKey());
+    QVERIFY(producer);
+    QVERIFY(!producer->formula().issues().isEmpty());
+    QVERIFY(target->formula().issues().isEmpty());
 }
 
 void TestMacroExpansion::recursionRejected()

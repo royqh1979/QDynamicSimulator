@@ -240,12 +240,6 @@ private:
         m_expanding.insert(key);
         const QString prefix = '#' + QString::number(m_nextInstance++) + '>';
         ExpansionContext instance;
-        for (const MacroEquation &equation : macro->equations()) {
-            ExpandedVariable &variable = appendVariable(prefix + equation.displayName());
-            instance.locals.insert(equation.nameKey(), variable.id());
-            if (equation.nameKey() == macro->nameKey())
-                instance.locals.insert(QStringLiteral("$main"), variable.id());
-        }
         for (std::size_t position = 0; position < macro->parameters().size(); ++position) {
             const MacroParameter &parameter = macro->parameters()[position];
             ExpandedVariable &variable = appendVariable(prefix + parameter.displayName());
@@ -258,6 +252,12 @@ private:
                 m_model.find(id)->m_formula = std::move(defaultFormula);
             }
             instance.locals.insert(parameter.nameKey(), id);
+        }
+        for (const MacroEquation &equation : macro->equations()) {
+            ExpandedVariable &variable = appendVariable(prefix + equation.displayName());
+            instance.locals.insert(equation.nameKey(), variable.id());
+            if (equation.nameKey() == macro->nameKey())
+                instance.locals.insert(QStringLiteral("$main"), variable.id());
         }
         for (const MacroEquation &equation : macro->equations()) {
             const EntityId id = instance.locals.value(equation.nameKey());
@@ -294,7 +294,6 @@ private:
                 return nullptr;
             }
             const QString formulaSource = m_model.find(produced)->formula().source();
-            const QVector<FormulaIssue> formulaIssues = m_model.find(produced)->formula().issues();
             EntityId targetId = context.locals.value(target->nameKey());
             if (!targetId) {
                 if (const ExpandedVariable *model = m_model.findByName(target->nameKey()))
@@ -313,7 +312,7 @@ private:
                 return nullptr;
             }
             m_outputTargets.insert(targetId, produced);
-            Formula targetFormula(formulaSource, reference(*m_model.find(produced), target->span()), formulaIssues);
+            Formula targetFormula(formulaSource, reference(*m_model.find(produced), target->span()), {});
             m_model.find(targetId)->m_formula = std::move(targetFormula);
         }
         m_expanding.remove(key);
