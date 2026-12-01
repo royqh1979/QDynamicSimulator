@@ -113,3 +113,4 @@
 - 仿真编译新增独立展开公式 Optimizer，按 DAG 转发冗余引用并内联单用纯公式，保留原始 Variable、Stock、Flow、随机和状态语义；通用展开仍保留完整内部模型。
 - Constant Literal 分类改为只检查用户原始 Variable 的现有 AST，源 Document、Plan 和同步/异步 Run 共用结果；宏生成变量及无自身字面量公式的输出目标不再标记为 Constant，为后续滑动条和 SimSynth 提供统一参数身份。
 - 新增 XMILE 两/三参数 PULSE 的 magnitude/DT 与重复间隔语义，并经 PySD 参考验证；Vensim PULSE 在 MDL 导入时映射为 vensim_pulse，保留两参数 0/1 行为，XMILE 导出遇到该专用协议明确拒绝。
+- 新增 COSH、SINH、TANH 标量/数组函数，复用纯函数映射与 inlineSafe，覆盖双曲恒等式、PySD 参考序列和独立性能 profile。

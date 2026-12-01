@@ -1,0 +1,36 @@
+{UTF-8}
+x=
+    TIME
+    ~    dmnl
+    ~    |
+
+cosh output=
+    COSH(x)
+    ~    dmnl
+    ~    |
+
+sinh output=
+    SINH(x)
+    ~    dmnl
+    ~    |
+
+tanh output=
+    TANH(x)
+    ~    dmnl
+    ~    |
+
+FINAL TIME = 2
+    ~    Month
+    ~    |
+
+INITIAL TIME = 0
+    ~    Month
+    ~    |
+
+SAVEPER = 0.5
+    ~    Month
+    ~    |
+
+TIME STEP = 0.5
+    ~    Month
+    ~    |

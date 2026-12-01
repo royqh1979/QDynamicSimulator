@@ -159,6 +159,9 @@ void TestEvaluation::constantsAndMath()
     expectValue("ABS(-2) + INT(-1.2) + MAX(3, 4) + MIN(3, 4) + MAX(5) + MIN(5)", 17.0);
     expectValue("LN(EXP(1)) + LOG(EXP(1)) + LOG10(100) + SQRT(9)", 7.0);
     expectValue("ARCCOS(1) + ARCSIN(0) + ARCTAN(0) + COS(0) + SIN(0) + TAN(0)", 1.0);
+    expectValue("COSH(0) + SINH(0) + TANH(0)", 1.0);
+    expectValue("COSH(1) * COSH(1) - SINH(1) * SINH(1)", 1.0);
+    expectValue("TANH(1) - SINH(1) / COSH(1)", 0.0);
     expectValue("SUM(1) + SIZE(5) + STDDEV(2)", 2.0);
     expectValue("XIDZ(6, 0, 7)", 7.0);
     expectValue("ZIDZ(6, 0)", 0.0);

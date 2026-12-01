@@ -2181,6 +2181,9 @@ private:
             case FunctionId::Arcsin: return std::asin(value);
             case FunctionId::Arctan: return std::atan(value);
             case FunctionId::Cos: return std::cos(value);
+            case FunctionId::Cosh: return std::cosh(value);
+            case FunctionId::Sinh: return std::sinh(value);
+            case FunctionId::Tanh: return std::tanh(value);
             case FunctionId::Exp: return std::exp(value);
             case FunctionId::Int: return std::floor(value);
             case FunctionId::Ln:

@@ -24,7 +24,7 @@ int profileInitial(int iterations, int arraySize, bool array, CachedValueKind ki
                               : Value(3.0);
     const QVector<QString> dimensions = array ? QVector<QString> {"n"} : QVector<QString> {};
     const QVector<std::size_t> shape = array ? QVector<std::size_t> {count} : QVector<std::size_t> {};
-    const QVector<CachedValuePlan> plans {{count, 0, dimensions, shape}};
+    QVector<CachedValuePlan> plans {{count, 0, dimensions, shape}};
     QVector<double> cachedValues(static_cast<int>(count), 0.0);
     QVector<bool> initialized(static_cast<int>(count), false);
     int inputReads = 0;
@@ -91,7 +91,7 @@ int profileSample(int iterations, int arraySize, bool array, bool update, QTextS
     QVector<double> initialValues(arraySize, -1.0);
     const Value input = array ? Value(ArrayValue {dimensions, shape, inputValues}) : Value(3.0);
     const Value initial = array ? Value(ArrayValue {dimensions, shape, initialValues}) : Value(-1.0);
-    const QVector<CachedValuePlan> plans {{count, 0, dimensions, shape}};
+    QVector<CachedValuePlan> plans {{count, 0, dimensions, shape}};
     QVector<double> cachedValues(static_cast<int>(count), 0.0);
     QVector<bool> initialized(static_cast<int>(count), false);
     int conditionReads = 0;
@@ -174,7 +174,7 @@ int profilePrevious(int iterations, int arraySize, bool array, QTextStream &out)
     for (int index = 0; index < arraySize; ++index)
         initialValues[index] = index + 1.0;
     const Value initial = array ? Value(ArrayValue {dimensions, shape, initialValues}) : Value(3.0);
-    const QVector<CachedValuePlan> plans {{count, 0, dimensions, shape}};
+    QVector<CachedValuePlan> plans {{count, 0, dimensions, shape}};
     QVector<double> cachedValues(static_cast<int>(count), 0.0);
     QVector<bool> initialized(static_cast<int>(count), false);
     int inputReads = 0;
@@ -289,6 +289,39 @@ int main(int argc, char **argv)
         if (std::abs(checksum / iterations - expected) > 1e-9)
             return 5;
         out << (scenario == 0 ? "safe_division_scalar" : "safe_division_array") << ','
+            << iterations << ',' << arraySize << ',' << QString::number(elapsedNs / 1e6, 'f', 6) << ','
+            << QString::number(elapsedNs / double(iterations), 'f', 3) << ','
+            << QString::number(checksum / iterations, 'g', 17) << ",\n";
+    }
+    const Formula hyperbolicScalar = analyzeFormula("COSH(0.5) + SINH(0.5) + TANH(0.5)");
+    const Formula hyperbolicArray = analyzeFormula("COSH(input / 10) + SINH(input / 10) + TANH(input / 10)");
+    double hyperbolicArrayExpected = 0.0;
+    for (int index = 0; index < arraySize; ++index) {
+        const double value = (index + 1.0) / 10.0;
+        hyperbolicArrayExpected += std::cosh(value) + std::sinh(value) + std::tanh(value);
+    }
+    for (int scenario = 0; scenario < 2; ++scenario) {
+        const Formula &formula = scenario == 0 ? hyperbolicScalar : hyperbolicArray;
+        QElapsedTimer timer;
+        timer.start();
+        double checksum = 0.0;
+        for (int iteration = 0; iteration < iterations; ++iteration) {
+            const EvaluationResult result = evaluateFormula(formula.root(), context);
+            if (!result.value)
+                return 48;
+            if (scenario == 0)
+                checksum += std::get<double>(*result.value);
+            else {
+                for (const double value : std::get<ArrayValue>(*result.value).values())
+                    checksum += value;
+            }
+        }
+        const qint64 elapsedNs = timer.nsecsElapsed();
+        const double expected = scenario == 0 ? std::cosh(0.5) + std::sinh(0.5) + std::tanh(0.5)
+            : hyperbolicArrayExpected;
+        if (std::abs(checksum / iterations - expected) > 1e-9)
+            return 49;
+        out << (scenario == 0 ? "hyperbolic_scalar" : "hyperbolic_array") << ','
             << iterations << ',' << arraySize << ',' << QString::number(elapsedNs / 1e6, 'f', 6) << ','
             << QString::number(elapsedNs / double(iterations), 'f', 3) << ','
             << QString::number(checksum / iterations, 'g', 17) << ",\n";

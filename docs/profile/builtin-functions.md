@@ -171,3 +171,22 @@ PySD 3.14.2 对 PREVIOUS 和 DELAY 参考替代模型均抛出 `NotImplementedEr
 | reinitial | 3.9215 | 173.9045 | 173904.500 | 10 |
 
 去除 QVector 分配前，同口径对照/更新/保持分别为 177.6692、272.7899、246.8331 ms；分配优化后的 SAMPLE 增量由约 95.1/69.2 ns/DT 降为 53.3/32.0 ns/DT。PREVIOUS 相对对照约 27.3 ns/DT，包含缓存读取、一次首参数读取和整步提交；REINITIAL 与对照的差异处于计时噪声范围。读取计数未发现重复公式求值，代码审查未发现新的状态复制或历史序列分配，因此不增加额外索引或改写执行框架。
+
+## COSH / SINH / TANH
+
+三个函数直接复用现有纯函数 elementwise 映射，支持标量和数组，inlineSafe 为 true，不需要 Run 状态或缓存。`tests/data/hyperbolic.mdl` 使用 PySD 3.14.2 生成 `hyperbolic-output.csv`，生成脚本为 `tests/reference/generate_hyperbolic.py`；CTest 入口为 `test-simulation-results hyperbolicModel`。核心测试另覆盖零点、双曲恒等式和 TANH 与 SINH/COSH 的关系，数组测试覆盖全部元素和布局。
+
+Release 两轮命令：
+
+```bash
+profile-builtins.exe 100000 16
+```
+
+| 场景 | 候选 1 总耗时 ms | 候选 2 总耗时 ms | 每轮 ns | checksum |
+| --- | ---: | ---: | --- | --- |
+| hyperbolic_scalar | 19.3595 | 19.0969 | 193.595 / 190.969 | 2.1108384279632553 |
+| hyperbolic_array，16 元素 | 270.3851 | 268.8253 | 2703.851 / 2688.253 | 51.461590336177025 |
+
+两轮 checksum 与 PySD 参考一致，未出现重复求值或状态分配。该功能不需要进一步优化。
+
+工具兼容修正：`profile-builtins` 原有的三个 CachedValuePlan 局部对象仍按旧 const 指针接口编译失败；仅将工具的局部对象改为与当前 EvaluationContext 一致的非 const 指针目标，不修改生产接口或状态协议。
