@@ -29,6 +29,7 @@ private slots:
     void applyToAllScope();
     void arrayFunctions();
     void vectorSelect();
+    void vectorOrdering();
     void arrayLiterals();
     void conditionsAndErrors();
 
@@ -336,6 +337,31 @@ void TestArrayEvaluation::vectorSelect()
     QVERIFY(!evaluate("VECTOR_SELECT(A[Location!, N!], B[Location!, N!], -9, 11, 0)").value);
     QVERIFY(!evaluate("VECTOR_SELECT(A[Location!, N!], B[Location!, N!], -9, 0, 4)").value);
     QVERIFY(!evaluate("VECTOR_SELECT(A, B, -9, 0, 0)").value);
+}
+
+void TestArrayEvaluation::vectorOrdering()
+{
+    context.scope.dimensions = {"location", "n"};
+    setArray("a", {"location", "n"}, {2, 3}, {30, 10, 20, 3, 3, 1});
+    const double *sourceData = arrays.constFind("a")->values().constData();
+    expectArray(evaluate("VECTOR_SORT_ORDER(A, 1)"), {"location", "n"}, {2, 3}, {1, 2, 0, 2, 0, 1});
+    expectArray(evaluate("VECTOR_SORT_ORDER(A, 0)"), {"location", "n"}, {2, 3}, {0, 2, 1, 0, 1, 2});
+    expectArray(evaluate("VECTOR_RANK(A, 1)"), {"location", "n"}, {2, 3}, {3, 1, 2, 2, 3, 1});
+    expectArray(evaluate("VECTOR_RANK(A, -1)"), {"location", "n"}, {2, 3}, {1, 3, 2, 1, 2, 3});
+    expectArray(evaluate("VECTOR_REORDER(A, VECTOR_SORT_ORDER(A, 1))"),
+        {"location", "n"}, {2, 3}, {10, 20, 30, 1, 3, 3});
+    QCOMPARE(arrays.constFind("a")->values().constData(), sourceData);
+    QVERIFY(!evaluate("VECTOR_SORT_ORDER(1, 1)").value);
+    QVERIFY(!evaluate("VECTOR_RANK(A, INF)").value);
+
+    setArray("b", {"location", "n"}, {2, 3}, {2, 0, 1, 0, 2, 1});
+    expectArray(evaluate("VECTOR_REORDER(A, B)"), {"location", "n"}, {2, 3}, {20, 30, 10, 3, 1, 3});
+    setArray("b", {"location", "n"}, {2, 3}, {2, 0, 1, 0, 2, 3});
+    QVERIFY(!evaluate("VECTOR_REORDER(A, B)").value);
+    setArray("b", {"location", "n"}, {2, 3}, {2, 0, 1, 0, 2, 1.5});
+    QVERIFY(!evaluate("VECTOR_REORDER(A, B)").value);
+    setArray("b", {"n"}, {2}, {0, 1});
+    QVERIFY(!evaluate("VECTOR_REORDER(A, B)").value);
 }
 
 void TestArrayEvaluation::arrayLiterals()

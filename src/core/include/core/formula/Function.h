@@ -80,7 +80,10 @@ enum class FunctionId {
     WithLookup,
     VectorElmMap,
     VectorLookup,
-    VectorSelect
+    VectorSelect,
+    VectorSortOrder,
+    VectorRank,
+    VectorReorder
 };
 
 enum class FunctionStateKind {

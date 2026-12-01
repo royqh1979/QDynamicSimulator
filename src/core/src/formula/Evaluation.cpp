@@ -1402,6 +1402,57 @@ private:
         return success(ArrayValue {outputDimensions, outputShape, std::move(output)});
     }
 
+    EvaluationResult vectorSortOrder(const FormulaNode &node, const QVector<Value> &arguments, bool rank)
+    {
+        const ArrayValue *vector = arrayOf(arguments[0]);
+        const auto *direction = std::get_if<double>(&arguments[1]);
+        if (!vector || !validArray(*vector) || vector->dimensions().isEmpty() || vector->shape().back() == 0
+            || !direction || !std::isfinite(*direction))
+            return failure(&node, "Vector ordering requires an array and a finite direction");
+        const int count = static_cast<int>(vector->shape().back());
+        QVector<double> output(vector->values().size());
+        for (int batch = 0; batch < vector->values().size() / count; ++batch) {
+            QVector<std::size_t> order(count);
+            std::iota(order.begin(), order.end(), 0);
+            const int base = batch * count;
+            std::stable_sort(order.begin(), order.end(), [&](std::size_t left, std::size_t right) {
+                const double lhs = vector->values()[base + left];
+                const double rhs = vector->values()[base + right];
+                return *direction > 0.0 ? lhs < rhs : lhs > rhs;
+            });
+            if (rank) {
+                for (int position = 0; position < count; ++position)
+                    output[base + order[position]] = position + 1.0;
+            } else {
+                for (int position = 0; position < count; ++position)
+                    output[base + position] = static_cast<double>(order[position]);
+            }
+        }
+        return success(ArrayValue {vector->dimensions(), vector->shape(), std::move(output)});
+    }
+
+    EvaluationResult vectorReorder(const FormulaNode &node, const QVector<Value> &arguments)
+    {
+        const ArrayValue *vector = arrayOf(arguments[0]);
+        const ArrayValue *order = arrayOf(arguments[1]);
+        if (!vector || !order || !validArray(*vector) || !validArray(*order)
+            || vector->dimensions().isEmpty() || order->dimensions().isEmpty()
+            || vector->shape().back() == 0 || vector->shape().back() != order->shape().back()
+            || vector->values().size() != order->values().size())
+            return failure(&node, "VECTOR REORDER requires equally sized arrays");
+        const int count = static_cast<int>(vector->shape().back());
+        QVector<double> output(vector->values().size());
+        for (int index = 0; index < order->values().size(); ++index) {
+            const double position = order->values()[index];
+            if (!std::isfinite(position) || position < 0.0 || std::floor(position) != position
+                || position >= static_cast<double>(count))
+                return failure(&node, "VECTOR REORDER order is outside the source vector");
+            const int batchBase = index / count * count;
+            output[index] = vector->values()[batchBase + static_cast<std::size_t>(position)];
+        }
+        return success(ArrayValue {order->dimensions(), order->shape(), std::move(output)});
+    }
+
     bool validVectorLookupSource(const FormulaNode *node) const
     {
         if (node->kind() != FormulaNodeKind::Subscript)
@@ -2533,6 +2584,10 @@ private:
             return vectorLookup(node, node.argument(0), arguments);
         if (id == FunctionId::VectorSelect)
             return vectorSelect(node, arguments);
+        if (id == FunctionId::VectorSortOrder || id == FunctionId::VectorRank)
+            return vectorSortOrder(node, arguments, id == FunctionId::VectorRank);
+        if (id == FunctionId::VectorReorder)
+            return vectorReorder(node, arguments);
         if (arrayReduction)
             return reduce(node, arguments[0], id);
         if (id == FunctionId::Xidz || id == FunctionId::Zidz) {

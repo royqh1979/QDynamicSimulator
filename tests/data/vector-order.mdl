@@ -1,0 +1,84 @@
+{UTF-8}
+revenue[Company]=
+    5000,3000,8000,2500,6000
+    ~    dmnl
+    ~    |
+
+ascending order[Company]=
+    VECTOR SORT ORDER(revenue[Company],1)
+    ~    dmnl
+    ~    |
+
+descending order[Company]=
+    VECTOR SORT ORDER(revenue[Company],0)
+    ~    dmnl
+    ~    |
+
+ascending rank[Company]=
+    VECTOR RANK(revenue[Company],1)
+    ~    dmnl
+    ~    |
+
+descending rank[Company]=
+    VECTOR RANK(revenue[Company],0)
+    ~    dmnl
+    ~    |
+
+ascending revenue[Company]=
+    VECTOR REORDER(revenue[Company],ascending order[Company])
+    ~    dmnl
+    ~    |
+
+descending revenue[Company]=
+    VECTOR REORDER(revenue[Company],descending order[Company])
+    ~    dmnl
+    ~    |
+
+matrix[Region,Company]=
+    100,300,200,450,50;
+    50,20,40,10,30
+    ~    dmnl
+    ~    |
+
+matrix order[Region,Company]=
+    VECTOR SORT ORDER(matrix[Region,Company],1)
+    ~    dmnl
+    ~    |
+
+matrix rank[Region,Company]=
+    VECTOR RANK(matrix[Region,Company],1)
+    ~    dmnl
+    ~    |
+
+matrix reordered[Region,Company]=
+    VECTOR REORDER(matrix[Region,Company],matrix order[Region,Company])
+    ~    dmnl
+    ~    |
+
+Company: C1,C2,C3,C4,C5
+    ~    ~
+    ~    |
+
+Sort: S1,S2,S3,S4,S5
+    ~    ~
+    ~    |
+
+Region: R1,R2
+    ~    ~
+    ~    |
+
+FINAL TIME = 0
+    ~    Month
+    ~    |
+
+INITIAL TIME = 0
+    ~    Month
+    ~    |
+
+SAVEPER = 1
+    ~    Month
+    ~    |
+
+TIME STEP = 1
+    ~    Month
+    ~    |
