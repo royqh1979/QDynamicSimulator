@@ -18,6 +18,8 @@ enum class FunctionId {
     GammaLn,
     Integer,
     Quantum,
+    Prod,
+    Elmcount,
     Exp,
     Infinity,
     Int,

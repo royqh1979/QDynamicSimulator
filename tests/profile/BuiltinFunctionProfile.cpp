@@ -391,6 +391,30 @@ int main(int argc, char **argv)
             << QString::number(elapsedNs / double(iterations), 'f', 3) << ','
             << QString::number(checksum / iterations, 'g', 17) << ",\n";
     }
+    const Formula aggregationFormula = analyzeFormula("PROD(input) + VMAX(input) + VMIN(input) + ELMCOUNT(N)");
+    double aggregationExpected = 2.0 * arraySize + 1.0;
+    double product = 1.0;
+    for (int index = 0; index < arraySize; ++index)
+        product *= index + 1.0;
+    aggregationExpected += product;
+    {
+        QElapsedTimer timer;
+        timer.start();
+        double checksum = 0.0;
+        for (int iteration = 0; iteration < iterations; ++iteration) {
+            const EvaluationResult result = evaluateFormula(aggregationFormula.root(), context);
+            if (!result.value)
+                return 54;
+            checksum += std::get<double>(*result.value);
+        }
+        const qint64 elapsedNs = timer.nsecsElapsed();
+        if (std::abs(checksum / iterations - aggregationExpected) > 1e-9 * std::max(1.0, std::abs(aggregationExpected)))
+            return 55;
+        out << "array_aggregation," << iterations << ',' << arraySize << ','
+            << QString::number(elapsedNs / 1e6, 'f', 6) << ','
+            << QString::number(elapsedNs / double(iterations), 'f', 3) << ','
+            << QString::number(checksum / iterations, 'g', 17) << ",\n";
+    }
     for (const CachedValueKind kind : {CachedValueKind::Initial, CachedValueKind::Reinitial}) {
         for (const bool array : {false, true}) {
             if (const int status = profileInitial(iterations, arraySize, array, kind, out))

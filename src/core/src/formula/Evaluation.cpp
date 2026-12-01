@@ -1100,6 +1100,8 @@ private:
         switch (id) {
         case FunctionId::Sum:
             return success(std::accumulate(values.begin(), values.end(), 0.0));
+        case FunctionId::Prod:
+            return success(std::accumulate(values.begin(), values.end(), 1.0, std::multiplies<double>()));
         case FunctionId::Mean:
             return success(std::accumulate(values.begin(), values.end(), 0.0) / values.size());
         case FunctionId::Stddev: {
@@ -2134,8 +2136,19 @@ private:
                     m_context.randomStreams.stream(*stream));
             });
         }
-        const bool arrayReduction = id == FunctionId::Sum || id == FunctionId::Mean || id == FunctionId::Stddev
-            || id == FunctionId::Size;
+        const bool arrayReduction = id == FunctionId::Sum || id == FunctionId::Prod || id == FunctionId::Mean
+            || id == FunctionId::Stddev || id == FunctionId::Size;
+
+        if (id == FunctionId::Elmcount) {
+            const FormulaNode *argument = node.argument(0);
+            if (argument->kind() != FormulaNodeKind::Reference)
+                return failure(&node, "ELMCOUNT requires a dimension reference");
+            const QString &name = static_cast<const ReferenceNode *>(argument)->nameKey();
+            const Dimension *dimension = m_context.readDimension ? m_context.readDimension(name) : nullptr;
+            if (!dimension)
+                return failure(&node, "Unknown dimension for ELMCOUNT: " + name);
+            return success(static_cast<double>(dimension->elements.size()));
+        }
 
         QVector<Value> arguments;
         arguments.reserve(node.argumentCount());
