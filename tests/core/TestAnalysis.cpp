@@ -73,6 +73,7 @@ void TestAnalysis::functionSignatures()
         " + VECTOR_SELECT(Variable1, Variable1, 0, 0, 0) + VECTOR_SORT_ORDER(Variable1, 1)"
         " + VECTOR_RANK(Variable1, 1) + VECTOR_REORDER(Variable1, Variable1) + INVERT_MATRIX(Variable1, 2)"
         " + ALLOCATE_BY_PRIORITY(Variable1, Variable1, 1, 1, 1) + ALLOCATE_AVAILABLE(Variable1, Variable1, 1)"
+        " + ALLOC_P(Variable1, Variable1, 1, 1) + MARKETP(Variable1, Variable1, 1, 1, 1)"
         " + EXP(1) + INT(1) + LN(1) + LOG10(1)"
         " + MIN(1, 2) + SIN(1) + SQRT(1) + TAN(1) + DELAY(Variable1, 1) + DELAY1(Variable1, 1)"
         " + DELAY1I(Variable1, 1, 0) + DELAY3(Variable1, 1) + DELAY3I(Variable1, 1, 0)"
@@ -96,6 +97,7 @@ void TestAnalysis::functionSignatures()
         "VECTOR_RANK(1)", "VECTOR_RANK(1, 2, 3)", "VECTOR_REORDER(1)", "VECTOR_REORDER(1, 2, 3)",
         "INVERT_MATRIX(1)", "INVERT_MATRIX(1, 2, 3)", "ALLOCATE_BY_PRIORITY(1, 2, 3, 4)",
         "ALLOCATE_BY_PRIORITY(1, 2, 3, 4, 5, 6)", "ALLOCATE_AVAILABLE(1, 2)", "ALLOCATE_AVAILABLE(1, 2, 3, 4)",
+        "ALLOC_P(1, 2, 3)", "ALLOC_P(1, 2, 3, 4, 5)", "MARKETP(1, 2, 3, 4)", "MARKETP(1, 2, 3, 4, 5, 6)",
         "MAX()", "MAX(1, 2, 3)", "PREVIOUS(Variable1)",
         "DELAYN(Variable1, 1, 2)", "SMTHN(Variable1, 1, 2)", "PULSE(1, 2, 3, 4)", "VENSIM_PULSE(1, 2, 3)", "RAMP(1, 2)", "pulse_train(1, 2, 3)", "pulse_train(1, 2, 3, 4, 5)"
     };

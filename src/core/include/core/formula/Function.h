@@ -86,7 +86,9 @@ enum class FunctionId {
     VectorReorder,
     InvertMatrix,
     AllocateByPriority,
-    AllocateAvailable
+    AllocateAvailable,
+    AllocP,
+    MarketP
 };
 
 enum class FunctionStateKind {

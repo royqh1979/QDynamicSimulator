@@ -269,6 +269,56 @@ std::optional<QVector<double>> allocateAvailableOne(const QVector<double> &reque
     return output;
 }
 
+std::optional<QVector<double>> allocateAtMarketPriority(const QVector<double> &requests,
+    const QVector<double> &priorities, double width, double marketPriority)
+{
+    if (!std::isfinite(width) || width <= 0.0 || !std::isfinite(marketPriority)
+        || requests.size() != priorities.size())
+        return std::nullopt;
+    QVector<double> output(requests.size());
+    for (int index = 0; index < requests.size(); ++index) {
+        if (!std::isfinite(requests[index]) || requests[index] < 0.0 || !std::isfinite(priorities[index]))
+            return std::nullopt;
+        const double fraction = (priorities[index] + width / 2.0 - marketPriority) / width;
+        output[index] = requests[index] * std::clamp(fraction, 0.0, 1.0);
+    }
+    return output;
+}
+
+std::optional<double> marketPriority(const QVector<double> &requests, const QVector<double> &priorities,
+    double width, double supply)
+{
+    if (!std::isfinite(supply) || supply < 0.0 || requests.isEmpty() || requests.size() != priorities.size())
+        return std::nullopt;
+    double total = 0.0;
+    double low = std::numeric_limits<double>::infinity();
+    double high = -std::numeric_limits<double>::infinity();
+    for (int index = 0; index < requests.size(); ++index) {
+        if (!std::isfinite(requests[index]) || requests[index] < 0.0 || !std::isfinite(priorities[index]))
+            return std::nullopt;
+        total += requests[index];
+        low = std::min(low, priorities[index] - width / 2.0);
+        high = std::max(high, priorities[index] + width / 2.0);
+    }
+    if (!std::isfinite(width) || width <= 0.0 || !std::isfinite(total))
+        return std::nullopt;
+    if (supply >= total)
+        return low;
+    if (supply == 0.0)
+        return high;
+    for (int iteration = 0; iteration < 80; ++iteration) {
+        const double middle = (low + high) / 2.0;
+        const auto allocated = allocateAtMarketPriority(requests, priorities, width, middle);
+        if (!allocated)
+            return std::nullopt;
+        if (std::accumulate(allocated->begin(), allocated->end(), 0.0) > supply)
+            low = middle;
+        else
+            high = middle;
+    }
+    return (low + high) / 2.0;
+}
+
 } // namespace
 
 EvaluationResult evaluateAllocateByPriority(const FormulaNode &node, const QVector<Value> &arguments,
@@ -382,6 +432,105 @@ EvaluationResult evaluateAllocateAvailable(const FormulaNode &node, const QVecto
             output[batch * size + index] = (*allocated)[index];
     }
     return {Value(ArrayValue {outputDimensions, outputShape, std::move(output)}), {}, {}};
+}
+
+EvaluationResult evaluateAllocP(const FormulaNode &node, const QVector<Value> &arguments,
+    const EvaluationContext &context)
+{
+    const ArrayValue *requests = std::get_if<ArrayValue>(&arguments[0]);
+    const ArrayValue *priorities = std::get_if<ArrayValue>(&arguments[1]);
+    if (!requests || !priorities || !validArray(*requests) || !validArray(*priorities)
+        || requests->dimensions().isEmpty() || requests->dimensions() != priorities->dimensions()
+        || requests->shape() != priorities->shape())
+        return failure(node, "ALLOC P requires matching request and priority arrays");
+    QVector<QString> batchDimensions;
+    QVector<std::size_t> batchShape;
+    if (!appendBatchAxes(arguments[3], 0, batchDimensions, batchShape)
+        || !appendBatchAxes(arguments[2], 0, batchDimensions, batchShape)
+        || !appendBatchAxes(arguments[0], 1, batchDimensions, batchShape))
+        return failure(node, "ALLOC P batch dimensions are incompatible");
+    QVector<QString> outputDimensions = batchDimensions;
+    outputDimensions.push_back(requests->dimensions().back());
+    QVector<std::size_t> outputShape = batchShape;
+    outputShape.push_back(requests->shape().back());
+    const auto requestView = bindView(arguments[0], outputDimensions, context);
+    const auto priorityView = bindView(arguments[1], outputDimensions, context);
+    const auto widthView = bindView(arguments[2], batchDimensions, context);
+    const auto marketView = bindView(arguments[3], batchDimensions, context);
+    if (!requestView || !priorityView || !widthView || !marketView)
+        return failure(node, "ALLOC P array dimensions are incompatible");
+    const std::size_t size = requests->shape().back();
+    const std::size_t batches = ArrayStorage::elementCount(batchShape);
+    QVector<double> output(ArrayStorage::elementCount(outputShape), 0.0);
+    for (std::size_t batch = 0; batch < batches; ++batch) {
+        const QVector<std::size_t> batchCoordinates = ArrayStorage::coordinates(batch, batchShape);
+        QVector<std::size_t> coordinates = batchCoordinates;
+        coordinates.push_back(0);
+        QVector<double> requestValues(size);
+        QVector<double> priorityValues(size);
+        for (std::size_t index = 0; index < size; ++index) {
+            coordinates.back() = index;
+            requestValues[index] = requestView->at(coordinates);
+            priorityValues[index] = priorityView->at(coordinates);
+        }
+        const auto allocated = allocateAtMarketPriority(requestValues, priorityValues,
+            widthView->at(batchCoordinates), marketView->at(batchCoordinates));
+        if (!allocated)
+            return failure(node, "Invalid ALLOC P request, priority, width, or market priority");
+        for (std::size_t index = 0; index < size; ++index)
+            output[batch * size + index] = (*allocated)[index];
+    }
+    return {Value(ArrayValue {outputDimensions, outputShape, std::move(output)}), {}, {}};
+}
+
+EvaluationResult evaluateMarketP(const FormulaNode &node, const QVector<Value> &arguments,
+    const EvaluationContext &context)
+{
+    const ArrayValue *requests = std::get_if<ArrayValue>(&arguments[0]);
+    const ArrayValue *priorities = std::get_if<ArrayValue>(&arguments[1]);
+    const auto *sizeValue = std::get_if<double>(&arguments[2]);
+    if (!requests || !priorities || !validArray(*requests) || !validArray(*priorities)
+        || requests->dimensions().isEmpty() || requests->dimensions() != priorities->dimensions()
+        || requests->shape() != priorities->shape() || !sizeValue || !std::isfinite(*sizeValue)
+        || std::floor(*sizeValue) != *sizeValue || *sizeValue != static_cast<double>(requests->shape().back()))
+        return failure(node, "MARKETP requires matching request/priority arrays and allocation size");
+    QVector<QString> batchDimensions;
+    QVector<std::size_t> batchShape;
+    if (!appendBatchAxes(arguments[4], 0, batchDimensions, batchShape)
+        || !appendBatchAxes(arguments[3], 0, batchDimensions, batchShape)
+        || !appendBatchAxes(arguments[0], 1, batchDimensions, batchShape))
+        return failure(node, "MARKETP batch dimensions are incompatible");
+    QVector<QString> inputDimensions = batchDimensions;
+    inputDimensions.push_back(requests->dimensions().back());
+    const auto requestView = bindView(arguments[0], inputDimensions, context);
+    const auto priorityView = bindView(arguments[1], inputDimensions, context);
+    const auto widthView = bindView(arguments[3], batchDimensions, context);
+    const auto supplyView = bindView(arguments[4], batchDimensions, context);
+    if (!requestView || !priorityView || !widthView || !supplyView)
+        return failure(node, "MARKETP array dimensions are incompatible");
+    const std::size_t size = requests->shape().back();
+    const std::size_t batches = ArrayStorage::elementCount(batchShape);
+    QVector<double> output(batches);
+    for (std::size_t batch = 0; batch < batches; ++batch) {
+        const QVector<std::size_t> batchCoordinates = ArrayStorage::coordinates(batch, batchShape);
+        QVector<std::size_t> coordinates = batchCoordinates;
+        coordinates.push_back(0);
+        QVector<double> requestValues(size);
+        QVector<double> priorityValues(size);
+        for (std::size_t index = 0; index < size; ++index) {
+            coordinates.back() = index;
+            requestValues[index] = requestView->at(coordinates);
+            priorityValues[index] = priorityView->at(coordinates);
+        }
+        const auto priority = marketPriority(requestValues, priorityValues, widthView->at(batchCoordinates),
+            supplyView->at(batchCoordinates));
+        if (!priority)
+            return failure(node, "Invalid MARKETP request, priority, width, or supply");
+        output[batch] = *priority;
+    }
+    if (batchDimensions.isEmpty())
+        return {Value(output[0]), {}, {}};
+    return {Value(ArrayValue {batchDimensions, batchShape, std::move(output)}), {}, {}};
 }
 
 } // namespace qds::core

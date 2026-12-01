@@ -8,5 +8,9 @@ EvaluationResult evaluateAllocateByPriority(const FormulaNode &node, const QVect
     const EvaluationContext &context);
 EvaluationResult evaluateAllocateAvailable(const FormulaNode &node, const QVector<Value> &arguments,
     const EvaluationContext &context);
+EvaluationResult evaluateAllocP(const FormulaNode &node, const QVector<Value> &arguments,
+    const EvaluationContext &context);
+EvaluationResult evaluateMarketP(const FormulaNode &node, const QVector<Value> &arguments,
+    const EvaluationContext &context);
 
 } // namespace qds::core

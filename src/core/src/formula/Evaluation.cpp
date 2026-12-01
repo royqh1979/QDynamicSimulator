@@ -2640,6 +2640,9 @@ private:
             else if (position == 1 && id == FunctionId::AllocateAvailable
                 && node.argument(position)->kind() == FormulaNodeKind::Subscript)
                 value = subscript(*static_cast<const SubscriptNode *>(node.argument(position)), true);
+            else if (position < 2 && id == FunctionId::MarketP
+                && node.argument(position)->kind() == FormulaNodeKind::Subscript)
+                value = evaluate(static_cast<const SubscriptNode *>(node.argument(position))->target());
             else
                 value = evaluate(node.argument(position));
             if (!value.value)
@@ -2662,6 +2665,10 @@ private:
             return evaluateAllocateByPriority(node, arguments, m_context);
         if (id == FunctionId::AllocateAvailable)
             return evaluateAllocateAvailable(node, arguments, m_context);
+        if (id == FunctionId::AllocP)
+            return evaluateAllocP(node, arguments, m_context);
+        if (id == FunctionId::MarketP)
+            return evaluateMarketP(node, arguments, m_context);
         if (arrayReduction)
             return reduce(node, arguments[0], id);
         if (id == FunctionId::Xidz || id == FunctionId::Zidz) {

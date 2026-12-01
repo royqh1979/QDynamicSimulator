@@ -7,7 +7,7 @@
 | `xmile-1.1.html` | https://xmile.systemdynamics.org/1.1/xmile-v1.1.html | XMILE 1.1 目标规范，原始 HTML |
 | `xmile-1.0-os.html` | https://docs.oasis-open.org/xmile/xmile/v1.0/os/xmile-v1.0-os.html | XMILE 1.0 正式规范，仅用于旧文件兼容核对 |
 
-XMILE 文件为原始 HTML。Vensim 官方文档不提交下载副本；用户提供的求值顺序摘录和 `Vensim.chm` 仅保存于本地 `docs/references/vensim/`，该目录由 gitignore 排除。CHM 可通过 `hh.exe -decompile <输出目录> <CHM路径>` 解包核对函数协议；原始 URL 未提供时明确标记为未知，不猜测来源地址。
+XMILE 文件为原始 HTML。Vensim 官方文档默认不提交下载副本；用户提供的求值顺序摘录和 `Vensim.chm` 仅保存于本地 `docs/references/vensim/`，该目录由 gitignore 排除。CHM 可通过 `hh.exe -decompile <输出目录> <CHM路径>` 解包核对函数协议；原始 URL 未提供时明确标记为未知，不猜测来源地址。ALLOC P/MARKETP 所需的公开 Wood 算法正文摘要例外保存为 `vensim/allocation-by-priority.md`，来源和获取日期随文件记录，供后续审查复用。
 
 设计引用入口为 `docs/design/vensim-xmile-mapping.md`。
 
