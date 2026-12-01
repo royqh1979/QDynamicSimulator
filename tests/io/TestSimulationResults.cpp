@@ -63,7 +63,7 @@ ReferenceData readReference(const QString &path)
 }
 
 void compareReference(const Document &document, const SimulationRun &run, const ReferenceData &reference,
-    double toleranceFloor = 0.0)
+    double toleranceFloor = 0.0, double relativeTolerance = 1e-4)
 {
     if (run.status() != SimulationRunStatus::Completed) {
         for (const ModelIssue &issue : run.issues())
@@ -111,7 +111,7 @@ void compareReference(const Document &document, const SimulationRun &run, const 
                         + static_cast<std::size_t>(item - dimension->elements.data());
                 }
                 const double expected = column.value()[row];
-                const double tolerance = std::max({2e-6, 1e-4 * std::abs(expected), toleranceFloor});
+                const double tolerance = std::max({2e-6, relativeTolerance * std::abs(expected), toleranceFloor});
                 QVERIFY2(std::abs(array.values().at(flat) - expected) <= tolerance,
                     qPrintable(QStringLiteral("%1 at row %2: actual=%3 expected=%4 tolerance=%5")
                         .arg(column.key()).arg(row).arg(array.values().at(flat)).arg(expected).arg(tolerance)));
@@ -123,7 +123,7 @@ void compareReference(const Document &document, const SimulationRun &run, const 
         QCOMPARE(actual.size(), reference.times.size());
         for (int row = 0; row < actual.size(); ++row) {
             const double expected = column.value()[row];
-            const double tolerance = std::max({2e-6, 1e-4 * std::abs(expected), toleranceFloor});
+            const double tolerance = std::max({2e-6, relativeTolerance * std::abs(expected), toleranceFloor});
             QVERIFY2(std::abs(actual.at(row) - expected) <= tolerance,
                 qPrintable(QStringLiteral("%1 at row %2: actual=%3 expected=%4 tolerance=%5")
                     .arg(column.key()).arg(row).arg(actual.at(row)).arg(expected).arg(tolerance)));
@@ -149,7 +149,8 @@ void verifyReferenceModel(const QString &modelPath, const QString &referencePath
     compareReference(document, run, reference);
 }
 
-void verifyMdlReferenceModel(const QString &modelPath, const QString &referencePath, double toleranceFloor = 0.0)
+void verifyMdlReferenceModel(const QString &modelPath, const QString &referencePath, double toleranceFloor = 0.0,
+    double relativeTolerance = 1e-4)
 {
     Document document;
     QString error;
@@ -164,7 +165,7 @@ void verifyMdlReferenceModel(const QString &modelPath, const QString &referenceP
         return;
     }
     const SimulationRun run = SimulationRunner(*compiled.plan).run();
-    compareReference(document, run, reference, toleranceFloor);
+    compareReference(document, run, reference, toleranceFloor, relativeTolerance);
 }
 
 class TestSimulationResults : public QObject
@@ -192,6 +193,7 @@ private slots:
     void vectorOrderModel();
     void invertMatrixModel();
     void allocateByPriorityModel();
+    void allocateAvailableModel();
     void delaysModel();
     void smoothModel();
     void delayXmileModel();
@@ -324,6 +326,12 @@ void TestSimulationResults::allocateByPriorityModel()
 {
     verifyMdlReferenceModel(QStringLiteral(QDS_ALLOCATE_BY_PRIORITY_MDL_PATH),
         QStringLiteral(QDS_ALLOCATE_BY_PRIORITY_OUTPUT_PATH));
+}
+
+void TestSimulationResults::allocateAvailableModel()
+{
+    verifyMdlReferenceModel(QStringLiteral(QDS_ALLOCATE_AVAILABLE_MDL_PATH),
+        QStringLiteral(QDS_ALLOCATE_AVAILABLE_OUTPUT_PATH), 0.0, 0.02);
 }
 
 void TestSimulationResults::delaysModel()

@@ -2637,6 +2637,9 @@ private:
                 value = vectorMapSource(node.argument(position), vectorBase);
             else if (position == 0 && id == FunctionId::VectorLookup)
                 value = vectorLookupSource(node.argument(position));
+            else if (position == 1 && id == FunctionId::AllocateAvailable
+                && node.argument(position)->kind() == FormulaNodeKind::Subscript)
+                value = subscript(*static_cast<const SubscriptNode *>(node.argument(position)), true);
             else
                 value = evaluate(node.argument(position));
             if (!value.value)
@@ -2657,6 +2660,8 @@ private:
             return invertMatrix(node, arguments);
         if (id == FunctionId::AllocateByPriority)
             return evaluateAllocateByPriority(node, arguments, m_context);
+        if (id == FunctionId::AllocateAvailable)
+            return evaluateAllocateAvailable(node, arguments, m_context);
         if (arrayReduction)
             return reduce(node, arguments[0], id);
         if (id == FunctionId::Xidz || id == FunctionId::Zidz) {

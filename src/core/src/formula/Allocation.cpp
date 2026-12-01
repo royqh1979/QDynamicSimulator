@@ -60,7 +60,7 @@ std::optional<ValueView> bindView(const Value &value, const QVector<QString> &di
     return view;
 }
 
-bool appendBatchAxes(const Value &value, bool skipLast, QVector<QString> &dimensions,
+bool appendBatchAxes(const Value &value, int trailingDimensions, QVector<QString> &dimensions,
     QVector<std::size_t> &shape)
 {
     const ArrayValue *array = std::get_if<ArrayValue>(&value);
@@ -68,7 +68,7 @@ bool appendBatchAxes(const Value &value, bool skipLast, QVector<QString> &dimens
         return true;
     if (!validArray(*array))
         return false;
-    const int count = array->dimensions().size() - (skipLast ? 1 : 0);
+    const int count = array->dimensions().size() - trailingDimensions;
     for (int position = 0; position < count; ++position) {
         const QString &name = array->dimensions()[position];
         const auto existing = dimensions.indexOf(name);
@@ -176,6 +176,99 @@ std::optional<QVector<double>> allocateOne(const QVector<double> &requests,
     return output;
 }
 
+double profileAllocation(double request, const double *profile, double priority)
+{
+    const double center = profile[1];
+    const double width = profile[2];
+    if (request == 0.0)
+        return 0.0;
+    switch (static_cast<int>(profile[0])) {
+    case 1:
+        if (priority <= center - width / 2.0)
+            return request;
+        if (priority < center + width / 2.0)
+            return request * (1.0 - (priority - center + width / 2.0) / width);
+        return 0.0;
+    case 2:
+        if (priority <= center - width / 2.0)
+            return request;
+        if (priority < center)
+            return request * (1.0 - 2.0 * std::pow(priority - center + width / 2.0, 2.0) / (width * width));
+        if (priority < center + width / 2.0)
+            return 2.0 * request * std::pow(center + width / 2.0 - priority, 2.0) / (width * width);
+        return 0.0;
+    case 3:
+        return request * 0.5 * (2.0 - std::erfc((center - priority) / (std::sqrt(2.0) * width)));
+    case 4:
+        return priority < center
+            ? request * (1.0 - 0.5 * std::exp((priority - center) / width))
+            : request * 0.5 * std::exp((center - priority) / width);
+    default:
+        return std::numeric_limits<double>::quiet_NaN();
+    }
+}
+
+std::optional<QVector<double>> allocateAvailableOne(const QVector<double> &requests,
+    const QVector<double> &profiles, double available)
+{
+    if (!std::isfinite(available) || available < 0.0 || profiles.size() != requests.size() * 4)
+        return std::nullopt;
+    double total = 0.0;
+    double low = std::numeric_limits<double>::infinity();
+    double high = -std::numeric_limits<double>::infinity();
+    for (int index = 0; index < requests.size(); ++index) {
+        const double *profile = profiles.constData() + index * 4;
+        if (!std::isfinite(requests[index]) || requests[index] < 0.0
+            || !std::isfinite(profile[0]) || std::floor(profile[0]) != profile[0]
+            || profile[0] < 1.0 || profile[0] > 4.0 || !std::isfinite(profile[1])
+            || !std::isfinite(profile[2]) || profile[2] <= 0.0)
+            return std::nullopt;
+        total += requests[index];
+        low = std::min(low, profile[1] - profile[2]);
+        high = std::max(high, profile[1] + profile[2]);
+    }
+    if (!std::isfinite(total))
+        return std::nullopt;
+    if (available >= total)
+        return requests;
+    if (available == 0.0)
+        return QVector<double>(requests.size(), 0.0);
+    const auto allocationAt = [&](double priority) {
+        double result = 0.0;
+        for (int index = 0; index < requests.size(); ++index)
+            result += profileAllocation(requests[index], profiles.constData() + index * 4, priority);
+        return result;
+    };
+    bool bracketed = false;
+    for (int iteration = 0; iteration < 64; ++iteration) {
+        const bool lowEnough = allocationAt(low) >= available;
+        const bool highEnough = allocationAt(high) <= available;
+        if (lowEnough && highEnough) {
+            bracketed = true;
+            break;
+        }
+        const double distance = std::max(1.0, high - low);
+        if (!lowEnough)
+            low -= distance;
+        if (!highEnough)
+            high += distance;
+    }
+    if (!bracketed)
+        return std::nullopt;
+    for (int iteration = 0; iteration < 80; ++iteration) {
+        const double middle = (low + high) / 2.0;
+        if (allocationAt(middle) > available)
+            low = middle;
+        else
+            high = middle;
+    }
+    const double priority = (low + high) / 2.0;
+    QVector<double> output(requests.size());
+    for (int index = 0; index < requests.size(); ++index)
+        output[index] = profileAllocation(requests[index], profiles.constData() + index * 4, priority);
+    return output;
+}
+
 } // namespace
 
 EvaluationResult evaluateAllocateByPriority(const FormulaNode &node, const QVector<Value> &arguments,
@@ -194,10 +287,10 @@ EvaluationResult evaluateAllocateByPriority(const FormulaNode &node, const QVect
 
     QVector<QString> batchDimensions;
     QVector<std::size_t> batchShape;
-    if (!appendBatchAxes(arguments[4], false, batchDimensions, batchShape)
-        || !appendBatchAxes(arguments[3], false, batchDimensions, batchShape)
-        || !appendBatchAxes(arguments[1], true, batchDimensions, batchShape)
-        || !appendBatchAxes(arguments[0], true, batchDimensions, batchShape))
+    if (!appendBatchAxes(arguments[4], 0, batchDimensions, batchShape)
+        || !appendBatchAxes(arguments[3], 0, batchDimensions, batchShape)
+        || !appendBatchAxes(arguments[1], 1, batchDimensions, batchShape)
+        || !appendBatchAxes(arguments[0], 1, batchDimensions, batchShape))
         return failure(node, "ALLOCATE BY PRIORITY batch dimensions are incompatible");
     QVector<QString> outputDimensions = batchDimensions;
     outputDimensions.push_back(requests->dimensions().back());
@@ -228,6 +321,63 @@ EvaluationResult evaluateAllocateByPriority(const FormulaNode &node, const QVect
             supplyView->at(batchCoordinates));
         if (!allocated)
             return failure(node, "Invalid ALLOCATE BY PRIORITY request, width, or supply");
+        for (std::size_t index = 0; index < size; ++index)
+            output[batch * size + index] = (*allocated)[index];
+    }
+    return {Value(ArrayValue {outputDimensions, outputShape, std::move(output)}), {}, {}};
+}
+
+EvaluationResult evaluateAllocateAvailable(const FormulaNode &node, const QVector<Value> &arguments,
+    const EvaluationContext &context)
+{
+    const ArrayValue *requests = std::get_if<ArrayValue>(&arguments[0]);
+    const ArrayValue *profiles = std::get_if<ArrayValue>(&arguments[1]);
+    if (!requests || !profiles || !validArray(*requests) || !validArray(*profiles)
+        || requests->dimensions().isEmpty() || profiles->dimensions().size() < 2
+        || requests->dimensions().back() != profiles->dimensions()[profiles->dimensions().size() - 2]
+        || requests->shape().back() != profiles->shape()[profiles->shape().size() - 2]
+        || profiles->shape().back() != 4)
+        return failure(node, "ALLOCATE AVAILABLE requires requests and four-value priority profiles");
+
+    QVector<QString> batchDimensions;
+    QVector<std::size_t> batchShape;
+    if (!appendBatchAxes(arguments[2], 0, batchDimensions, batchShape)
+        || !appendBatchAxes(arguments[0], 1, batchDimensions, batchShape)
+        || !appendBatchAxes(arguments[1], 2, batchDimensions, batchShape))
+        return failure(node, "ALLOCATE AVAILABLE batch dimensions are incompatible");
+    QVector<QString> outputDimensions = batchDimensions;
+    outputDimensions.push_back(requests->dimensions().back());
+    QVector<std::size_t> outputShape = batchShape;
+    outputShape.push_back(requests->shape().back());
+    QVector<QString> profileDimensions = outputDimensions;
+    profileDimensions.push_back(profiles->dimensions().back());
+    const auto requestView = bindView(arguments[0], outputDimensions, context);
+    const auto profileView = bindView(arguments[1], profileDimensions, context);
+    const auto availableView = bindView(arguments[2], batchDimensions, context);
+    if (!requestView || !profileView || !availableView)
+        return failure(node, "ALLOCATE AVAILABLE array dimensions are incompatible");
+
+    const std::size_t size = requests->shape().back();
+    const std::size_t batches = ArrayStorage::elementCount(batchShape);
+    QVector<double> output(ArrayStorage::elementCount(outputShape), 0.0);
+    for (std::size_t batch = 0; batch < batches; ++batch) {
+        const QVector<std::size_t> batchCoordinates = ArrayStorage::coordinates(batch, batchShape);
+        QVector<std::size_t> coordinates = batchCoordinates;
+        coordinates.push_back(0);
+        coordinates.push_back(0);
+        QVector<double> requestValues(size);
+        QVector<double> profileValues(size * 4);
+        for (std::size_t index = 0; index < size; ++index) {
+            coordinates[batchDimensions.size()] = index;
+            requestValues[index] = requestView->at(coordinates);
+            for (std::size_t item = 0; item < 4; ++item) {
+                coordinates.back() = item;
+                profileValues[index * 4 + item] = profileView->at(coordinates);
+            }
+        }
+        auto allocated = allocateAvailableOne(requestValues, profileValues, availableView->at(batchCoordinates));
+        if (!allocated)
+            return failure(node, "Invalid ALLOCATE AVAILABLE request, priority profile, or availability");
         for (std::size_t index = 0; index < size; ++index)
             output[batch * size + index] = (*allocated)[index];
     }

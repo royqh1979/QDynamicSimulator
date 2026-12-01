@@ -402,7 +402,8 @@ QString normalizeExpression(const QString &expression, const QVector<Symbol> &sy
                 {QStringLiteral("VECTOR RANK"), QStringLiteral("vector_rank")},
                 {QStringLiteral("VECTOR REORDER"), QStringLiteral("vector_reorder")},
                 {QStringLiteral("INVERT MATRIX"), QStringLiteral("invert_matrix")},
-                {QStringLiteral("ALLOCATE BY PRIORITY"), QStringLiteral("allocate_by_priority")}
+                {QStringLiteral("ALLOCATE BY PRIORITY"), QStringLiteral("allocate_by_priority")},
+                {QStringLiteral("ALLOCATE AVAILABLE"), QStringLiteral("allocate_available")}
             };
             static const QVector<Symbol> lookupOperations {
                 {QStringLiteral("LOOKUP EXTRAPOLATE"), QStringLiteral("lookup_extrapolate")},
