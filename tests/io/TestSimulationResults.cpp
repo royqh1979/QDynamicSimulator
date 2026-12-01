@@ -191,6 +191,7 @@ private slots:
     void vectorSelectModel();
     void vectorOrderModel();
     void invertMatrixModel();
+    void allocateByPriorityModel();
     void delaysModel();
     void smoothModel();
     void delayXmileModel();
@@ -317,6 +318,12 @@ void TestSimulationResults::vectorOrderModel()
 void TestSimulationResults::invertMatrixModel()
 {
     verifyMdlReferenceModel(QStringLiteral(QDS_INVERT_MATRIX_MDL_PATH), QStringLiteral(QDS_INVERT_MATRIX_OUTPUT_PATH));
+}
+
+void TestSimulationResults::allocateByPriorityModel()
+{
+    verifyMdlReferenceModel(QStringLiteral(QDS_ALLOCATE_BY_PRIORITY_MDL_PATH),
+        QStringLiteral(QDS_ALLOCATE_BY_PRIORITY_OUTPUT_PATH));
 }
 
 void TestSimulationResults::delaysModel()

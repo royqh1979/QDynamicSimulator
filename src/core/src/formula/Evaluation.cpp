@@ -1,5 +1,6 @@
 #include <core/formula/Evaluation.h>
 
+#include <core/formula/Allocation.h>
 #include <core/formula/Binding.h>
 #include <core/formula/Function.h>
 #include <core/Lookup.h>
@@ -2654,6 +2655,8 @@ private:
             return vectorReorder(node, arguments);
         if (id == FunctionId::InvertMatrix)
             return invertMatrix(node, arguments);
+        if (id == FunctionId::AllocateByPriority)
+            return evaluateAllocateByPriority(node, arguments, m_context);
         if (arrayReduction)
             return reduce(node, arguments[0], id);
         if (id == FunctionId::Xidz || id == FunctionId::Zidz) {
