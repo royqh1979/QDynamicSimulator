@@ -2,7 +2,7 @@
 
 创建时间：2026-12-01 17:45:49 +0800
 
-状态：**别名优化和保守单用内联均已提交，专项与 Debug 全量通过；Release 全量仍受独立 GUI 用例阻塞。未合并或推送。**
+状态：**别名优化、保守单用内联和 inlineSafe 静态表迁移均已完成验证并提交；Release 全量仍受独立 GUI 用例阻塞。未合并或推送。**
 
 拟用分支：`refactor/expanded-formula-optimizer`；本计划阶段不创建分支或修改生产代码。
 
@@ -210,3 +210,12 @@ extra = #shared - 1
 - 宏展开专项 12/12，宏、仿真、求值和数组专项全部通过。两轮 profile 中 Scale(TIME) 约减少 25.5%，单输出和局部输出宏约减少 37%，标量状态宏进一步改善；数组状态宏无收益，编译分配增加。详见 `docs/profile/expanded-formula-optimizer.md`。
 - 第二阶段 Release `all-test-targets` 构建成功，CTest 17/18；仍仅 `connectToolTargetsFlow` 失败。Debug CTest 18/18。没有修改该 GUI 用例或隐藏失败。
 - 当前计划不再增加优化类别。第二阶段经用户批准后提交；未合并或推送。
+
+## 12. inlineSafe 签名迁移
+
+- 用户指出 `inlineFunction()` 的 FunctionId 排除表可以并入 FunctionSignature 静态查询表，并明确批准实施。
+- FunctionSignature 在 outputCount 后增加 `inlineSafe=false`，避免现有 DelayP 位置初始化把 outputCount 写入布尔字段。纯数学、数组归约和条件函数显式标记 true；随机、时间、状态、SELF 和 Lookup 保持 false。
+- Optimizer 删除整个 FunctionId 排除 switch，Reference 和 Call 直接读取签名 inlineSafe；引用次数、惰性位置和输出写回仍由 AST 上下文决定。
+- 新增纯 `Twice(ABS(-3))` 调用内联测试及单用 `Identity(RANDOM)` 参数保留测试。宏展开专项 14/14 通过。
+- 两轮同场景 profile 与迁移前持平，分配计数和 checksum 不变；不宣称此次结构迁移带来独立性能收益。
+- Release CTest 17/18，仍只有独立的 `connectToolTargetsFlow` 失败；Debug CTest 18/18。签名迁移经用户批准后提交，未合并或推送。

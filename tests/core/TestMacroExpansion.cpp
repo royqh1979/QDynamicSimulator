@@ -29,6 +29,8 @@ private slots:
     void generatedAliasChainsAreForwarded();
     void originalModelElementsAreRetained();
     void singleUsePureFormulasAreInlined();
+    void singleUsePureCallsAreInlined();
+    void singleUseRandomCallsAreRetained();
     void conditionalAndSharedArgumentsAreRetained();
     void defaultArgumentsUsePreviousParameterScope();
     void outputErrorsBelongToProducer();
@@ -226,6 +228,42 @@ void TestMacroExpansion::singleUsePureFormulasAreInlined()
     const SimulationRun run = SimulationRunner(*compiled.plan).run();
     QCOMPARE(run.status(), SimulationRunStatus::Completed);
     QCOMPARE(run.series("output"), QVector<double> {6.0});
+}
+
+void TestMacroExpansion::singleUsePureCallsAreInlined()
+{
+    Document document;
+    MacroDefinitionData twice {"Twice", {{"x", {}}}, "x * 2"};
+    QVERIFY(document.defineMacro(twice));
+    const EntityId output = document.createVariable(ElementKind::Variable);
+    document.rename(output, "output");
+    document.setEquation(output, "Twice(ABS(-3))");
+    document.setSimulationSettings({0.0, 0.0, 1.0, 1.0});
+    const SimulationCompileResult compiled = compileSimulation(document);
+    QVERIFY(compiled.plan);
+    QCOMPARE(compiled.plan->model().variables().size(), std::size_t(1));
+    QCOMPARE(SimulationRunner(*compiled.plan).run().series("output"), QVector<double> {6.0});
+}
+
+void TestMacroExpansion::singleUseRandomCallsAreRetained()
+{
+    Document document;
+    MacroDefinitionData identity {"Identity", {{"x", {}}}, "x"};
+    QVERIFY(document.defineMacro(identity));
+    const EntityId output = document.createVariable(ElementKind::Variable);
+    document.rename(output, "output");
+    document.setEquation(output, "Identity(RANDOM(0, 1))");
+    document.setSimulationSettings({0.0, 0.0, 1.0, 1.0});
+    const SimulationCompileResult compiled = compileSimulation(document);
+    QVERIFY(compiled.plan);
+    const ExpandedVariable *parameter = nullptr;
+    for (const ExpandedVariable &variable : compiled.plan->model().variables()) {
+        if (variable.nameKey().endsWith(">x"))
+            parameter = &variable;
+    }
+    QVERIFY(parameter && parameter->formula().root());
+    QCOMPARE(parameter->formula().root()->kind(), FormulaNodeKind::Call);
+    QCOMPARE(SimulationRunner(*compiled.plan).run().status(), SimulationRunStatus::Completed);
 }
 
 void TestMacroExpansion::conditionalAndSharedArgumentsAreRetained()

@@ -166,31 +166,6 @@ private:
         }
     }
 
-    bool inlineFunction(FunctionId id) const
-    {
-        switch (id) {
-        case FunctionId::Unknown:
-        case FunctionId::Exprnd:
-        case FunctionId::Lognormal:
-        case FunctionId::Normal:
-        case FunctionId::Poisson:
-        case FunctionId::Random:
-        case FunctionId::Pulse:
-        case FunctionId::PulseTrain:
-        case FunctionId::Ramp:
-        case FunctionId::Step:
-        case FunctionId::Dt:
-        case FunctionId::StartTime:
-        case FunctionId::StopTime:
-        case FunctionId::Time:
-        case FunctionId::Self:
-        case FunctionId::Lookup:
-            return false;
-        default:
-            return true;
-        }
-    }
-
     bool inlinePure(const FormulaNode *node) const
     {
         if (!node)
@@ -204,7 +179,7 @@ private:
             const auto *reference = static_cast<const ReferenceNode *>(node);
             const FunctionSignature *signature = findFunctionSignature(reference->nameKey());
             return !signature || signature->minArguments != 0 || signature->maxArguments != 0
-                || inlineFunction(signature->id);
+                || signature->inlineSafe;
         }
         case FormulaNodeKind::Unary:
             return inlinePure(static_cast<const UnaryNode *>(node)->operand());
@@ -216,7 +191,7 @@ private:
             const auto *call = static_cast<const CallNode *>(node);
             const FunctionSignature *signature = findFunctionSignature(call->nameKey());
             if (!signature || signature->stateKind != FunctionStateKind::None || call->outputCount() != 0
-                || !inlineFunction(signature->id))
+                || !signature->inlineSafe)
                 return false;
             for (std::size_t position = 0; position < call->argumentCount(); ++position) {
                 if (!inlinePure(call->argument(position)))

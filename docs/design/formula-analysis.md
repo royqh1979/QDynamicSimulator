@@ -155,6 +155,7 @@ struct FunctionSignature {
     FunctionStateKind stateKind = FunctionStateKind::None;
     bool simulationSupported = false;
     std::size_t outputCount = 0;
+    bool inlineSafe = false;
 };
 
 const FunctionSignature *findFunctionSignature(const QString &nameKey);
@@ -201,7 +202,7 @@ DependencyGraph 的边统一为 **dependency → dependent**，表示必须先�
 
 ## 8. 标量求值与共享函数注册表
 
-内置函数集中在 `Function.h/.cpp` 注册，Analysis、SimulationCompiler 和 Evaluator 都通过 `findFunctionSignature()` 查询同一份参数个数、FunctionId、FunctionStateKind 和 simulationSupported。无参数内置函数也由签名派生，不再维护独立名称集合或 FunctionCategory。别名可共享 FunctionId，但各自保留 nameKey 与 arity。注册表只描述固定语义和能力，不保存求值状态；编译和运行期不再通过 nameKey 字符串链识别具体操作。
+内置函数集中在 `Function.h/.cpp` 注册，Analysis、SimulationCompiler、Optimizer 和 Evaluator 都通过 `findFunctionSignature()` 查询同一份参数个数、FunctionId、FunctionStateKind、simulationSupported 和 inlineSafe。无参数内置函数也由签名派生，不再维护独立名称集合或 FunctionCategory。别名可共享 FunctionId，但各自保留 nameKey 与 arity。注册表只描述固定语义和能力，不保存求值状态；编译和运行期不再通过 nameKey 字符串链识别具体操作。inlineSafe 只表示函数结果可参与单用纯表达式内联，调用次数、惰性位置和输出写回仍由 Optimizer 按 AST 上下文判断。
 
 `Evaluation.h/.cpp` 提供不依赖 Document 或 Qt UI 的同步标量求值，可使用 QtCore 容器：
 

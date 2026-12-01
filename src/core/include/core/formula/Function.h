@@ -78,6 +78,7 @@ struct FunctionSignature {
     FunctionStateKind stateKind = FunctionStateKind::None;
     bool simulationSupported = false;
     std::size_t outputCount = 0;
+    bool inlineSafe = false;
 };
 
 const FunctionSignature *findFunctionSignature(const QString &nameKey);
