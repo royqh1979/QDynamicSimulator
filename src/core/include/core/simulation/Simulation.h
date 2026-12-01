@@ -63,8 +63,8 @@ public:
     const QVector<QString> &dimensions() const { return m_dimensions; }
     const QVector<std::size_t> &shape() const { return m_shape; }
     std::size_t count() const { return m_count; }
-    std::size_t physicalIndex(std::size_t logicalFlat) const { return m_physicalIndices[logicalFlat]; }
-    std::optional<std::size_t> physicalIndex(const QVector<std::size_t> &indices) const;
+    std::size_t flatIndex(std::size_t logicalFlat) const { return logicalFlat; }
+    std::optional<std::size_t> flatIndex(const QVector<std::size_t> &indices) const;
 
 private:
     friend SimulationCompileResult compileSimulation(const Document &document, quint64 simulationRevision);
@@ -73,7 +73,6 @@ private:
     QVector<QString> m_dimensions;
     QVector<std::size_t> m_shape;
     QVector<std::size_t> m_strides;
-    QVector<std::size_t> m_physicalIndices;
     std::size_t m_count;
 };
 
@@ -81,6 +80,7 @@ struct FlowRatePlan {
     StateSlot flow = 0;
     bool subtract = false;
     bool compatible = true;
+    QVector<std::size_t> valueMapping;
 };
 
 struct StockFlows {
@@ -180,7 +180,6 @@ private:
     SimulationRunStatus m_status = SimulationRunStatus::Failed;
     SimulationSettings m_settings;
     QVector<double> m_times;
-    bool m_canonicalArrayStorage = false;
     struct VariableHistory {
         QVector<double> scalar;
         QVector<ArrayValue> array;

@@ -180,7 +180,6 @@ struct EvaluationContext {
     double inputDt = 1.0;
     double startTime = 0.0;
     double stopTime = 0.0;
-    ArrayStorage::Order arrayStorageOrder = ArrayStorage::Order::Logical;
     bool initialization = false;
     VariableReader readVariable;
     StateReader readState;

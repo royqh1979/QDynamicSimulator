@@ -26,7 +26,6 @@ struct Scenario {
     bool arrayResult = true;
     double expected = std::numeric_limits<double>::quiet_NaN();
     QVector<double> expectedValues;
-    bool canonical = false;
 };
 
 } // namespace
@@ -101,21 +100,18 @@ int main(int argc, char **argv)
     }
     const ArrayValue left {{"m", "n"}, {3, static_cast<std::size_t>(arraySize)}, leftValues};
     const ArrayValue right {{"n", "m"}, {static_cast<std::size_t>(arraySize), 3}, rightValues};
-    const ArrayValue canonicalRight {{"n", "m"}, {static_cast<std::size_t>(arraySize), 3},
-        ArrayStorage::physicalValues(rightValues, {"n", "m"},
-            {static_cast<std::size_t>(arraySize), 3}, ArrayStorage::Order::Canonical)};
     QVector<double> expectedMatrix;
     for (const double value : leftValues)
         expectedMatrix.push_back(value * 2.0);
     EvaluationContext context;
     context.readDimension = [&document](const QString &name) { return document.findDimension(name); };
-    context.readVariable = [&context, &input, &left, &right, &canonicalRight](const QString &name) -> std::optional<Value> {
+    context.readVariable = [&input, &left, &right](const QString &name) -> std::optional<Value> {
         if (name == "input")
             return input;
         if (name == "left")
             return left;
         if (name == "right")
-            return context.arrayStorageOrder == ArrayStorage::Order::Canonical ? canonicalRight : right;
+            return right;
         return std::nullopt;
     };
     const double inputSum = arraySize * (arraySize + 1.0) / 2.0;
@@ -126,14 +122,11 @@ int main(int argc, char **argv)
         {"array_broadcast", "input + 1", true, inputSum + arraySize},
         {"array_binary_same", "input + input", true, 2.0 * inputSum},
         {"array_subscript", "input[2]", false, 2.0},
-        {"array_binary_reordered", "left + right", true, matrixSize * (matrixSize + 1.0), expectedMatrix},
-        {"array_binary_reordered_canonical", "left + right", true, matrixSize * (matrixSize + 1.0),
-            expectedMatrix, true}
+        {"array_binary_reordered", "left + right", true, matrixSize * (matrixSize + 1.0), expectedMatrix}
     };
     QTextStream out(stdout);
     out << "scenario,iterations,array_size,total_ms,ns_per_iteration,checksum,allocations,allocated_bytes\n";
     for (const Scenario &scenario : scenarios) {
-        context.arrayStorageOrder = scenario.canonical ? ArrayStorage::Order::Canonical : ArrayStorage::Order::Logical;
         const Formula formula = analyzeFormula(scenario.equation);
         if (!formula.root() || !formula.issues().isEmpty())
             return 4;

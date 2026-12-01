@@ -17,7 +17,7 @@ Array 不是一种单一操作。至少要区分：
 
 ArrayData 包含有序 dimensions、shape 和行主序 values。维度长度必须等于 shape 长度，values 元素数等于各维长度乘积。
 
-公开 ArrayValue 和通用求值默认使用上述逻辑行主序。仿真内部则由 EvaluationContext 标记 Canonical 物理存储：dimensions/shape 仍保持声明顺序，values 按维度 nameKey 的稳定排序存放。ArrayStorage 统一提供逻辑坐标、物理下标和双向值转换；一维或已排序维度直接使用恒等布局，不为每个 ArrayData 增加布局元数据。SimulationPlan 为每个变量预计算逻辑 flat 到物理 flat 的映射，Run 查询在非恒等布局时恢复逻辑行主序。具体迁移和性能审查见 [仿真数组物理布局规范化计划](../history/2026-11-29-canonical-array-storage-done.md)。
+ArrayValue 和全部求值路径统一使用上述逻辑行主序。ArrayStorage 只提供逻辑坐标、flat、strides、相同布局判断、兼容维度判断和必要的异序重排；不存在另一套 Canonical 物理存储或 Run 输出转换。布局缓存只用于减少重复坐标计算，不是值语义的一部分。
 
 示例：
 
@@ -157,7 +157,7 @@ values     = [10, 30, 50, 20, 40, 60]
 A + B = [11, 22, 33, 44, 55, 66]
 ```
 
-维度集合不同或形状不兼容时报错，不按照位置猜测，也不隐式引入 sub-range。通用 Logical 求值仍按此映射重排；仿真 Canonical 求值中，相同维度集合已具有相同物理布局，可以直接共享 flat，不再为 A+B 反复分配重排数组。
+维度集合不同或形状不兼容时报错，不按照位置猜测，也不隐式引入 sub-range。相同顺序直接共享 flat；不同顺序按维度名映射并重排。通用求值和仿真使用同一逻辑语义，Stock/Flow 的局部映射在编译期建立，不要求全局改变数组物理顺序。
 
 ### 4.5 固定标量下标
 
@@ -225,7 +225,7 @@ Values = [1, 2, 3]
 
 输入参数统一采用赋值语义：实参表达式在规定求值点计算一次，所得 Value 赋给形参变量。标量复制 double；数组复制 ArrayValue 句柄。参数只携带 caller 的 evaluationDimensions，不继承 LHS 的 assignment 目标；参数整体求值后直接保存自身 double/ArrayValue，标量广播只发生在宏主结果或最终目标写入时。
 
-Simulation 对公式根节点为直接变量引用、且没有显式元素方程的数组执行整数组赋值，不再逐元素重建数据。dimensions 和 shape 完全相同时共享整个 ArrayData；异序但 Canonical 布局兼容时保留目标 dimensions/shape，只共享 values 的 QVector 数据。标量引用仍按目标 shape 广播，不兼容维度继续报错。
+Simulation 对公式根节点为直接变量引用、且没有显式元素方程的数组执行整数组赋值，不再逐元素重建数据。dimensions 和 shape 完全相同时共享整个 ArrayData；异序但维度兼容时保留目标 dimensions/shape，并按逻辑顺序重排 values。标量引用仍按目标 shape 广播，不兼容维度继续报错。
 
 Lookup 等后处理需要修改直接赋值结果时，通过非 const `values()` 触发 COW，不得反写源变量或已发布历史。复杂表达式和显式元素方程继续使用逐元素求值；move、表达式内联和常量调度不属于这一基础规则。
 
@@ -248,7 +248,7 @@ t=1 -> [2, 3]
 
 STEP、PULSE、PULSE TRAIN、RAMP 和随机分布函数通过统一 ArrayElementView 逐元素读取参数。标量参数直接读取，相同布局直接寻址，不同布局使用重排映射，不为每个元素生成完整广播数组。
 
-随机函数逐元素调用分布函数，不复制首元素；同一 Stream 按逻辑行主序的实际调用顺序取样，物理布局变化不得改变随机序列。SUM/MEAN/STDDEV、RANK 及次级排序同样先恢复逻辑次序，避免改变浮点累加或同值排名。
+随机函数逐元素调用分布函数，不复制首元素；同一 Stream 按逻辑行主序的实际调用顺序取样。SUM/MEAN/STDDEV、RANK 及次级排序直接使用同一逻辑次序，避免改变浮点累加或同值排名。
 
 ### 4.11 Delay 的当前元素与内部状态访问
 
@@ -289,8 +289,8 @@ output = pipe[pointer]
 
 数组 Stock 的每个元素独立保存状态，Flow 累加到对应 Stock 元素：
 
-- 相同维度集合在 Canonical 物理布局下使用直接 flat，包括声明顺序不同的 Stock/Flow；
-- 维度集合或形状不兼容时拒绝，不再保留运行期重排 mapping；
+- 相同维度顺序的 Stock/Flow 使用直接 flat；声明顺序不同但兼容时使用编译期保存的局部映射；
+- 维度集合或形状不兼容时拒绝，映射不运行期重复创建；
 - 标量 Flow 累加到 Stock 全部元素；
 - 不兼容布局以 `incompatible-stock-flow` 失败。
 
@@ -462,7 +462,7 @@ DELAY N/SMOOTH N 输出在一个 Time Step 内冻结，只使用 K1 推进一次
 | --- | --- | --- | --- |
 | 标量数组直接运算 | `A+1`、`2*A` | 单一线性循环，反复使用标量 | 不需要数组参数视图或坐标 |
 | 同布局数组直接运算 | `A+A`、一元、数组条件 | 共享 flat 的线性循环 | 不需要 optional 和重排映射 |
-| Logical 重排数组运算 | `A+B` | 建立映射后线性计算；Canonical 同维度集合直接 flat | 通用求值需要映射，仿真内部不重复重排 |
+| 异序数组运算 | `A+B` | 按维度名建立映射后线性计算 | 通用求值需要映射，Stock/Flow 在 Plan 中固定局部映射 |
 | 可失败 mapped 运算 | RANDOM、Lookup、非法参数 | 统一错误处理，直接/重排分别访问 | 与无错误 double 运算的结果包装不同 |
 | 归约 | SUM/MEAN/MAX、切片 SUM | 直接累加；切片按映射访问 | 不产生输出数组，不能套用输出路径 |
 | 排序 | RANK | 独立排序与次级对齐 | O(N log N)，不是普通逐元素循环 |
@@ -479,7 +479,7 @@ DELAY N/SMOOTH N 输出在一个 Time Step 内冻结，只使用 K1 推进一次
 - 一元、二元和数组条件可共享直接访问策略，仅 operation 不同。
 - 时间函数和随机函数可共享可失败 mapped 策略，但不必与普通 double 运算共享结果包装。
 - SUM/MEAN/MAX 可共享归约遍历；STDDEV 的额外遍历应按算法处理，不为形式统一改变。
-- 相同维度集合的 Stock/Flow 在 Canonical 物理布局下共享直接累加，不再保留另一套重排映射。
+- 相同维度顺序的 Stock/Flow 共享直接累加；异序 Stock/Flow 只保存编译期局部映射，不引入另一套数组值表示。
 - Delay 的 Material/Information 可共享槽定位，但时间历史和输出公式必须分别保持。
 - 所有路径共享维度校验、错误语义、ArrayValue 所有权、输出发布和参考测试。
 

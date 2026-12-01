@@ -62,10 +62,10 @@ stock'(t) = sum(inflow values) - sum(outflow values)
 ### 3.3 数组执行
 
 - 数组 ModelElement 使用与标量相同的初始化/运行期拓扑顺序。Apply-to-All 和逐元素方程均按当前下标求值：Apply-to-All 遍历维度笛卡尔积并设置 `EvaluationScope.dimensions/indices/self`，显式 `ArrayElementFormula` 使用其保存的下标。公式返回整体 ArrayValue 时也按当前下标提取，不把整组值误赋给单个元素。
-- SimulationPlan 自持有每个数组变量的 ArrayLayout，编译期固定逻辑 dimensions/shape、物理 strides、逻辑 flat 到物理 flat 映射和元素数。物理顺序按维度 nameKey 稳定排序，逻辑声明顺序不变。Apply-to-All 在 Scope.indices 中按逻辑里程表递增，同时通过 Plan 映射写物理槽，不为每个元素重新计算 strides 或分配坐标 QVector；显式元素使用预计算物理 strides 定位。Plan 不因此持有 Formula/AST/Document 指针。
-- 数组 Stock 的每个元素是独立状态，具有独立初值、净流量和 Euler/RK4 阶段值。数组 Flow 可以返回标量或与 Stock 兼容的 ArrayValue；标量按 Stock 全部元素广播，相同维度集合的数组在统一物理布局下直接逐元素累加。缺少维度、维度数不同或形状不兼容时以 `incompatible-stock-flow` 失败，不按位置猜测。
+- SimulationPlan 自持有每个数组变量的 ArrayLayout，编译期固定逻辑 dimensions/shape、行主序 strides 和元素数。Apply-to-All 在 Scope.indices 中按逻辑里程表递增并写逻辑 flat；显式元素使用预计算 strides 定位。Plan 不因此持有 Formula/AST/Document 指针，也不存在 Canonical 物理模式。
+- 数组 Stock 的每个元素是独立状态，具有独立初值、净流量和 Euler/RK4 阶段值。数组 Flow 可以返回标量或与 Stock 兼容的 ArrayValue；标量按 Stock 全部元素广播，同顺序数组直接逐元素累加，异序兼容数组使用编译期局部映射。缺少维度、维度数不同或形状不兼容时以 `incompatible-stock-flow` 失败，不按位置猜测。
 - `Value=std::variant<double,ArrayValue>` 同时用于变量状态和净流量。标量保持原有逐元素一次求值路径；数组值检查形状、元素数及所有元素的有限性。数组维度或元素数溢出、非有限值和求值顺序错误均不得替换为零。
-- `SimulationRun::series(nameKey)` 继续只返回标量序列，`arraySeries(nameKey)` 返回按采样时间排列的 ArrayValue；两者均返回 QVector 值，未知 nameKey、类型不符或零样本统一表现为空容器，变量存在性由 RunVariableInfo 元数据表达。Run 内部保存规范物理布局，查询时对非恒等布局恢复声明顺序的逻辑行主序；一维及已排序布局不创建转换数组。现有 Graph/Table/Causes Strip 因没有标量序列而跳过数组，数组结果 UI 另行设计，不把数组首元素伪装成标量曲线。
+- `SimulationRun::series(nameKey)` 继续只返回标量序列，`arraySeries(nameKey)` 返回按采样时间排列的 ArrayValue；两者均返回 QVector 值，未知 nameKey、类型不符或零样本统一表现为空容器，变量存在性由 RunVariableInfo 元数据表达。Run 内部和查询结果均使用声明顺序的逻辑行主序，不需要输出转换。现有 Graph/Table/Causes Strip 因没有标量序列而跳过数组，数组结果 UI 另行设计，不把数组首元素伪装成标量曲线。
 - 首批数组执行覆盖 Apply-to-All、显式元素方程、数组 Stock/Flow/Variable、标量广播、维度重排、Euler/RK4、守恒和失败前缀。展开宏的数组元素拥有独立状态。Vensim `:EXCEPT:` 混合分片、Lookup/Data 和数组图表不属于本阶段。
 
 ## 4. 仿真设置与持久化
@@ -145,10 +145,10 @@ SimulationRun                     一次运行的完整不可变记录
 固定布局与无分配遍历、普通公式引用预绑定、Stock/Flow 布局对齐及单次运行 Context 复用均已实现。对象结构与基线见 [仿真执行计划性能重构方案](../history/2026-11-28-simulation-execution-plan-done.md)：
 
 - SimulationPlan 包含 ExpandedModel、CompiledFormula、ArrayLayout 和 Stock/Flow 对齐的完整执行描述；全部执行数据由 Plan 自持有并在编译发布后不可变。宏调用已在展开期消除，Lookup 绑定只指向 Plan 内 LookupDefinition。
-- ArrayLayout 固定逻辑 dimensions/shape、物理 strides、逻辑到物理 flat 映射和元素数；StockRatePlan 固定 Flow 方向及物理布局兼容性。它们是编译结果，不是运行期可变缓存。
+- ArrayLayout 固定逻辑 dimensions/shape、行主序 strides 和元素数；FlowRatePlan 固定 Flow 方向、兼容性及异序局部映射。它们是编译结果，不是运行期可变缓存。
 - 全局变量、Dimension、DimensionElement、TIME/DT/STARTTIME/STOPTIME/PI/INF 和调用在编译时转换为显式绑定节点，取代 ReferenceBinding；SELF 仿真仍明确拒绝。宏参数、内部变量和输出在展开后同样按 StateSlot 读取，不再存在宏局部 Frame 或运行时名称查找。
 - 内置函数注册项直接提供 FunctionId、FunctionStateKind 和 simulationSupported。运行期按 FunctionId 执行具体操作，按 CallTargetKind/FunctionStateKind 选择调用与状态协议，不再进行字符串函数分派。
-- 每个 FlowRatePlan 固定 Flow、加减方向和兼容性。相同维度集合在 Canonical 物理布局下直接平铺，不再保存重排映射；不兼容布局保留运行时 `incompatible-stock-flow` 和失败前缀，不改写成编译失败。
+- 每个 FlowRatePlan 固定 Flow、加减方向、兼容性和异序局部映射。相同维度顺序直接平铺，异序兼容时按映射累加；不兼容布局保留运行时 `incompatible-stock-flow` 和失败前缀，不改写成编译失败。
 - Plan 为全部可输出模型变量分配固定 StateSlot，保留 `QHash<EntityId,StateSlot>` 仅用于编译绑定和外部身份边界；初始化/运行期顺序、BoundReferenceNode、Stock/Flow 和显式积分 owner 都保存 slot。每个 Run 的当前 DT、下一 DT、RK4 阶段及 NetRateResult 使用同布局连续 Value 容器，读写不再按 EntityId 查询。Release 依赖私有 Plan 的拓扑和失败即停止保证先写后读；Debug 以 initialized + Q_ASSERT 检查该内部不变量。
 - SimulationRun 的标量/数组历史及变量元数据使用与 Plan 相同的 slot 下标，采样直接写入 `histories[slot]`，不另做 EntityId 历史表查询。StateSlot 不进入持久化、跨 Run 身份或公开结果接口；公开查询仍使用 nameKey，并在访问边界定位 slot。
 - EvaluationContext 拥有 ValueArena 和 ExecutionStack，二者随单次 run() 复用，不写回 Plan、不跨 Run/Worker。ValueArena 只保存固定全局阶段区，按 Plan 变量数一次分配。ExecutionStack 只保存内置函数的直接 Value 参数并管理 entrySP，不再保存宏 Frame、ValueSlot 或输出别名；容量溢出明确报错。每次 evaluate 只更新 time、实际 DT、stateBase 和当前 target，每个变量仍清空并重设 scope。绑定 AST 不再需要运行期宏 reader 或名称引用 reader。

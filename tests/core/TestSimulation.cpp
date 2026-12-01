@@ -148,7 +148,7 @@ private slots:
     void arrayElementEquationsAndBroadcast();
     void arrayRungeKutta4AndConservation();
     void arrayDimensionReordering();
-    void canonicalArrayStorageSemantics();
+    void arrayStorageSemantics();
     void arrayDimensionFailures();
     void rungeKutta4();
     void rungeKutta4StageFailure();
@@ -915,7 +915,7 @@ void TestSimulation::arrayDimensionReordering()
     QCOMPARE(flows.at(0).values(), (QVector<double> {1.0, 2.0, 3.0, 4.0}));
 }
 
-void TestSimulation::canonicalArrayStorageSemantics()
+void TestSimulation::arrayStorageSemantics()
 {
     Document document;
     document.defineDimension("A", 2);

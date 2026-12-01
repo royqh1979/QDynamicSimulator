@@ -330,7 +330,7 @@ ArrayValue 的维度长度等于 shape 长度，元素数等于各维长度乘�
 
 Delay 与 mapped functions 共用 Evaluator 内部的短寿命 ArrayElementView：参数只求值一次，维度映射在视图创建时建立，按 flat index 或已有坐标只读访问。相同布局直接行主序寻址，不分配映射或 strides；不同布局按维度名重排。读取当前元素不再重复求值 AST 或生成完整广播数组；只有真正产生数组结果时才分配 ArrayData。
 
-仿真 EvaluationContext 使用 Canonical 物理存储时，逻辑 dimensions/shape 不变，values 按维度 nameKey 排序。相同维度集合直接共享物理 flat；坐标访问经 ArrayStorage 映射，非恒等布局的输出和归约/RANK/随机取样恢复逻辑次序。通用 evaluateFormula 默认 Logical，行为不变。
+通用求值和仿真统一使用逻辑行主序，EvaluationContext 不包含物理存储模式。相同维度顺序直接共享 flat；不同顺序按维度名映射。输出、归约/RANK 和随机取样不需要物理顺序恢复。
 
 单参数 MAX/MIN、SUM、MEAN、STDDEV 对切片归约为 double，STDDEV 使用总体标准差（除以 N）；SIZE 返回元素数。RANK 返回按行主序平坦位置，可选次级排序数组先按维度名对齐。整体求值可直接计算普通 Apply-to-All 数组运算；需要按当前元素归约的公式由调用方设置 scope.indices 逐点调用，后续执行器负责遍历，不在 Evaluator 内隐藏循环状态。
 
