@@ -34,6 +34,7 @@ private slots:
     void allocateByPriority();
     void allocateAvailable();
     void allocPMarketP();
+    void demandAtPrice();
     void arrayLiterals();
     void conditionsAndErrors();
 
@@ -440,6 +441,35 @@ void TestArrayEvaluation::allocPMarketP()
     QVERIFY(!evaluate("MARKETP(A, B, 4, 1, 1)").value);
     QVERIFY(!evaluate("MARKETP(A, B, 3, 0, 1)").value);
     QVERIFY(!evaluate("MARKETP(A, B, 3, 1, -1)").value);
+}
+
+void TestArrayEvaluation::demandAtPrice()
+{
+    context.scope.dimensions = {"location", "n"};
+    if (!document.findDimension("Profile"))
+        document.defineDimension("Profile", 4);
+    setArray("a", {"location"}, {3}, {500, 300, 750});
+    const QVector<double> multipliers {1.0, 0.75, 0.875, 0.5, 0.5, 0.25};
+    for (int type = 0; type <= 5; ++type) {
+        const double extra = type == 5 ? 2.0 : 0.0;
+        double price = 1.5;
+        if (type == 0)
+            price = 100.0;
+        else if (type == 3 || type == 4)
+            price = 2.0;
+        else if (type == 5)
+            price = 4.0;
+        QVector<double> values;
+        for (int index = 0; index < 3; ++index)
+            values << type << 2.0 << (type == 5 ? 1.0 : 2.0) << extra;
+        setArray("b", {"location", "profile"}, {3, 4}, values);
+        expectArray(evaluate(QStringLiteral("DEMAND_AT_PRICE(A, B, %1)").arg(price)), {"location"}, {3},
+            {500 * multipliers[type], 300 * multipliers[type], 750 * multipliers[type]});
+    }
+    setArray("b", {"location", "profile"}, {3, 4}, {6, 2, 1, 0, 0, 2, 1, 0, 0, 2, 1, 0});
+    QVERIFY(!evaluate("DEMAND_AT_PRICE(A, B, 1)").value);
+    setArray("a", {"location"}, {3}, {500, -300, 750});
+    QVERIFY(!evaluate("DEMAND_AT_PRICE(A, B, 1)").value);
 }
 
 void TestArrayEvaluation::arrayLiterals()

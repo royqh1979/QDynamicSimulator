@@ -28,7 +28,7 @@
 - Lookup 调用：WITH LOOKUP、LOOKUP AREA、LOOKUP BACKWARD、LOOKUP FORWARD、LOOKUP EXTRAPOLATE 已实现；LOOKUP INVERT、LOOKUP SLOPE 及其 NA/外推边界待 Data/NA 协议。
 - 向量：VECTOR ELM MAP、VECTOR LOOKUP mode 0–4、7、VECTOR SELECT、VECTOR SORT ORDER、VECTOR RANK、VECTOR REORDER 已实现；VECTOR LOOKUP 的 mode 5、6、8、9 因 `:NA:` 协议移入 Data 阶段。
 - 矩阵：INVERT MATRIX 已实现，使用带部分主元的 Gauss–Jordan 求逆，支持末两维批量方阵；属于纯计算，不引入 Run 状态。
-- 分配：ALLOCATE BY PRIORITY 和 ALLOCATE AVAILABLE 的连续矩形/三角/正态/指数 profile 已实现并通过 SDXorg Vensim 与 PySD 对照。ALLOCATE AVAILABLE 的 `ptype+10` 整数变体待协议确认；ALLOC P 和 MARKETP 已按 Wood 矩形面积算法实现。其它财务与市场函数继续按各自协议实施。
+- 分配与市场：ALLOCATE BY PRIORITY、ALLOCATE AVAILABLE 的连续 profile、ALLOC P、MARKETP、DEMAND AT PRICE 已实现。ALLOCATE AVAILABLE 的 `ptype+10` 整数变体待协议确认。
 
 这些通常不需要 CachedValue、Delay 或历史状态。`inlineSafe` 只能在结果完全由当前参数和不可变定义决定时设置；外部 Data、时间、随机和状态函数不得因加入注册表而自动标记。
 
@@ -43,6 +43,9 @@
 | DELAY MATERIAL / DELAY INFORMATION | 各自的物料/信息历史与可变延迟协议 | 先审计能否扩展现有 DelayPlan，不因名称含 DELAY 就直接复用 Fixed/N |
 | DELAY PROFILE | 按 Lookup 分布形成延迟输出，需要分布、历史与初始化 | 可在同一 Delay 协议上扩展，但不能伪造为固定延迟 |
 | DELAY BATCH / DELAY CONVEYOR | 批次、传送带内容、泄漏、在制量和推进 | 属于 QueueState/Conveyor，不是普通 Delay N |
+| DEPRECIATE BY SCHEDULE / STRAIGHTLINE | 投资流历史、财期累计、初始化与整步提交 | 具有 Level/历史状态，不是普通纯函数 |
+| NPV / NPVE | 累计现金流和折现因子积分状态 | 可复用 IntegratedState 内核，但不能按当前输入直接求值 |
+| INTERNAL RATE OF RETURN | 保存全部现金流、财期聚合、求解与 `:NA:` | 需要独立历史/求解协议，不是普通纯函数 |
 | QUEUE FIFO / QUEUE FIFO ATTRIB | 队列内容、年龄、属性、初始分布和输入/输出推进 | 独立 QueueState |
 | QUEUE AGE/ATTRIB 查询 | 读取队列年龄、属性、范围、均值、最老项和数量 | 查询必须读取同一 Run 的队列状态，不另建缓存副本 |
 
@@ -62,7 +65,7 @@
 
 - SIMULTANEOUS：隐式方程求解和自引用断环；需要求解工作区、收敛/失败协议。
 - FIND ZERO：向量求根、Broyden 工作区、初始解及方法语义；需审计是否跨 DT 保留上次解/Jacobian，不能预设为纯函数。
-- DEPRECIATE、NPV/NPVE、INTERNAL RATE OF RETURN、DEMAND AT PRICE、财务/市场/RC 等：按实际模型需求排期，不与核心函数混批。
+- DEMAND AT PRICE 已实现。DEPRECIATE、NPV/NPVE、INTERNAL RATE OF RETURN 已移入状态/历史表；财务/市场/RC 等其它扩展按实际模型需求排期，不与核心函数混批。
 
 ## 3. 推荐推进顺序
 

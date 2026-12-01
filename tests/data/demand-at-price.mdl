@@ -1,0 +1,42 @@
+{UTF-8}
+quantity[D]=
+    500,300
+    ~    dmnl
+    ~    |
+
+profile[Type,D,P]=
+    0.0,2.0,1.0,2.0;    0.0,2.0,1.0,2.0;
+    1.0,2.0,1.0,0.0;    1.0,2.0,1.0,0.0;
+    2.0,2.0,1.0,0.0;    2.0,2.0,1.0,0.0;
+    3.0,2.0,1.0,0.0;    3.0,2.0,1.0,0.0;
+    4.0,2.0,1.0,0.0;    4.0,2.0,1.0,0.0;
+    5.0,2.0,1.0,2.0;    5.0,2.0,1.0,2.0;
+    ~    dmnl
+    ~    |
+
+price[Type]=
+    1,1.5,2,2.5,3,4
+    ~    dmnl
+    ~    |
+
+result[Type,D]=
+    DEMAND AT PRICE(quantity[D],profile[Type,D,1],price[Type])
+    ~    dmnl
+    ~    |
+
+Type: T0,T1,T2,T3,T4,T5
+    ~    ~
+    ~    |
+
+D: D1,D2
+    ~    ~
+    ~    |
+
+P: ptype,ppriority,pwidth,pextra
+    ~    ~
+    ~    |
+
+FINAL TIME=0~~|
+INITIAL TIME=0~~|
+SAVEPER=1~~|
+TIME STEP=1~~|

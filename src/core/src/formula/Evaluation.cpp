@@ -2637,7 +2637,7 @@ private:
                 value = vectorMapSource(node.argument(position), vectorBase);
             else if (position == 0 && id == FunctionId::VectorLookup)
                 value = vectorLookupSource(node.argument(position));
-            else if (position == 1 && id == FunctionId::AllocateAvailable
+            else if (position == 1 && (id == FunctionId::AllocateAvailable || id == FunctionId::DemandAtPrice)
                 && node.argument(position)->kind() == FormulaNodeKind::Subscript)
                 value = subscript(*static_cast<const SubscriptNode *>(node.argument(position)), true);
             else if (position < 2 && id == FunctionId::MarketP
@@ -2669,6 +2669,8 @@ private:
             return evaluateAllocP(node, arguments, m_context);
         if (id == FunctionId::MarketP)
             return evaluateMarketP(node, arguments, m_context);
+        if (id == FunctionId::DemandAtPrice)
+            return evaluateDemandAtPrice(node, arguments, m_context);
         if (arrayReduction)
             return reduce(node, arguments[0], id);
         if (id == FunctionId::Xidz || id == FunctionId::Zidz) {

@@ -559,6 +559,10 @@ int main(int argc, char **argv)
             << QString::number(elapsedNs / double(iterations), 'f', 3) << ','
             << QString::number(checksum / iterations, 'g', 17) << ',' << readsPerIteration << "\n";
     }
+    if (const int status = profileVector(QStringLiteral("demand_at_price"),
+            analyzeFormula("DEMAND_AT_PRICE(input, profile_input, " + QString::number(arraySize / 2.0) + ")"),
+            inputSum / 2.0, 2))
+        return status;
     {
         const Formula formula = analyzeFormula("VECTOR_SELECT(input[N!], input[N!], 0, 0, 0)");
         const int readsBefore = inputReads;

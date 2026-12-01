@@ -99,6 +99,8 @@ target_compile_definitions(test-simulation-results PRIVATE
     QDS_ALLOCATE_AVAILABLE_OUTPUT_PATH="${CMAKE_SOURCE_DIR}/3rdparty/test-models/tests/allocate_available/output.tab"
     QDS_ALLOC_P_MARKETP_MDL_PATH="${CMAKE_SOURCE_DIR}/tests/data/alloc-p-marketp.mdl"
     QDS_ALLOC_P_MARKETP_OUTPUT_PATH="${CMAKE_SOURCE_DIR}/tests/data/alloc-p-marketp-output.csv"
+    QDS_DEMAND_AT_PRICE_MDL_PATH="${CMAKE_SOURCE_DIR}/tests/data/demand-at-price.mdl"
+    QDS_DEMAND_AT_PRICE_OUTPUT_PATH="${CMAKE_SOURCE_DIR}/tests/data/demand-at-price-output.csv"
     QDS_DELAYS_MDL_PATH="${CMAKE_SOURCE_DIR}/3rdparty/test-models/tests/delays/test_delays.mdl"
     QDS_DELAYS_OUTPUT_PATH="${CMAKE_SOURCE_DIR}/3rdparty/test-models/tests/delays/output.tab"
     QDS_SMOOTH_MDL_PATH="${CMAKE_SOURCE_DIR}/3rdparty/test-models/tests/smooth/test_smooth.mdl"
