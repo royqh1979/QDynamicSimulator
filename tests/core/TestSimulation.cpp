@@ -159,6 +159,7 @@ private slots:
     void boundAstOwnershipAndMacroRecursion();
     void lookupDefinitions();
     void lookupSimulation();
+    void lookupOperations();
     void timeFunctionBoundaries();
     void randomFunctionsReproducibility();
     void randomFunctionDistributionsAndErrors();
@@ -1346,6 +1347,57 @@ void TestSimulation::lookupSimulation()
     QCOMPARE(arrayRun.arraySeries("called").front().values(), (QVector<double> {2.0, 2.0}));
     QCOMPARE(arrayRun.arraySeries("inlined").front().values(), (QVector<double> {3.0, 3.0}));
     QCOMPARE(arrayRun.arraySeries("input").front().values(), (QVector<double> {1.0, 1.0}));
+}
+
+void TestSimulation::lookupOperations()
+{
+    Document document;
+    const EntityId lookup = document.createLookup();
+    document.rename(lookup, "Table");
+    document.setLookup(lookup, LookupDefinition::create({0.0, 1.0, 2.0}, {1.0, 1.0, 2.0}, LookupKind::Continuous));
+    const auto add = [&document](const QString &name, const QString &equation) {
+        const EntityId id = document.createVariable(ElementKind::Variable);
+        document.rename(id, name);
+        document.setEquation(id, equation);
+    };
+    add("forward", "lookup_forward(Table, 1.5)");
+    add("backward", "lookup_backward(Table, 1.5)");
+    add("extrapolate", "lookup_extrapolate(Table, 2.5)");
+    add("area", "lookup_area(Table, 0.5, 2.5)");
+    add("outside", "lookup_area(Table, 2, 4)");
+    document.setSimulationSettings({0.0, 0.0, 1.0, 1.0});
+    const SimulationRun run = runModel(document);
+    QCOMPARE(run.status(), SimulationRunStatus::Completed);
+    QCOMPARE(run.series("forward"), QVector<double> {2.0});
+    QCOMPARE(run.series("backward"), QVector<double> {1.0});
+    QCOMPARE(run.series("extrapolate"), QVector<double> {2.5});
+    QCOMPARE(run.series("area"), QVector<double> {3.0});
+    QCOMPARE(run.series("outside"), QVector<double> {4.0});
+
+    Document array;
+    array.defineDimension("N", 2);
+    const EntityId arrayLookup = array.createLookup();
+    array.setLookup(arrayLookup, LookupDefinition::create({0.0, 1.0, 2.0}, {1.0, 1.0, 2.0}, LookupKind::Continuous));
+    const EntityId input = array.createVariable(ElementKind::Variable);
+    array.rename(input, "input");
+    array.setDimensions(input, {"N"});
+    array.setEquation(input, "0.5,1.5");
+    const EntityId output = array.createVariable(ElementKind::Variable);
+    array.rename(output, "output");
+    array.setDimensions(output, {"N"});
+    array.setEquation(output, "lookup_forward(Lookup1, input)");
+    array.setSimulationSettings({0.0, 0.0, 1.0, 1.0});
+    const SimulationRun arrayRun = runModel(array);
+    QCOMPARE(arrayRun.status(), SimulationRunStatus::Completed);
+    QCOMPARE(arrayRun.arraySeries("output").front().values(), (QVector<double> {1.0, 2.0}));
+
+    Document invalid;
+    const EntityId ordinary = invalid.createVariable(ElementKind::Variable);
+    invalid.rename(ordinary, "ordinary");
+    invalid.setEquation(ordinary, "1");
+    const EntityId invalidOutput = invalid.createVariable(ElementKind::Variable);
+    invalid.setEquation(invalidOutput, "lookup_area(ordinary, 0, 1)");
+    QVERIFY(hasIssue(compileSimulation(invalid), "invalid-lookup-operand"));
 }
 
 void TestSimulation::timeFunctionBoundaries()

@@ -22,6 +22,10 @@ public:
     const QVector<double> &x() const { return m_x; }
     const QVector<double> &y() const { return m_y; }
     double evaluate(double input) const;
+    double evaluateExtrapolate(double input) const;
+    double evaluateForward(double input) const;
+    double evaluateBackward(double input) const;
+    double area(double start, double end) const;
 
     bool operator==(const LookupDefinition &other) const
     {

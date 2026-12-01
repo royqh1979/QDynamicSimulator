@@ -55,3 +55,88 @@ double LookupDefinition::evaluate(double input) const
 }
 
 } // namespace qds::core
+
+namespace qds::core {
+
+double LookupDefinition::evaluateExtrapolate(double input) const
+{
+    if (!std::isfinite(input))
+        return std::numeric_limits<double>::quiet_NaN();
+    if (input < m_x.front()) {
+        const double slope = (m_y[1] - m_y[0]) / (m_x[1] - m_x[0]);
+        return m_y.front() + (input - m_x.front()) * slope;
+    }
+    if (input > m_x.back()) {
+        const int last = m_x.size() - 1;
+        const double slope = (m_y[last] - m_y[last - 1]) / (m_x[last] - m_x[last - 1]);
+        return m_y.back() + (input - m_x.back()) * slope;
+    }
+    return evaluate(input);
+}
+
+double LookupDefinition::evaluateForward(double input) const
+{
+    if (!std::isfinite(input))
+        return std::numeric_limits<double>::quiet_NaN();
+    if (input <= m_x.front())
+        return m_y.front();
+    if (input >= m_x.back())
+        return m_y.back();
+    const auto point = std::lower_bound(m_x.begin(), m_x.end(), input);
+    return m_y[static_cast<int>(point - m_x.begin())];
+}
+
+double LookupDefinition::evaluateBackward(double input) const
+{
+    if (!std::isfinite(input))
+        return std::numeric_limits<double>::quiet_NaN();
+    if (input <= m_x.front())
+        return m_y.front();
+    if (input >= m_x.back())
+        return m_y.back();
+    const auto point = std::upper_bound(m_x.begin(), m_x.end(), input);
+    return m_y[static_cast<int>(point - m_x.begin()) - 1];
+}
+
+double LookupDefinition::area(double start, double end) const
+{
+    if (!std::isfinite(start) || !std::isfinite(end))
+        return std::numeric_limits<double>::quiet_NaN();
+    if (start == end)
+        return 0.0;
+    const bool reverse = start > end;
+    if (reverse)
+        std::swap(start, end);
+
+    const auto valueAt = [this](double input) {
+        if (input <= m_x.front())
+            return m_y.front();
+        if (input >= m_x.back())
+            return m_y.back();
+        const auto upper = std::upper_bound(m_x.begin(), m_x.end(), input);
+        const int right = static_cast<int>(upper - m_x.begin());
+        const int left = right - 1;
+        if (m_kind == LookupKind::Discrete)
+            return m_y[left];
+        const double fraction = (input - m_x[left]) / (m_x[right] - m_x[left]);
+        return m_y[left] + fraction * (m_y[right] - m_y[left]);
+    };
+
+    QVector<double> points {start};
+    for (const double value : m_x) {
+        if (value > start && value < end)
+            points.push_back(value);
+    }
+    points.push_back(end);
+    double result = 0.0;
+    for (int index = 1; index < points.size(); ++index) {
+        const double width = points[index] - points[index - 1];
+        if (m_kind == LookupKind::Discrete)
+            result += width * valueAt(points[index - 1]);
+        else
+            result += width * (valueAt(points[index - 1]) + valueAt(points[index])) / 2.0;
+    }
+    return reverse ? -result : result;
+}
+
+} // namespace qds::core

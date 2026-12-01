@@ -1,6 +1,7 @@
 #include <io/MdlFile.h>
 
 #include <core/Identifier.h>
+#include <core/Lookup.h>
 
 #include <QFile>
 #include <QHash>
@@ -393,6 +394,14 @@ QString normalizeExpression(const QString &expression, const QVector<Symbol> &sy
             static const Symbol pulseTrain {QStringLiteral("PULSE TRAIN"), QStringLiteral("pulse_train")};
             static const Symbol pulse {QStringLiteral("PULSE"), QStringLiteral("vensim_pulse")};
             static const Symbol gammaLn {QStringLiteral("GAMMA LN"), QStringLiteral("gamma_ln")};
+            static const QVector<Symbol> lookupOperations {
+                {QStringLiteral("LOOKUP EXTRAPOLATE"), QStringLiteral("lookup_extrapolate")},
+                {QStringLiteral("LOOKUP BACKWARD"), QStringLiteral("lookup_backward")},
+                {QStringLiteral("LOOKUP FORWARD"), QStringLiteral("lookup_forward")},
+                {QStringLiteral("LOOKUP INVERT"), QStringLiteral("lookup_invert")},
+                {QStringLiteral("LOOKUP SLOPE"), QStringLiteral("lookup_slope")},
+                {QStringLiteral("LOOKUP AREA"), QStringLiteral("lookup_area")}
+            };
             static const Symbol delayFixed {QStringLiteral("DELAY FIXED"), QStringLiteral("delay_fixed")};
             static const Symbol timeStep {QStringLiteral("TIME STEP"), QStringLiteral("dt")};
             static const Symbol delayN {QStringLiteral("DELAY N"), QStringLiteral("delayn")};
@@ -419,6 +428,17 @@ QString normalizeExpression(const QString &expression, const QVector<Symbol> &sy
                 index = end;
                 continue;
             }
+            bool lookupOperation = false;
+            for (const Symbol &operation : lookupOperations) {
+                if (matchSymbolAt(expression, index, operation.displayName, end)) {
+                    result += operation.nameKey;
+                    index = end;
+                    lookupOperation = true;
+                    break;
+                }
+            }
+            if (lookupOperation)
+                continue;
             if (matchSymbolAt(expression, index, timeStep.displayName, end)) {
                 result += timeStep.nameKey;
                 index = end;
@@ -732,6 +752,86 @@ QString unitAndRange(const QString &metadata, bool &hasRange)
     const int bracket = findOutside(metadata, '[');
     hasRange = bracket >= 0;
     return bracket >= 0 ? metadata.left(bracket).trimmed() : metadata.trimmed();
+}
+
+std::optional<LookupDefinition> parseLookupDefinition(QString text)
+{
+    text = text.trimmed();
+    if (text.startsWith('(') && text.endsWith(')'))
+        text = text.mid(1, text.size() - 2).trimmed();
+    const int rangeEnd = text.indexOf(']');
+    if (rangeEnd >= 0)
+        text = text.mid(rangeEnd + 1).trimmed();
+    const QString number = QStringLiteral("([+-]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:[eE][+-]?\\d+)?)");
+    const QRegularExpression pairPattern(QStringLiteral("\\(") + number + QStringLiteral(",") + number
+        + QStringLiteral("\\)"));
+    QVector<double> x;
+    QVector<double> y;
+    QRegularExpressionMatchIterator matches = pairPattern.globalMatch(text);
+    while (matches.hasNext()) {
+        const auto match = matches.next();
+        x.push_back(match.captured(1).toDouble());
+        y.push_back(match.captured(2).toDouble());
+    }
+    const auto lookup = LookupDefinition::create(std::move(x), std::move(y), LookupKind::Continuous);
+    return lookup ? std::optional<LookupDefinition>(*lookup) : std::nullopt;
+}
+
+bool parseLookupRecord(const QString &record, VariableDef &definition, bool &recognized, QString *errorMessage)
+{
+    recognized = false;
+    const QString declaration = splitOutside(record, '~').value(0).trimmed();
+    const int open = findOutside(declaration, '(');
+    if (open <= 0 || !declaration.endsWith(')'))
+        return true;
+    const int colon = findOutside(declaration, ':');
+    if (colon >= 0 && colon < open)
+        return true;
+    recognized = true;
+    const QString name = unquote(declaration.left(open).trimmed());
+    const auto lookup = parseLookupDefinition(declaration.mid(open));
+    if (name.isEmpty() || !lookup)
+        return fail(errorMessage, QStringLiteral("Invalid Lookup definition: %1").arg(name));
+    definition.baseName = name;
+    definition.data.displayName = name;
+    definition.data.kind = ElementKind::Lookup;
+    definition.data.lookup = *lookup;
+    return true;
+}
+
+bool convertWithLookup(VariableDef &definition, QVector<VariableDef> &definitions, QString *errorMessage)
+{
+    QString &equation = definition.data.equation;
+    if (!equation.startsWith(QStringLiteral("WITH LOOKUP"), Qt::CaseInsensitive))
+        return true;
+    const int open = findOutside(equation, '(');
+    if (open < 0 || !equation.endsWith(')'))
+        return fail(errorMessage, QStringLiteral("Invalid WITH LOOKUP expression: %1").arg(definition.baseName));
+    const QStringList arguments = splitOutside(equation.mid(open + 1, equation.size() - open - 2), ',');
+    if (arguments.size() != 2 || arguments[0].trimmed().isEmpty())
+        return fail(errorMessage, QStringLiteral("WITH LOOKUP requires input and table: %1").arg(definition.baseName));
+    const auto lookup = parseLookupDefinition(arguments[1]);
+    if (!lookup)
+        return fail(errorMessage, QStringLiteral("Invalid WITH LOOKUP table: %1").arg(definition.baseName));
+
+    QString name = QStringLiteral("#inline lookup ") + definition.baseName;
+    int suffix = 2;
+    const auto used = [&definitions](const QString &candidate) {
+        return std::any_of(definitions.begin(), definitions.end(), [&candidate](const VariableDef &entry) {
+            return normalizeIdentifier(entry.baseName) == normalizeIdentifier(candidate);
+        });
+    };
+    while (used(name))
+        name = QStringLiteral("#inline lookup %1 %2").arg(definition.baseName).arg(suffix++);
+
+    VariableDef table;
+    table.baseName = name;
+    table.data.displayName = name;
+    table.data.kind = ElementKind::Lookup;
+    table.data.lookup = *lookup;
+    definitions.push_back(std::move(table));
+    equation = quoteIdentifier(name) + '(' + arguments[0].trimmed() + ')';
+    return true;
 }
 
 bool parseVariableRecord(const QString &record, VariableDef &definition, bool &stock, bool &hasRange,
@@ -1268,6 +1368,15 @@ bool MdlFile::importText(const QString &text, Document &document, QString *error
         }
         const Assignment assignment = parseAssignment(splitOutside(record, '~').value(0));
         if (assignment.left.isEmpty()) {
+            VariableDef lookup;
+            bool lookupRecord = false;
+            if (!parseLookupRecord(record, lookup, lookupRecord, errorMessage))
+                return false;
+            if (lookupRecord) {
+                definitions.push_back(std::move(lookup));
+                hasModelEquation = true;
+                continue;
+            }
             if (record.contains(QStringLiteral(":IS:"), Qt::CaseInsensitive))
                 return fail(errorMessage, QStringLiteral("String variables are not supported"));
             const int colon = findOutside(record, ':');
@@ -1331,6 +1440,8 @@ bool MdlFile::importText(const QString &text, Document &document, QString *error
         bool stock = false;
         bool hasRange = false;
         if (!parseVariableRecord(record, definition, stock, hasRange, errorMessage))
+            return false;
+        if (!convertWithLookup(definition, definitions, errorMessage))
             return false;
         if (hasRange)
             addWarning(warnings, QStringLiteral("mdl-range-not-preserved"),

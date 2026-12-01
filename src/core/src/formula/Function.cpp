@@ -80,7 +80,14 @@ const FunctionSignature *findFunctionSignature(const QString &nameKey)
         {"smooth", {2, 3, Id::Smooth, State::Delay, true}},
         {"smooth3", {2, 3, Id::Smooth3, State::Delay, true}},
         {"smooth3i", {3, 3, Id::Smooth3, State::Delay, true}},
-        {"lookup", {1, 2, Id::Lookup, State::None, false}}
+        {"lookup", {1, 2, Id::Lookup, State::None, false}},
+        {"lookup_extrapolate", {2, 2, Id::LookupExtrapolate, State::None, true, 0, true}},
+        {"lookup_forward", {2, 2, Id::LookupForward, State::None, true, 0, true}},
+        {"lookup_backward", {2, 2, Id::LookupBackward, State::None, true, 0, true}},
+        {"lookup_area", {3, 3, Id::LookupArea, State::None, true, 0, true}},
+        {"lookup_invert", {2, 2, Id::LookupInvert, State::None, false}},
+        {"lookup_slope", {3, 3, Id::LookupSlope, State::None, false}},
+        {"with_lookup", {2, 2, Id::WithLookup, State::None, false}}
     };
     const auto found = signatures.find(nameKey);
     return found == signatures.end() ? nullptr : &found.value();

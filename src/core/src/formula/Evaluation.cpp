@@ -1160,9 +1160,9 @@ private:
     }
 
     template <typename Call, typename Reader>
-    EvaluationResult lookup(const Call &node, Reader evaluateOne)
+    EvaluationResult lookup(const Call &node, Reader evaluateOne, std::size_t argumentPosition = 0)
     {
-        EvaluationResult input = evaluate(node.argument(0));
+        EvaluationResult input = evaluate(node.argument(argumentPosition));
         if (!input.value)
             return input;
         if (const auto *scalar = std::get_if<double>(&*input.value)) {
@@ -1178,6 +1178,23 @@ private:
             value = *evaluated;
         }
         return success(std::move(output));
+    }
+
+    EvaluationResult lookupArea(const LookupCallNode &node)
+    {
+        EvaluationResult start = evaluate(node.argument(1));
+        EvaluationResult end = evaluate(node.argument(2));
+        if (!start.value)
+            return start;
+        if (!end.value)
+            return end;
+        if (const auto *left = std::get_if<double>(&*start.value)) {
+            if (const auto *right = std::get_if<double>(&*end.value))
+                return success(node.lookup()->area(*left, *right));
+        }
+        return elementwise(*start.value, *end.value, node, [&node](double left, double right) {
+            return node.lookup()->area(left, right);
+        });
     }
 
     EvaluationResult mappedResult(const FormulaNode &node, double value)
@@ -1316,9 +1333,28 @@ private:
             const auto &lookupCall = static_cast<const LookupCallNode &>(node);
             if (!lookupCall.lookup())
                 return failure(&node, "Invalid Lookup definition");
-            return lookup(lookupCall, [&lookupCall](double value) -> std::optional<double> {
-                return lookupCall.lookup()->evaluate(value);
-            });
+            switch (lookupCall.operation()) {
+            case FunctionId::Lookup:
+                return lookup(lookupCall, [&lookupCall](double value) -> std::optional<double> {
+                    return lookupCall.lookup()->evaluate(value);
+                });
+            case FunctionId::LookupExtrapolate:
+                return lookup(lookupCall, [&lookupCall](double value) -> std::optional<double> {
+                    return lookupCall.lookup()->evaluateExtrapolate(value);
+                }, 1);
+            case FunctionId::LookupForward:
+                return lookup(lookupCall, [&lookupCall](double value) -> std::optional<double> {
+                    return lookupCall.lookup()->evaluateForward(value);
+                }, 1);
+            case FunctionId::LookupBackward:
+                return lookup(lookupCall, [&lookupCall](double value) -> std::optional<double> {
+                    return lookupCall.lookup()->evaluateBackward(value);
+                }, 1);
+            case FunctionId::LookupArea:
+                return lookupArea(lookupCall);
+            default:
+                return failure(&node, "Unsupported Lookup operation: " + node.nameKey());
+            }
         }
         case CallTargetKind::Unresolved:
             break;

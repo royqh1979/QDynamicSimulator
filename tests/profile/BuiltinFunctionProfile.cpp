@@ -2,6 +2,7 @@
 #include <core/formula/Binding.h>
 #include <core/formula/Evaluation.h>
 #include <core/formula/Formula.h>
+#include <core/simulation/Simulation.h>
 
 #include <QElapsedTimer>
 #include <QTextStream>
@@ -411,6 +412,39 @@ int main(int argc, char **argv)
         if (std::abs(checksum / iterations - aggregationExpected) > 1e-9 * std::max(1.0, std::abs(aggregationExpected)))
             return 55;
         out << "array_aggregation," << iterations << ',' << arraySize << ','
+            << QString::number(elapsedNs / 1e6, 'f', 6) << ','
+            << QString::number(elapsedNs / double(iterations), 'f', 3) << ','
+            << QString::number(checksum / iterations, 'g', 17) << ",\n";
+    }
+    Document lookupDocument;
+    const EntityId lookup = lookupDocument.createLookup();
+    lookupDocument.setLookup(lookup, LookupDefinition::create({0.0, 1.0, 2.0}, {1.0, 1.0, 2.0}, LookupKind::Continuous));
+    const EntityId lookupOutput = lookupDocument.createVariable(ElementKind::Variable);
+    lookupDocument.rename(lookupOutput, "output");
+    lookupDocument.setEquation(lookupOutput,
+        "lookup_area(Lookup1,0.5,2.5) + lookup_forward(Lookup1,1.5)"
+        " + lookup_backward(Lookup1,1.5) + lookup_extrapolate(Lookup1,2.5)");
+    lookupDocument.setSimulationSettings({0.0, 0.0, 1.0, 1.0});
+    const SimulationCompileResult lookupCompiled = compileSimulation(lookupDocument);
+    if (!lookupCompiled.plan)
+        return 56;
+    {
+        QElapsedTimer timer;
+        timer.start();
+        double checksum = 0.0;
+        for (int iteration = 0; iteration < iterations; ++iteration) {
+            const SimulationRun run = SimulationRunner(*lookupCompiled.plan).run();
+            if (run.status() != SimulationRunStatus::Completed)
+                return 57;
+            checksum += run.series("output").back();
+        }
+        const qint64 elapsedNs = timer.nsecsElapsed();
+        if (std::abs(checksum / iterations - 8.5) > 1e-9) {
+            QTextStream(stderr) << "Lookup checksum mismatch: "
+                                << QString::number(checksum / iterations, 'g', 17) << "\n";
+            return 58;
+        }
+        out << "lookup_operations," << iterations << ',' << arraySize << ','
             << QString::number(elapsedNs / 1e6, 'f', 6) << ','
             << QString::number(elapsedNs / double(iterations), 'f', 3) << ','
             << QString::number(checksum / iterations, 'g', 17) << ",\n";
