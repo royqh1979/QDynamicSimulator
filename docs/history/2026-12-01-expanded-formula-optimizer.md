@@ -2,7 +2,7 @@
 
 创建时间：2026-12-01 17:45:49 +0800
 
-状态：**第一阶段别名优化已实现并完成专项/profile；Release 全量仍受独立 GUI 用例阻塞，待审核。单用表达式内联未实施。**
+状态：**别名优化和保守单用内联均已提交，专项与 Debug 全量通过；Release 全量仍受独立 GUI 用例阻塞。未合并或推送。**
 
 拟用分支：`refactor/expanded-formula-optimizer`；本计划阶段不创建分支或修改生产代码。
 
@@ -198,3 +198,15 @@ extra = #shared - 1
 - 宏展开、宏、仿真、求值和数组专项全部通过。两轮 Release profile 中输出宏运行收益稳定，标量状态宏有收益，数组状态宏基本持平；编译分析和分配增加。完整数据见 `docs/profile/expanded-formula-optimizer.md`。
 - Release `all-test-targets` 构建成功，CTest 17/18；唯一失败仍是独立的 `editor-commands/connectToolTargetsFlow`，实际 from=2、预期 source=1。Debug 在正确动态 Qt PATH 和 offscreen 环境下 CTest 18/18。未修改该 GUI 代码，也不把本轮声称为全量通过。
 - 单用复杂表达式内联、通用不可达删除、开关和逐变量历史机制均未实施。当前停止，等待用户审核；未提交、合并或推送。
+
+## 11. 第二阶段实施记录
+
+- 第一阶段由用户批准后提交为 `972eb2a Add DAG-based alias elimination for expanded formulas`，随后明确继续第二阶段；该提交未合并或推送。
+- 引用分析增加 AST 总引用次数和惰性位置：IF 仅条件保持必然求值，AND/OR 右侧不是必然求值。候选必须全部 AST 合计只引用一次，DAG 出度不足以证明该条件。
+- 单用候选还必须通过结构化纯度检查。按 FunctionId 排除随机、时间、测试输入、SELF 和 Lookup，FunctionStateKind 非 None 的状态调用全部保留；不增加名称字符串比较或新 NodeType。
+- 候选公式先移入 `std::unordered_map<EntityId, Formula>` 保持 AST 所有权，再递归重写使用点；候选之间成环时整批保留。最终统一删除变量并重建索引，不在 StateSlot 分配后修补布局。
+- 新增 `singleUsePureFormulasAreInlined`：Scale(input) 的默认数值参数和主计算均被消除，原始 input/output 保留，输出为 6。该测试在实施前实际为 4 个变量而失败，实施后通过。
+- 新增 `conditionalAndSharedArgumentsAreRetained`：Square(1+2) 的纯参数因同一消费者两次引用而保留，结果为 9；Choice(1/0,0) 的参数仍提前求值并保持失败，未因移入 IF 分支而变成成功。既有 Square(RANDOM)、状态宏和多输出回归继续覆盖副作用边界。
+- 宏展开专项 12/12，宏、仿真、求值和数组专项全部通过。两轮 profile 中 Scale(TIME) 约减少 25.5%，单输出和局部输出宏约减少 37%，标量状态宏进一步改善；数组状态宏无收益，编译分配增加。详见 `docs/profile/expanded-formula-optimizer.md`。
+- 第二阶段 Release `all-test-targets` 构建成功，CTest 17/18；仍仅 `connectToolTargetsFlow` 失败。Debug CTest 18/18。没有修改该 GUI 用例或隐藏失败。
+- 当前计划不再增加优化类别。第二阶段经用户批准后提交；未合并或推送。

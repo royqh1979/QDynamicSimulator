@@ -28,6 +28,8 @@ private slots:
     void outputsReferenceProducers();
     void generatedAliasChainsAreForwarded();
     void originalModelElementsAreRetained();
+    void singleUsePureFormulasAreInlined();
+    void conditionalAndSharedArgumentsAreRetained();
     void defaultArgumentsUsePreviousParameterScope();
     void outputErrorsBelongToProducer();
     void recursionRejected();
@@ -198,6 +200,66 @@ void TestMacroExpansion::originalModelElementsAreRetained()
     QCOMPARE(run.series("stock"), (QVector<double> {7.0, 14.0}));
     QCOMPARE(run.series("flow"), (QVector<double> {7.0, 7.0}));
     QCOMPARE(run.series("alias"), (QVector<double> {7.0, 7.0}));
+}
+
+void TestMacroExpansion::singleUsePureFormulasAreInlined()
+{
+    Document document;
+    MacroDefinitionData scale {"Scale", {{"x", {}}, {"factor", "2"}}, "x * factor"};
+    QVERIFY(document.defineMacro(scale));
+    const EntityId input = document.createVariable(ElementKind::Variable);
+    document.rename(input, "input");
+    document.setEquation(input, "3");
+    const EntityId output = document.createVariable(ElementKind::Variable);
+    document.rename(output, "output");
+    document.setEquation(output, "Scale(input)");
+    document.setSimulationSettings({0.0, 0.0, 1.0, 1.0});
+
+    const SimulationCompileResult compiled = compileSimulation(document);
+    QVERIFY2(compiled.plan, compiled.issues.isEmpty() ? "Compilation failed"
+        : qPrintable(compiled.issues.front().message));
+    const ExpandedModel &model = compiled.plan->model();
+    QCOMPARE(model.variables().size(), std::size_t(2));
+    const ExpandedVariable *target = model.find(output);
+    QVERIFY(target && target->formula().root());
+    QCOMPARE(target->formula().root()->kind(), FormulaNodeKind::Binary);
+    const SimulationRun run = SimulationRunner(*compiled.plan).run();
+    QCOMPARE(run.status(), SimulationRunStatus::Completed);
+    QCOMPARE(run.series("output"), QVector<double> {6.0});
+}
+
+void TestMacroExpansion::conditionalAndSharedArgumentsAreRetained()
+{
+    Document shared;
+    MacroDefinitionData square {"Square", {{"x", {}}}, "x * x"};
+    QVERIFY(shared.defineMacro(square));
+    const EntityId sharedOutput = shared.createVariable(ElementKind::Variable);
+    shared.rename(sharedOutput, "output");
+    shared.setEquation(sharedOutput, "Square(1 + 2)");
+    shared.setSimulationSettings({0.0, 0.0, 1.0, 1.0});
+    const SimulationCompileResult sharedCompiled = compileSimulation(shared);
+    QVERIFY(sharedCompiled.plan);
+    const ExpandedVariable *sharedParameter = nullptr;
+    for (const ExpandedVariable &variable : sharedCompiled.plan->model().variables()) {
+        if (variable.nameKey().endsWith(">x"))
+            sharedParameter = &variable;
+    }
+    QVERIFY(sharedParameter && sharedParameter->formula().root());
+    QCOMPARE(sharedParameter->formula().root()->kind(), FormulaNodeKind::Binary);
+    QCOMPARE(SimulationRunner(*sharedCompiled.plan).run().series("output"), QVector<double> {9.0});
+
+    Document conditional;
+    MacroDefinitionData choice {"Choice", {{"x", {}}, {"condition", {}}},
+        "IF condition THEN x ELSE 0"};
+    QVERIFY(conditional.defineMacro(choice));
+    const EntityId conditionalOutput = conditional.createVariable(ElementKind::Variable);
+    conditional.rename(conditionalOutput, "output");
+    conditional.setEquation(conditionalOutput, "Choice(1 / 0, 0)");
+    conditional.setSimulationSettings({0.0, 0.0, 1.0, 1.0});
+    const SimulationCompileResult conditionalCompiled = compileSimulation(conditional);
+    QVERIFY(conditionalCompiled.plan);
+    const SimulationRun conditionalRun = SimulationRunner(*conditionalCompiled.plan).run();
+    QCOMPARE(conditionalRun.status(), SimulationRunStatus::Failed);
 }
 
 void TestMacroExpansion::defaultArgumentsUsePreviousParameterScope()
