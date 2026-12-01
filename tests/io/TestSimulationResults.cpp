@@ -190,6 +190,7 @@ private slots:
     void vectorMapLookupModel();
     void vectorSelectModel();
     void vectorOrderModel();
+    void invertMatrixModel();
     void delaysModel();
     void smoothModel();
     void delayXmileModel();
@@ -311,6 +312,11 @@ void TestSimulationResults::vectorSelectModel()
 void TestSimulationResults::vectorOrderModel()
 {
     verifyMdlReferenceModel(QStringLiteral(QDS_VECTOR_ORDER_MDL_PATH), QStringLiteral(QDS_VECTOR_ORDER_OUTPUT_PATH));
+}
+
+void TestSimulationResults::invertMatrixModel()
+{
+    verifyMdlReferenceModel(QStringLiteral(QDS_INVERT_MATRIX_MDL_PATH), QStringLiteral(QDS_INVERT_MATRIX_OUTPUT_PATH));
 }
 
 void TestSimulationResults::delaysModel()

@@ -83,7 +83,8 @@ enum class FunctionId {
     VectorSelect,
     VectorSortOrder,
     VectorRank,
-    VectorReorder
+    VectorReorder,
+    InvertMatrix
 };
 
 enum class FunctionStateKind {

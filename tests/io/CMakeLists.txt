@@ -91,6 +91,8 @@ target_compile_definitions(test-simulation-results PRIVATE
     QDS_VECTOR_SELECT_OUTPUT_PATH="${CMAKE_SOURCE_DIR}/3rdparty/test-models/tests/vector_select/output.tab"
     QDS_VECTOR_ORDER_MDL_PATH="${CMAKE_SOURCE_DIR}/tests/data/vector-order.mdl"
     QDS_VECTOR_ORDER_OUTPUT_PATH="${CMAKE_SOURCE_DIR}/tests/data/vector-order-output.csv"
+    QDS_INVERT_MATRIX_MDL_PATH="${CMAKE_SOURCE_DIR}/tests/data/invert-matrix.mdl"
+    QDS_INVERT_MATRIX_OUTPUT_PATH="${CMAKE_SOURCE_DIR}/tests/data/invert-matrix-output.csv"
     QDS_DELAYS_MDL_PATH="${CMAKE_SOURCE_DIR}/3rdparty/test-models/tests/delays/test_delays.mdl"
     QDS_DELAYS_OUTPUT_PATH="${CMAKE_SOURCE_DIR}/3rdparty/test-models/tests/delays/output.tab"
     QDS_SMOOTH_MDL_PATH="${CMAKE_SOURCE_DIR}/3rdparty/test-models/tests/smooth/test_smooth.mdl"
