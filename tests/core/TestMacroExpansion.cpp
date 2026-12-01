@@ -33,6 +33,7 @@ private slots:
     void singleUseRandomCallsAreRetained();
     void conditionalAndSharedArgumentsAreRetained();
     void defaultArgumentsUsePreviousParameterScope();
+    void constantMetadataUsesOnlySourceLiterals();
     void outputErrorsBelongToProducer();
     void recursionRejected();
 };
@@ -326,6 +327,50 @@ void TestMacroExpansion::defaultArgumentsUsePreviousParameterScope()
     QCOMPARE(*value, 105.0);
 }
 
+void TestMacroExpansion::constantMetadataUsesOnlySourceLiterals()
+{
+    Document document;
+    MacroDefinitionData macro;
+    macro.displayName = "Constants";
+    macro.parameters = {{"x", {}}};
+    macro.equations = {{"Constants", "x"}, {"extra", "2"}};
+    macro.outputs = {{"extra"}};
+    QVERIFY(document.defineMacro(macro));
+    const EntityId literal = document.createVariable(ElementKind::Variable);
+    document.rename(literal, "literal");
+    document.setEquation(literal, "1");
+    const EntityId expression = document.createVariable(ElementKind::Variable);
+    document.rename(expression, "expression");
+    document.setEquation(expression, "1 + 2");
+    const EntityId reference = document.createVariable(ElementKind::Variable);
+    document.rename(reference, "reference");
+    document.setEquation(reference, "literal");
+    const EntityId main = document.createVariable(ElementKind::Variable);
+    document.rename(main, "main");
+    document.setEquation(main, "Constants(1:macro_output)");
+    const EntityId macroOutput = document.createVariable(ElementKind::Variable);
+    document.rename(macroOutput, "macro_output");
+    document.setSimulationSettings({0.0, 0.0, 1.0, 1.0});
+
+    const SimulationCompileResult compiled = compileSimulation(document);
+    QVERIFY2(compiled.plan, compiled.issues.isEmpty() ? "Compilation failed"
+        : qPrintable(compiled.issues.front().message));
+    QVERIFY(compiled.plan->isConstantLiteralVariable(literal));
+    for (const EntityId id : {expression, reference, main, macroOutput})
+        QVERIFY(!compiled.plan->isConstantLiteralVariable(id));
+    for (const ExpandedVariable &variable : compiled.plan->model().variables()) {
+        if (!document.find(variable.id()))
+            QVERIFY(!compiled.plan->isConstantLiteralVariable(variable.id()));
+    }
+
+    const SimulationRun run = SimulationRunner(*compiled.plan).run();
+    QCOMPARE(run.status(), SimulationRunStatus::Completed);
+    for (const RunVariableInfo &variable : run.variables()) {
+        const bool expected = variable.nameKey() == QStringLiteral("literal");
+        QCOMPARE(variable.isConstant(), expected);
+    }
+}
+
 void TestMacroExpansion::outputErrorsBelongToProducer()
 {
     Document document;
@@ -350,6 +395,7 @@ void TestMacroExpansion::outputErrorsBelongToProducer()
     const ExpandedVariable *producer = expanded.model->findByName(reference->nameKey());
     QVERIFY(producer);
     QVERIFY(!producer->formula().issues().isEmpty());
+    QVERIFY(target->formula().source().isEmpty());
     QVERIFY(target->formula().issues().isEmpty());
 }
 

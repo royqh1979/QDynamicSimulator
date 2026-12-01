@@ -124,7 +124,7 @@ SimulationRunRequest（不可变、共享所有权）
 ```
 
 - 每次运行仍通过 QDS `document.xml` 的内存 XML 读写通道创建独立 Document：DocumentFile 直接序列化为 UTF-8 XML 再在内存解析，不写文件、不经过 ZIP，也不依赖 Scene。新增语义字段只需维护同一持久化通道。
-- 编译完成后，ExpandedModel、LookupDefinition、Dimension、绑定 AST 和 simulationRevision 全部进入 Plan；源 Document 副本不进入 Request，Worker 不再依赖其寿命。
+- 编译完成后，ExpandedModel、LookupDefinition、Dimension、绑定 AST、源 Constant Literal 变量集合和 simulationRevision 全部进入 Plan；源 Document 副本不进入 Request，Worker 不再依赖其寿命。同步和异步 Run 元数据都读取该集合，不再分别解析 source。
 - Plan 保存源修订号，Run 的 modelRevision 继续用于过期判断。RunVariableInfo 完全基于 Plan 的展开变量建立，固定当时的 displayName/nameKey 和单位；历史 Run 不保存原模型对象或双重 ID 映射。若界面需要定位当前模型，只能在相同修订下按 nameKey 做辅助导航。
 - 宏在编译期静态展开，Lookup 绑定只指向 Plan 内定义。Request 共享持有 Plan，覆盖 Worker 的整个执行期间及内部绑定图；Plan 不能用于后续已修改的 Document。
 - 副本建立或编译失败时不启动线程，不产生半成品 Run。

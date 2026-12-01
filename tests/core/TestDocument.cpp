@@ -26,6 +26,7 @@ private slots:
     void entityAndConnectorTypes();
     void reconnectRoutes();
     void metadata();
+    void constantVariableClassification();
     void applyFailureIsAtomic();
     void validation();
 };
@@ -390,6 +391,31 @@ void TestDocument::metadata()
     QCOMPARE(model->comment(), QString("Population stock"));
     QVERIFY(!document.setUnit(9999, "x"));
     QVERIFY(!document.setComment(9999, "x"));
+}
+
+void TestDocument::constantVariableClassification()
+{
+    Document document;
+    const EntityId literal = document.createVariable(ElementKind::Variable);
+    const EntityId expression = document.createVariable(ElementKind::Variable);
+    const EntityId reference = document.createVariable(ElementKind::Variable);
+    document.setEquation(literal, "+8.123e-10");
+    document.setEquation(expression, "1 + 2");
+    document.setEquation(reference, "Variable1");
+    QVERIFY(document.isConstantLiteralVariable(literal));
+    QVERIFY(!document.isConstantLiteralVariable(expression));
+    QVERIFY(!document.isConstantLiteralVariable(reference));
+    QVERIFY(document.setEquation(literal, "-2"));
+    QVERIFY(document.isConstantLiteralVariable(literal));
+    QVERIFY(document.setEquation(expression, "3"));
+    QVERIFY(document.isConstantLiteralVariable(expression));
+    QVERIFY(document.setEquation(literal, "1 +"));
+    QVERIFY(!document.isConstantLiteralVariable(literal));
+
+    const EntityId stock = document.createVariable(ElementKind::Stock);
+    document.setInitialEquation(stock, "1");
+    QVERIFY(!document.isConstantLiteralVariable(stock));
+    QVERIFY(!document.isConstantLiteralVariable(9999));
 }
 
 void TestDocument::applyFailureIsAtomic()

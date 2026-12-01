@@ -155,7 +155,7 @@ bool SimulationController::start(const QString &runName, bool overwrite)
         const ExpandedVariable *element = compiled.plan->model().find(id);
         if (element)
             variables.push_back(RunVariableInfo(id, element->displayName(), element->nameKey(), element->unit(), element->kind(),
-                element->kind() == ElementKind::Variable && isConstantFormula(element->formula().source())));
+                compiled.plan->isConstantLiteralVariable(id)));
         causes.insert(id, directSimulationCauses(compiled.plan->model(), *compiled.plan, id));
     }
     m_activeRequest = std::make_shared<SimulationRunRequest>(std::move(*compiled.plan), name,

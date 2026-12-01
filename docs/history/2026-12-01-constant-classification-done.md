@@ -2,7 +2,7 @@
 
 创建时间：2026-12-01 17:16:23 +0800
 
-状态：**方向已评审，计划已记录，待实施。**
+状态：**已完成第 8/9 节的源 AST 简化；此前广义 AST+DAG 推导未实施。Release 与 Debug 全量均 18/18。待提交，未合并或推送。**
 
 拟用分支：`refactor/constant-classification`；当前不创建分支，不修改生产代码。
 
@@ -130,7 +130,7 @@ Lookup 使用独立节点规则：只有不可变定义和常量输入均满足�
 性能 profile 至少分别记录：
 
 - 小模型和含大量宏/输出模型的编译耗时；
-- 元数据组装耗时及 `isConstantFormula`/解析调用次数；
+- 元数据组装耗时及 `isNumericLiteralFormula`/解析调用次数；
 - 常量分类迁移前后的变量数、输出数、checksum 和运行耗时；
 - 确认重复解析被消除，同时没有把新的名称查找或遍历引入运行热路径。
 
@@ -143,3 +143,54 @@ Lookup 使用独立节点规则：只有不可变定义和常量输入均满足�
 - 不顺带处理 Release `editor-commands/connectToolTargetsFlow` 的独立 GUI 回归阻塞。
 - 语义矩阵、消费者需求或 Plan 所有权存在争议时停止实施，先更新本计划并重新评审。
 - 本次只提交计划文档；后续未经明确批准不开始实现、合并实现或推送。
+
+## 8. 当前用途复核与简化讨论（尚未形成新实施决定）
+
+当前 Constant 判断只有以下实际用途：
+
+1. `RunVariableInfo::isConstant()` 标记数字字面量形式的普通 Variable，供 Graph 变量列表过滤和 Runs Compare 数值/单位比较。
+2. NOISE SEED 使用同一谓词表达“必须写成数字字面量”，再检查非负、整数、有限和范围；这是独立的输入语法约束。
+3. 公式 profile 对该谓词做单独测量，不构成额外产品功能。
+
+当前它不执行常量折叠、不减少 DAG 节点、不实现普通变量初始化后复用，也不改变 Euler/RK4 数值。普通非 Stock 变量同时进入 initializationRoots 和 runtimeRoots；ValueArena 的三个区域是当前/下一步/RK 阶段工作区，CachedValueNode 只服务 INITIAL/PREVIOUS 等状态调用。
+
+待讨论的缩小方向是：既然 Run 元数据只需识别用户显式声明的原始全局 Variable 的数字字面量公式，就只对这类对象分类，不推导宏生成变量、一般运算、变量引用或函数结果。这里的“全局”指 Document 中用户声明的模型变量，不是 C++ 全局对象。
+
+该方向可能带来的简化包括：不再为宏输出目标复制生产者 source、不让生成变量参与 Constant 分类、同步/异步入口共享同一原始变量判断结果。NOISE SEED 继续只遵守字面量规则。以上均为讨论事项，尚未决定接口、实施步骤或是否修改现有计划状态；不得实施 AST + DAG 广义常量推导。
+
+## 9. 源 AST 分类与 SimSynth 用途（讨论结论，待实施）
+
+Constant 分类需要服务编辑器中的滑动条资格和后续 SimSynth，因此不能只在 Run 或 SimulationPlan 中提供，也不能依赖宏展开后的 source。它属于源 Document 中用户声明的普通 Variable。
+
+分类可在公式解析后由现有 AST 直接完成，不必调用完整 analyzeDocument() 或建立 DAG：根节点为 Number，或外层仅为一元正负号，即为可调的数值字面量参数。是否保存派生标志是后续实现选择；不得为这一 O(1) 判断默认增加缓存失效机制。
+
+同步 Runner、异步 Controller、编辑器和 SimSynth 应读取同一源级定义。若核心 Runner 只持有 Plan，则在编译时把已经分类的原始变量身份传入 Plan/Run 元数据，不再让两个运行入口分别重新解析 source。
+
+MacroExpander 生成变量不参与分类；输出目标没有自己的数字字面量公式时不是 Constant，因此可删除为分类复制生产者 source 的行为。该规则不改变 Stock/Flow、一般表达式、变量引用或函数结果的分类。
+
+该分类只回答“是否是用户显式声明、可作为参数调节的数字字面量 Variable”，不承担编译期常量求值、运行期一次计算、常量折叠或函数 constexpr 推导。滑动条范围、SimSynth 执行与界面均为独立功能。
+
+## 10. 后续 SimSynth 与 Plan 复用方向（独立功能，不属于本次实施）
+
+当前普通公式编辑仍必须推进 simulationRevision。即使修改前后都是数字字面量，AST 的 NumberNode::value 也已变化；DAG 和变量布局不变不代表旧 Plan 的数值正确。
+
+后续必要功能 SimSynth 需要避免连续调参时重复展开、建图和绑定。目标不是放松现有 revision 规则，而是把“模型结构”和“本次会话参数值”分离：
+
+- Document 中用户声明的数字字面量 Variable 是可选调参数；滑动条只写当前仿真会话的参数覆盖值，不在连续拖动时回写 Document 或产生 undo 记录。
+- Plan 保存不依赖具体参数数值的结构、DAG、状态布局和绑定关系；Run/SimSynth 会话持有独立参数值。具体参数引用节点或槽映射在专项设计中确定，不在当前分类简化中增加 NodeType。
+- 只有参数覆盖值变化时复用 Plan；原始公式、变量类型、依赖、数组、宏、Lookup 或设置变化仍使 Plan 失效。
+- 普通编辑器直接修改公式仍推进 simulationRevision；SimSynth 的临时覆盖不改变源 Document，也不修改既有历史 Run。
+- 滑动条范围、步长、连续调整频率、取消/失败和结果发布节奏在 SimSynth 专项设计中确定，并通过真实交互测试与 profile 验证。
+
+当前 Constant 分类简化只提供统一的源参数身份，不实现上述执行机制。
+
+## 11. 简化实施结果
+
+- `isConstantFormula(QString)` 已删除，改为 `isNumericLiteralFormula(const Formula&)` 直接读取已有 AST，规则仍只接受 Number 和外层一元正负号，不重新解析 source。
+- `Document::isConstantLiteralVariable(id)` 只识别用户原始普通 Variable；表达式、引用、Stock、未知 ID 和无效公式均不识别。该源接口可供后续滑动条和 SimSynth 使用。
+- SimulationPlan 保存原始 Constant Literal 的 EntityId 稀疏集合，同步 SimulationRunner 与异步 SimulationController 都通过 `isConstantLiteralVariable()` 读取，删除两处独立的 source 解析和分类。
+- MacroExpander 输出目标只保留生产者 Reference，不再复制生产者 source/issues；无自身数字字面量公式的宏输出目标不再是 Constant。所有生成变量均不参与分类。
+- NOISE SEED 改用现有 Formula AST 的字面量谓词，非负、整数、有限和范围检查不变。普通公式修改仍按既有规则推进 simulationRevision；未复用包含旧 NumberNode 数值的 Plan。
+- 新增 Document 源分类测试及宏/Run 元数据一致性测试。Document 专项 19 项、宏展开专项 15 项，公式、宏和仿真专项全部通过；Release 与 Debug 的 all-test-targets/CTest 均 18/18。
+- 新增 FR-607 滑动条参数入口和 FR-308 SimSynth 实时调节需求。本次未实现控件、参数覆盖或 Plan 复用执行机制。
+- `profile-formula` 改为测量已有 AST 分类。1000 次分类由文本解析基线 0.8409 ms 降至两轮 0.0275/0.0162 ms；绝对收益很小，主要价值是职责和一致性。仿真 checksum 不变。后续异常高负载轮次保留在 `docs/profile/constant-classification.md`，不用于性能结论。

@@ -1225,7 +1225,7 @@ SimulationCompileResult compileSimulation(const Document &document, quint64 simu
     if (const ModelElement *noise = document.findByName("noise_seed")) {
         bool numeric = false;
         const double value = noise->equation().toDouble(&numeric);
-        if (!isConstantFormula(noise->equation()) || !numeric || !std::isfinite(value) || value < 0.0
+        if (!isNumericLiteralFormula(noise->formula()) || !numeric || !std::isfinite(value) || value < 0.0
             || std::floor(value) != value || value > 2147483647.0) {
             addIssue(result, noise->id(), "NOISE SEED must be a non-negative integer literal", "invalid-noise-seed");
         } else {
@@ -1242,6 +1242,10 @@ SimulationCompileResult compileSimulation(const Document &document, quint64 simu
     SimulationPlan plan;
     plan.m_model = std::move(*expanded.model);
     plan.m_simulationRevision = simulationRevision;
+    for (const ModelElement &element : document.model().elements()) {
+        if (document.isConstantLiteralVariable(element.id()))
+            plan.m_constantVariables.insert(element.id());
+    }
     ExpandedModel &model = plan.m_model;
     const AnalysisReport sourceAnalysis = analyzeDocument(document);
 
@@ -1512,8 +1516,7 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
         const ExpandedVariable *element = m_plan.m_model.find(id);
         if (element) {
             run.m_variables.push_back(RunVariableInfo(id, element->displayName(), element->nameKey(),
-                element->unit(), element->kind(),
-                element->kind() == ElementKind::Variable && isConstantFormula(element->formula().source())));
+                element->unit(), element->kind(), m_plan.isConstantLiteralVariable(id)));
         }
     }
 

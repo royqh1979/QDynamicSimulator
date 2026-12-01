@@ -557,9 +557,8 @@ Formula analyzeFormula(QString equation)
     return parser.parse();
 }
 
-bool isConstantFormula(QString source)
+bool isNumericLiteralFormula(const Formula &formula)
 {
-    const Formula formula = analyzeFormula(std::move(source));
     if (!formula.issues().isEmpty() || !formula.root())
         return false;
     const FormulaNode *node = formula.root();

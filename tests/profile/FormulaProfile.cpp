@@ -41,14 +41,15 @@ int main(int argc, char **argv)
         return 3;
 
     timer.restart();
-    int constantClassificationCount = 0;
+    const Formula numericLiteral = analyzeFormula(QStringLiteral("+8.123e-10"));
+    const Formula numericExpression = analyzeFormula(QStringLiteral("a + 1"));
+    int numericLiteralClassificationCount = 0;
     for (int index = 0; index < count; ++index) {
-        if (!isConstantFormula(QStringLiteral("+8.123e-10"))
-            || isConstantFormula(QStringLiteral("a + 1")))
+        if (!isNumericLiteralFormula(numericLiteral) || isNumericLiteralFormula(numericExpression))
             return 24;
-        ++constantClassificationCount;
+        ++numericLiteralClassificationCount;
     }
-    const qint64 constantClassificationNs = timer.nsecsElapsed();
+    const qint64 numericLiteralClassificationNs = timer.nsecsElapsed();
 
     Document document;
     document.createVariable(ElementKind::Stock);
@@ -318,8 +319,9 @@ int main(int argc, char **argv)
                         << "formula_analyze," << count << "," << elapsedNs / 1e6 << ","
                         << elapsedNs / 1000.0 / count << "\n"
                         << "formula_nodes," << totalNodes << ",\n"
-                        << "constant_formula_classification," << constantClassificationCount << ","
-                        << constantClassificationNs / 1e6 << "," << constantClassificationNs / 1000.0 / count << "\n"
+                        << "numeric_literal_ast_classification," << numericLiteralClassificationCount << ","
+                        << numericLiteralClassificationNs / 1e6 << ","
+                        << numericLiteralClassificationNs / 1000.0 / count << "\n"
                         << "document_analysis," << count << "," << documentNs / 1e6 << ","
                         << documentNs / 1000.0 / count << "\n"
                         << "formula_references," << referenceCount << ",\n"
