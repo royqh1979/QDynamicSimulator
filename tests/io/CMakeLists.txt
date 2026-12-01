@@ -95,6 +95,8 @@ target_compile_definitions(test-simulation-results PRIVATE
     QDS_INVERT_MATRIX_OUTPUT_PATH="${CMAKE_SOURCE_DIR}/tests/data/invert-matrix-output.csv"
     QDS_ALLOCATE_BY_PRIORITY_MDL_PATH="${CMAKE_SOURCE_DIR}/3rdparty/test-models/tests/allocate_by_priority/test_allocate_by_priority.mdl"
     QDS_ALLOCATE_BY_PRIORITY_OUTPUT_PATH="${CMAKE_SOURCE_DIR}/3rdparty/test-models/tests/allocate_by_priority/output.tab"
+    QDS_ALLOCATE_AVAILABLE_MDL_PATH="${CMAKE_SOURCE_DIR}/tests/data/allocate-available.mdl"
+    QDS_ALLOCATE_AVAILABLE_OUTPUT_PATH="${CMAKE_SOURCE_DIR}/3rdparty/test-models/tests/allocate_available/output.tab"
     QDS_DELAYS_MDL_PATH="${CMAKE_SOURCE_DIR}/3rdparty/test-models/tests/delays/test_delays.mdl"
     QDS_DELAYS_OUTPUT_PATH="${CMAKE_SOURCE_DIR}/3rdparty/test-models/tests/delays/output.tab"
     QDS_SMOOTH_MDL_PATH="${CMAKE_SOURCE_DIR}/3rdparty/test-models/tests/smooth/test_smooth.mdl"

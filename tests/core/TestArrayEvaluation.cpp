@@ -32,6 +32,7 @@ private slots:
     void vectorOrdering();
     void invertMatrix();
     void allocateByPriority();
+    void allocateAvailable();
     void arrayLiterals();
     void conditionsAndErrors();
 
@@ -400,6 +401,26 @@ void TestArrayEvaluation::allocateByPriority()
     QVERIFY(!evaluate("ALLOCATE_BY_PRIORITY(A, B, 3, 1, -1)").value);
     setArray("a", {"location"}, {3}, {10, -6, 3});
     QVERIFY(!evaluate("ALLOCATE_BY_PRIORITY(A, B, 3, 1, 2)").value);
+}
+
+void TestArrayEvaluation::allocateAvailable()
+{
+    context.scope.dimensions = {"location", "n"};
+    document.defineDimension("Profile", 4);
+    setArray("a", {"location"}, {3}, {500, 300, 750});
+    setArray("b", {"location", "profile"}, {3, 4}, {1, 5, 2, 0, 1, 5, 2, 0, 1, 5, 2, 0});
+    const double *sourceData = arrays.constFind("a")->values().constData();
+    expectArray(evaluate("ALLOCATE_AVAILABLE(A, B, 0)"), {"location"}, {3}, {0, 0, 0});
+    expectArray(evaluate("ALLOCATE_AVAILABLE(A, B, 775)"), {"location"}, {3}, {250, 150, 375});
+    expectArray(evaluate("ALLOCATE_AVAILABLE(A, B, 2000)"), {"location"}, {3}, {500, 300, 750});
+    QCOMPARE(arrays.constFind("a")->values().constData(), sourceData);
+    QVERIFY(!evaluate("ALLOCATE_AVAILABLE(A, B, -1)").value);
+    setArray("b", {"location", "profile"}, {3, 4}, {11, 5, 2, 0, 1, 5, 2, 0, 1, 5, 2, 0});
+    QVERIFY(!evaluate("ALLOCATE_AVAILABLE(A, B, 10)").value);
+    setArray("b", {"location", "profile"}, {3, 4}, {1, 5, 0, 0, 1, 5, 2, 0, 1, 5, 2, 0});
+    QVERIFY(!evaluate("ALLOCATE_AVAILABLE(A, B, 10)").value);
+    setArray("a", {"location"}, {3}, {500, -300, 750});
+    QVERIFY(!evaluate("ALLOCATE_AVAILABLE(A, B, 10)").value);
 }
 
 void TestArrayEvaluation::arrayLiterals()
