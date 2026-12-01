@@ -74,10 +74,10 @@ void TestFormula::constantClassification()
 {
     for (const QString &source : {QStringLiteral("0"), QStringLiteral(".375"), QStringLiteral("14."),
                                   QStringLiteral("6E5"), QStringLiteral("+8.123e-10"), QStringLiteral("-1")})
-        QVERIFY(isConstantFormula(source));
+        QVERIFY(isNumericLiteralFormula(analyzeFormula(source)));
     for (const QString &source : {QString(), QStringLiteral("A"), QStringLiteral("1 + 2"),
                                   QStringLiteral("1.2.3"), QStringLiteral("NOT 1")})
-        QVERIFY(!isConstantFormula(source));
+        QVERIFY(!isNumericLiteralFormula(analyzeFormula(source)));
 }
 
 void TestFormula::precedence()

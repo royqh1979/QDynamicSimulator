@@ -293,7 +293,6 @@ private:
                 m_failed = true;
                 return nullptr;
             }
-            const QString formulaSource = m_model.find(produced)->formula().source();
             EntityId targetId = context.locals.value(target->nameKey());
             if (!targetId) {
                 if (const ExpandedVariable *model = m_model.findByName(target->nameKey()))
@@ -312,7 +311,7 @@ private:
                 return nullptr;
             }
             m_outputTargets.insert(targetId, produced);
-            Formula targetFormula(formulaSource, reference(*m_model.find(produced), target->span()), {});
+            Formula targetFormula({}, reference(*m_model.find(produced), target->span()), {});
             m_model.find(targetId)->m_formula = std::move(targetFormula);
         }
         m_expanding.remove(key);

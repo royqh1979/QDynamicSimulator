@@ -193,6 +193,12 @@ const ModelElement *Document::findByName(const QString &name) const
     return nullptr;
 }
 
+bool Document::isConstantLiteralVariable(EntityId id) const
+{
+    const auto *element = dynamic_cast<const ModelElement *>(find(id));
+    return element && element->kind() == ElementKind::Variable && isNumericLiteralFormula(element->formula());
+}
+
 const Dimension *Document::findDimension(const QString &name) const
 {
     const auto found = m_namedIndex.constFind(normalizeIdentifier(name));

@@ -110,6 +110,7 @@ SimulationCompileResult
 SimulationPlan                    自持有展开执行模型的不可变执行描述
 ├─ settings / simulationRevision
 ├─ ExpandedModel：展开变量、原始 AST 克隆、Dimension 和 LookupDefinition
+├─ constantLiteralVariables：源 Document 中用户原始数字字面量 Variable 的 EntityId 集合
 ├─ compiledFormulas：模型/Stock 初值/逐元素绑定 AST
 ├─ initializationOrder / evaluationOrder：StateSlot
 ├─ Delay/CachedValue/IntegratedState 计划

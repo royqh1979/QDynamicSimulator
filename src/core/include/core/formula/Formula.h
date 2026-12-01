@@ -337,7 +337,7 @@ private:
 };
 
 Formula analyzeFormula(QString equation);
-bool isConstantFormula(QString source);
+bool isNumericLiteralFormula(const Formula &formula);
 std::size_t formulaNodeCount(const FormulaNode *node);
 
 } // namespace qds::core

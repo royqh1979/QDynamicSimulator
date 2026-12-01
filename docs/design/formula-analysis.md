@@ -89,6 +89,8 @@ Conditional、Subscript、Range 等节点采用相同的私有状态和 const �
 
 FormulaNodeKind 只表示 Number、Reference、Call、Unary/Binary 等表达式结构。引用解析结果由 ReferenceTargetKind 表示，调用解析对象由 CallTargetKind 表示；内置具体操作使用 FunctionId，状态协议使用 FunctionStateKind，支持性使用独立的 simulationSupported。四种语义不得互相代替，也不在 FormulaNodeKind 中复制 Bound/Delay/CachedValue/Unsupported 等值。AST 遍历先按结构 kind 分派，再按引用或调用 target kind 分派，不使用 dynamic_cast 失败链识别节点。
 
+`isNumericLiteralFormula(const Formula&)` 直接检查已有 AST，只接受 Number 及外层一元正负号，不重新解析 source。`Document::isConstantLiteralVariable(id)` 仅对用户原始普通 Variable 应用该规则，供滑动条/SimSynth 和 Run 元数据共用；表达式、引用、宏生成变量及没有自身字面量公式的输出目标均不属于 Constant Literal。
+
 上述代码块只表达 AST 的逻辑结构，不表示公开字段接口。正式类型必须通过私有状态和只读访问接口保证创建后不可变；可变构造仅属于 Parser 内部，外部不能取得可修改的子节点指针。AnalysisReport 也是完成后不可变的派生结果，构建期可变与完成后只读相互分离。FormulaIssue、ModelIssue、ArrayValue 和 EvaluationResult 同样按逻辑结果语义提供不可变边界；输入 DTO、EvaluationContext 和内部 Builder 不被迫采用同一接口。
 
 Document 中的 ModelElement 和 MacroDefinition 唯一持有各自公式的 Formula，包括原始文本、AST 和本地诊断；同一宏体不得复制到调用方 AST。AnalysisReport 只保存 EntityId 关系、诊断和 SourceSpan，不拥有 AST 或 Document 对象指针。DependencyGraph 作为独立结果保存 EntityId，因此 AST 或 Document 对象地址变化不会使图失效。

@@ -101,6 +101,7 @@ public:
     const QVector<EntityId> &outputOrder() const { return m_outputOrder; }
     const ExpandedModel &model() const { return m_model; }
     quint64 simulationRevision() const { return m_simulationRevision; }
+    bool isConstantLiteralVariable(EntityId id) const { return m_constantVariables.contains(id); }
     QVector<EntityId> references(EntityId dependent) const;
 
 private:
@@ -118,6 +119,7 @@ private:
     QVector<EntityId> m_outputOrder;
     QVector<EntityId> m_outputOnly;
     QSet<EntityId> m_assignmentTargets;
+    QSet<EntityId> m_constantVariables;
     QHash<EntityId, StateSlot> m_stateSlots;
     QHash<EntityId, QSet<EntityId>> m_references;
     QHash<EntityId, QSet<EntityId>> m_sourceReferences;

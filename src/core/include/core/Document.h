@@ -60,6 +60,7 @@ public:
 
     const DocumentElement *find(EntityId id) const;
     const ModelElement *findByName(const QString &name) const;
+    bool isConstantLiteralVariable(EntityId id) const;
     const Dimension *findDimension(const QString &name) const;
     const QVector<Dimension> &dimensions() const { return m_dimensions; }
     bool defineDimension(const QString &displayName, std::size_t size);
