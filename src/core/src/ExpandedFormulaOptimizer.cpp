@@ -343,7 +343,11 @@ private:
             indices.reserve(subscript->indexCount());
             for (std::size_t position = 0; position < subscript->indexCount(); ++position)
                 indices.push_back(rewriteNode(subscript->index(position)));
-            return std::make_unique<SubscriptNode>(rewriteNode(subscript->target()), std::move(indices), node->span());
+            QVector<bool> reductions;
+            for (std::size_t position = 0; position < subscript->indexCount(); ++position)
+                reductions.push_back(subscript->isReduction(position));
+            return std::make_unique<SubscriptNode>(rewriteNode(subscript->target()), std::move(indices), node->span(),
+                std::move(reductions));
         }
         case FormulaNodeKind::Wildcard:
             return std::make_unique<WildcardNode>(node->span());

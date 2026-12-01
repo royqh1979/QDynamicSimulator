@@ -41,7 +41,8 @@ enum class TokenType {
     Apostrophe,
     Dot,
     Colon,
-    At
+    At,
+    Exclamation
 };
 
 struct Token {
@@ -136,6 +137,7 @@ public:
         case '.': return simple(TokenType::Dot);
         case ':': return simple(TokenType::Colon);
         case '@': return simple(TokenType::At);
+        case '!': return simple(TokenType::Exclamation);
         case '<':
             if (m_position < m_input.size() && m_input[m_position] == '=') {
                 ++m_position;
@@ -398,12 +400,16 @@ private:
             }
             consume();
             std::vector<std::unique_ptr<FormulaNode>> indices;
+            QVector<bool> reductions;
             if (m_current.type != TokenType::RightBracket) {
                 while (true) {
                     auto index = subscriptExpression();
                     if (!index)
                         break;
                     indices.push_back(std::move(index));
+                    reductions.push_back(m_current.type == TokenType::Exclamation);
+                    if (m_current.type == TokenType::Exclamation)
+                        consume();
                     if (m_current.type != TokenType::Comma)
                         break;
                     consume();
@@ -414,7 +420,7 @@ private:
             if (!expect(TokenType::RightBracket, "Expected closing subscript bracket"))
                 return target;
             target = std::make_unique<SubscriptNode>(std::move(target), std::move(indices),
-                SourceSpan {target->span().begin, m_current.span.begin});
+                SourceSpan {target->span().begin, m_current.span.begin}, std::move(reductions));
         }
         return target;
     }

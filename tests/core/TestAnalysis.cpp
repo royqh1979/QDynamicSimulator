@@ -70,6 +70,7 @@ void TestAnalysis::functionSignatures()
         " + ARCCOS(1) + ARCSIN(1) + ARCTAN(1) + COS(1) + COSH(1) + SINH(1) + TANH(1) + GAMMA_LN(1) + INTEGER(1) + QUANTUM(1, 1) + PROD(Variable1) + ELMCOUNT(Variable1) + VMAX(Variable1) + VMIN(Variable1)"
         " + LOOKUP_EXTRAPOLATE(Variable1, 1) + LOOKUP_FORWARD(Variable1, 1) + LOOKUP_BACKWARD(Variable1, 1)"
         " + LOOKUP_AREA(Variable1, 0, 1) + VECTOR_ELM_MAP(Variable1, 0) + VECTOR_LOOKUP(Variable1, 0, 0, 1, 0)"
+        " + VECTOR_SELECT(Variable1, Variable1, 0, 0, 0)"
         " + EXP(1) + INT(1) + LN(1) + LOG10(1)"
         " + MIN(1, 2) + SIN(1) + SQRT(1) + TAN(1) + DELAY(Variable1, 1) + DELAY1(Variable1, 1)"
         " + DELAY1I(Variable1, 1, 0) + DELAY3(Variable1, 1) + DELAY3I(Variable1, 1, 0)"
@@ -88,7 +89,8 @@ void TestAnalysis::functionSignatures()
         "POISSON()", "POISSON(1, 2, 3)", "RANK(Variable1)", "RANK(Variable1, 1, 2, 3)",
         "ABS()", "ABS(1, 2)", "GAMMA_LN()", "GAMMA_LN(1, 2)", "INTEGER()", "INTEGER(1, 2)", "QUANTUM(1)", "QUANTUM(1, 2, 3)", "PROD()", "ELMCOUNT()", "VMAX()", "VMIN(1, 2)", "LOOKUP_EXTRAPOLATE(1)", "LOOKUP_FORWARD(1)",
         "LOOKUP_BACKWARD(1)", "LOOKUP_AREA(1, 2)", "VECTOR_ELM_MAP(1)", "VECTOR_ELM_MAP(1, 2, 3)",
-        "VECTOR_LOOKUP(1, 2, 3, 4)", "VECTOR_LOOKUP(1, 2, 3, 4, 5, 6)", "MAX()", "MAX(1, 2, 3)", "PREVIOUS(Variable1)",
+        "VECTOR_LOOKUP(1, 2, 3, 4)", "VECTOR_LOOKUP(1, 2, 3, 4, 5, 6)", "VECTOR_SELECT(1, 2, 3, 4)",
+        "VECTOR_SELECT(1, 2, 3, 4, 5, 6)", "MAX()", "MAX(1, 2, 3)", "PREVIOUS(Variable1)",
         "DELAYN(Variable1, 1, 2)", "SMTHN(Variable1, 1, 2)", "PULSE(1, 2, 3, 4)", "VENSIM_PULSE(1, 2, 3)", "RAMP(1, 2)", "pulse_train(1, 2, 3)", "pulse_train(1, 2, 3, 4, 5)"
     };
     for (const QString &call : invalidCalls) {

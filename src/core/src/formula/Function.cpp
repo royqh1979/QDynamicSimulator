@@ -89,7 +89,8 @@ const FunctionSignature *findFunctionSignature(const QString &nameKey)
         {"lookup_slope", {3, 3, Id::LookupSlope, State::None, false}},
         {"with_lookup", {2, 2, Id::WithLookup, State::None, false}},
         {"vector_elm_map", {2, 2, Id::VectorElmMap, State::None, true, 0, true}},
-        {"vector_lookup", {5, 5, Id::VectorLookup, State::None, true, 0, true}}
+        {"vector_lookup", {5, 5, Id::VectorLookup, State::None, true, 0, true}},
+        {"vector_select", {5, 5, Id::VectorSelect, State::None, true, 0, true}}
     };
     const auto found = signatures.find(nameKey);
     return found == signatures.end() ? nullptr : &found.value();

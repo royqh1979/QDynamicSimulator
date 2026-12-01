@@ -1004,6 +1004,8 @@ private:
                     selection.end = selection.begin;
                 }
             }
+            if (node.isReduction(position))
+                selection.preserve = true;
             selections[position] = selection;
         }
 
@@ -1257,6 +1259,147 @@ private:
             values[index] = *value;
         }
         return success(ArrayValue {offsets.dimensions(), offsets.shape(), std::move(values)});
+    }
+
+    EvaluationResult vectorSelect(const CallNode &node, const QVector<Value> &arguments)
+    {
+        const ArrayValue *selection = arrayOf(arguments[0]);
+        const ArrayValue *expression = arrayOf(arguments[1]);
+        if (!selection || !expression || !validArray(*selection) || !validArray(*expression))
+            return failure(&node, "VECTOR SELECT requires array selection and expression arguments");
+        QVector<QString> outputDimensions;
+        QVector<QString> reductions;
+        for (int argument = 0; argument < 2; ++argument) {
+            const FormulaNode *source = node.argument(argument);
+            const ArrayValue &array = argument == 0 ? *selection : *expression;
+            if (source->kind() != FormulaNodeKind::Subscript)
+                return failure(&node, "VECTOR SELECT arguments require reduction subscripts");
+            const auto &subscriptNode = static_cast<const SubscriptNode &>(*source);
+            if (subscriptNode.indexCount() != array.dimensions().size())
+                return failure(&node, "VECTOR SELECT requires explicit complete array subscripts");
+            bool hasReduction = false;
+            for (std::size_t position = 0; position < subscriptNode.indexCount(); ++position) {
+                const QString &name = array.dimensions()[position];
+                if (subscriptNode.isReduction(position)) {
+                    hasReduction = true;
+                    if (!reductions.contains(name))
+                        reductions.push_back(name);
+                } else if (!outputDimensions.contains(name)) {
+                    outputDimensions.push_back(name);
+                }
+            }
+            if (!hasReduction)
+                return failure(&node, "VECTOR SELECT arguments require at least one reduction subscript");
+        }
+        const auto *missing = std::get_if<double>(&arguments[2]);
+        const auto *actionValue = std::get_if<double>(&arguments[3]);
+        const auto *errorValue = std::get_if<double>(&arguments[4]);
+        if (!missing || !actionValue || !errorValue || !std::isfinite(*actionValue) || !std::isfinite(*errorValue)
+            || std::floor(*actionValue) != *actionValue || *actionValue < 0.0 || *actionValue > 10.0
+            || std::floor(*errorValue) != *errorValue || *errorValue < 0.0 || *errorValue > 3.0)
+            return failure(&node, "Invalid VECTOR SELECT action");
+        const int action = static_cast<int>(*actionValue);
+        const int errorAction = static_cast<int>(*errorValue);
+
+        QVector<std::size_t> outputShape;
+        QVector<std::size_t> evaluationShape;
+        const auto shapeOf = [&](const QString &name) {
+            const auto position = selection->dimensions().indexOf(name);
+            if (position >= 0)
+                return selection->shape()[position];
+            return expression->shape()[expression->dimensions().indexOf(name)];
+        };
+        for (const QString &name : outputDimensions) {
+            const std::size_t size = shapeOf(name);
+            outputShape.push_back(size);
+            evaluationShape.push_back(size);
+        }
+        QVector<QString> evaluationDimensions = outputDimensions;
+        for (const QString &name : reductions) {
+            evaluationDimensions.push_back(QChar(0x1f) + name);
+            evaluationShape.push_back(shapeOf(name));
+        }
+        struct Operand {
+            const ArrayValue *array = nullptr;
+            QVector<std::size_t> positions;
+            QVector<std::size_t> steps;
+        };
+        const auto bindOperand = [&](int argument) -> std::optional<Operand> {
+            const ArrayValue *array = argument == 0 ? selection : expression;
+            const auto &subscriptNode = *static_cast<const SubscriptNode *>(node.argument(argument));
+            Operand operand {array, {}, ArrayStorage::strides(array->shape())};
+            for (std::size_t position = 0; position < array->dimensions().size(); ++position) {
+                QString name = array->dimensions()[position];
+                if (subscriptNode.isReduction(position))
+                    name = QChar(0x1f) + name;
+                const auto target = evaluationDimensions.indexOf(name);
+                if (target < 0)
+                    return std::nullopt;
+                operand.positions.push_back(target);
+            }
+            return operand;
+        };
+        const auto selectionOperand = bindOperand(0);
+        const auto expressionOperand = bindOperand(1);
+        if (!selectionOperand || !expressionOperand)
+            return failure(&node, "VECTOR SELECT array dimensions are incompatible");
+        const auto operandValue = [](const Operand &operand, const QVector<std::size_t> &coordinates) {
+            std::size_t flat = 0;
+            for (std::size_t index = 0; index < operand.positions.size(); ++index)
+                flat += coordinates[operand.positions[index]] * operand.steps[index];
+            return operand.array->values()[flat];
+        };
+        const QVector<std::size_t> reductionShape = evaluationShape.mid(outputDimensions.size());
+        const std::size_t outputCount = elementCount(outputShape);
+        const std::size_t reductionCount = elementCount(reductionShape);
+        QVector<double> output(outputCount);
+        for (std::size_t outputFlat = 0; outputFlat < outputCount; ++outputFlat) {
+            const QVector<std::size_t> outputCoordinates = coordinates(outputFlat, outputShape);
+            std::size_t selectedCount = 0;
+            double result = action == 1 || action == 5 || action == 7 ? 1.0 : 0.0;
+            for (std::size_t reductionFlat = 0; reductionFlat < reductionCount; ++reductionFlat) {
+                const QVector<std::size_t> reductionCoordinates = coordinates(reductionFlat, reductionShape);
+                QVector<std::size_t> combined(evaluationDimensions.size());
+                for (std::size_t index = 0; index < outputCoordinates.size(); ++index)
+                    combined[index] = outputCoordinates[index];
+                for (std::size_t index = 0; index < reductionCoordinates.size(); ++index)
+                    combined[outputDimensions.size() + index] = reductionCoordinates[index];
+                const double selector = operandValue(*selectionOperand, combined);
+                if (selector == 0.0)
+                    continue;
+                ++selectedCount;
+                if (selectedCount > 1 && (errorAction == 2 || errorAction == 3))
+                    return failure(&node, "VECTOR SELECT found more than one selected element");
+                const double item = operandValue(*expressionOperand, combined);
+                const double weighted = selector * item;
+                switch (action) {
+                case 0: result += weighted; break;
+                case 1: result *= weighted; break;
+                case 2: result = selectedCount == 1 ? weighted : std::min(result, weighted); break;
+                case 3: result = selectedCount == 1 ? weighted : std::max(result, weighted); break;
+                case 4: result += weighted; break;
+                case 5: result *= std::pow(item, selector); break;
+                case 6: result += item; break;
+                case 7: result *= item; break;
+                case 8: result = selectedCount == 1 ? item : std::min(result, item); break;
+                case 9: result = selectedCount == 1 ? item : std::max(result, item); break;
+                case 10: result += item; break;
+                default: break;
+                }
+            }
+            if (selectedCount == 0) {
+                if (errorAction == 1 || errorAction == 3)
+                    return failure(&node, "VECTOR SELECT found no selected elements");
+                output[outputFlat] = *missing;
+            } else {
+                if (action == 4 || action == 10)
+                    result /= selectedCount;
+                output[outputFlat] = result;
+            }
+        }
+        if (outputDimensions.isEmpty())
+            return success(output[0]);
+        return success(ArrayValue {outputDimensions, outputShape, std::move(output)});
     }
 
     bool validVectorLookupSource(const FormulaNode *node) const
@@ -2388,6 +2531,8 @@ private:
             return vectorElmMap(node, arguments, vectorBase);
         if (id == FunctionId::VectorLookup)
             return vectorLookup(node, node.argument(0), arguments);
+        if (id == FunctionId::VectorSelect)
+            return vectorSelect(node, arguments);
         if (arrayReduction)
             return reduce(node, arguments[0], id);
         if (id == FunctionId::Xidz || id == FunctionId::Zidz) {

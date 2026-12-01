@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- 新增 VECTOR SELECT：保留 Vensim `dimension!` 归约轴，支持压缩/扩展、0–10 数值动作和 0–3 错误动作，通过 SDXorg Vensim 全模型、全时刻、全数组列参考验证；逐元素惰性求值和细粒度因果过滤仍待执行器支持。
 - 新增 Vensim VECTOR ELM MAP 与 VECTOR LOOKUP mode 0–4、7，支持平坦数组映射、末维等距 Lookup、逐行二维查表和外推面积；需要 `:NA:` 的模式明确诊断。提供 NumPy 参考、MDL 端到端测试及读取次数/性能 profile。
 - 为 SFD 文档引入稳定元素/连接 ID，将语义模型与图形布局分离。
 - 所有现有 SFD 编辑操作接入无限撤销/重做，并通过 ChangeSet 增量同步画布。
