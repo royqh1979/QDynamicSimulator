@@ -28,6 +28,7 @@ M1 先交付 SFD 建模、方程编辑、Euler/RK4、折线图和文件保存，
 - [状态函数分类与节点设计](stateful-functions.md)：CachedValue、Delay、IntegratedState、ArrayShift、ActiveInitial、DataSeries、QueueState 及独立随机流。
 - [内置函数推进计划](builtin-function-roadmap.md)：当前缺口、无状态/历史/副作用/Data/Queue 分类和分阶段验证计划。
 - [Lookup 模型与求解器设计](lookup.md)：不可变 X–Y 定义、独立/内联 Lookup、插值/外推、编译求值与持久化。
+- [分配函数设计](allocation.md)：ALLOCATE BY PRIORITY 的批维映射、优先级分段分配和只读执行协议。
 - [纯时间输入函数设计](time-functions.md)：STEP/PULSE/PULSE TRAIN/RAMP、测试输入冻结、数组广播及参考验证。
 - [随机函数与 Run 随机流设计](random-functions.md)：RANDOM/NORMAL/LOGNORMAL/POISSON/EXPRND、种子、独立 Stream ID 和 Euler/RK4 取样。
 - [N 阶延迟与信息平滑设计](delay-functions.md)：DELAY N/SMOOTH N 及一阶/三阶别名、级联 Level、可变 delayTime 和离散/连续输出。

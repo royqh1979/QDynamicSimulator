@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- 新增 ALLOCATE BY PRIORITY：支持标量/多维批供给、优先级宽度、零需求与分段比例分配，通过 SDXorg Vensim 全输出和 PySD 255 列一致性验证；算法独立为只读 Allocation 模块并附性能 profile。
 - 新增 INVERT MATRIX：对最后两维的 n×n 方阵执行带部分主元的 Gauss–Jordan 求逆，支持批量矩阵、奇异/非有限输入诊断及输入不变性，通过 PySD/NumPy 参考和 Release profile 验证。
 - 新增 VECTOR SORT ORDER、VECTOR RANK 和 VECTOR REORDER：支持末维分批、升降序、稳定重复值顺序和零基重排，通过 PySD 参考模型、输入不变性测试及独立性能 profile 验证。
 - 新增 VECTOR SELECT：保留 Vensim `dimension!` 归约轴，支持压缩/扩展、0–10 数值动作和 0–3 错误动作，通过 SDXorg Vensim 全模型、全时刻、全数组列参考验证；逐元素惰性求值和细粒度因果过滤仍待执行器支持。

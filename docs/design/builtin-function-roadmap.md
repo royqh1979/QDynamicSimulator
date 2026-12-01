@@ -28,7 +28,7 @@
 - Lookup 调用：WITH LOOKUP、LOOKUP AREA、LOOKUP BACKWARD、LOOKUP FORWARD、LOOKUP EXTRAPOLATE 已实现；LOOKUP INVERT、LOOKUP SLOPE 及其 NA/外推边界待 Data/NA 协议。
 - 向量：VECTOR ELM MAP、VECTOR LOOKUP mode 0–4、7、VECTOR SELECT、VECTOR SORT ORDER、VECTOR RANK、VECTOR REORDER 已实现；VECTOR LOOKUP 的 mode 5、6、8、9 因 `:NA:` 协议移入 Data 阶段。
 - 矩阵：INVERT MATRIX 已实现，使用带部分主元的 Gauss–Jordan 求逆，支持末两维批量方阵；属于纯计算，不引入 Run 状态。
-- 分配：ALLOCATE AVAILABLE、ALLOCATE BY PRIORITY、ALLOC P、MARKETP 等，先审查纯分配算法和输入协议。
+- 分配：ALLOCATE BY PRIORITY 已实现并通过 SDXorg Vensim 与 PySD 对照。ALLOCATE AVAILABLE、ALLOC P、MARKETP 等继续按各自协议实施。
 
 这些通常不需要 CachedValue、Delay 或历史状态。`inlineSafe` 只能在结果完全由当前参数和不可变定义决定时设置；外部 Data、时间、随机和状态函数不得因加入注册表而自动标记。
 

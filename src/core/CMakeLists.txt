@@ -8,6 +8,7 @@ add_library(qds-core STATIC
     include/core/Document.h
     include/core/Element.h
     include/core/ElementRange.h
+    include/core/formula/Allocation.h
     include/core/formula/Analysis.h
     include/core/formula/Binding.h
     include/core/formula/Evaluation.h
@@ -26,6 +27,7 @@ add_library(qds-core STATIC
     src/Document.cpp
     src/ExpandedFormulaOptimizer.cpp
     src/ExpandedFormulaOptimizer.h
+    src/formula/Allocation.cpp
     src/formula/Analysis.cpp
     src/formula/Evaluation.cpp
     src/formula/Formula.cpp

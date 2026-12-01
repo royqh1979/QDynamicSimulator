@@ -514,6 +514,10 @@ int main(int argc, char **argv)
     if (const int status = profileVector(QStringLiteral("invert_matrix"),
             analyzeFormula("INVERT_MATRIX(matrix_input, " + QString::number(arraySize) + ")"), arraySize, 1))
         return status;
+    if (const int status = profileVector(QStringLiteral("allocate_by_priority"),
+            analyzeFormula("ALLOCATE_BY_PRIORITY(input, input, " + QString::number(arraySize) + ", 1, "
+                + QString::number(inputSum / 2.0) + ")"), inputSum / 2.0, 2))
+        return status;
     {
         const Formula formula = analyzeFormula("VECTOR_SELECT(input[N!], input[N!], 0, 0, 0)");
         const int readsBefore = inputReads;

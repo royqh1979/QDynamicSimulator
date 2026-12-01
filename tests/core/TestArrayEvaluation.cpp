@@ -31,6 +31,7 @@ private slots:
     void vectorSelect();
     void vectorOrdering();
     void invertMatrix();
+    void allocateByPriority();
     void arrayLiterals();
     void conditionsAndErrors();
 
@@ -378,6 +379,27 @@ void TestArrayEvaluation::invertMatrix()
     QVERIFY(!evaluate("INVERT_MATRIX(A, 2)").value);
     setArray("a", {"n", "n"}, {2, 2}, {1, std::numeric_limits<double>::quiet_NaN(), 3, 4});
     QVERIFY(!evaluate("INVERT_MATRIX(A, 2)").value);
+}
+
+void TestArrayEvaluation::allocateByPriority()
+{
+    context.scope.dimensions = {"location", "n"};
+    setArray("a", {"location"}, {3}, {10, 6, 3});
+    setArray("b", {"location"}, {3}, {2, 4, 3});
+    const double *sourceData = arrays.constFind("a")->values().constData();
+    expectArray(evaluate("ALLOCATE_BY_PRIORITY(A, B, 3, 1, 19)"), {"location"}, {3}, {10, 6, 3});
+    expectArray(evaluate("ALLOCATE_BY_PRIORITY(A, B, 3, 1, 0)"), {"location"}, {3}, {0, 0, 0});
+    expectArray(evaluate("ALLOCATE_BY_PRIORITY(A, B, 3, 1, 8)"), {"location"}, {3}, {0, 6, 2});
+    expectArray(evaluate("ALLOCATE_BY_PRIORITY(A, B, 3, 1, 10)"), {"location"}, {3}, {1, 6, 3});
+    expectArray(evaluate("ALLOCATE_BY_PRIORITY(A, B, 3, 1, 18)"), {"location"}, {3}, {9, 6, 3});
+    setArray("b", {"location"}, {3}, {2, 2, 2});
+    expectArray(evaluate("ALLOCATE_BY_PRIORITY(A, B, 3, 1, 9.5)"), {"location"}, {3}, {5, 3, 1.5});
+    QCOMPARE(arrays.constFind("a")->values().constData(), sourceData);
+    QVERIFY(!evaluate("ALLOCATE_BY_PRIORITY(A, B, 4, 1, 2)").value);
+    QVERIFY(!evaluate("ALLOCATE_BY_PRIORITY(A, B, 3, 0, 2)").value);
+    QVERIFY(!evaluate("ALLOCATE_BY_PRIORITY(A, B, 3, 1, -1)").value);
+    setArray("a", {"location"}, {3}, {10, -6, 3});
+    QVERIFY(!evaluate("ALLOCATE_BY_PRIORITY(A, B, 3, 1, 2)").value);
 }
 
 void TestArrayEvaluation::arrayLiterals()

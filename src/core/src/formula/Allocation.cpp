@@ -1,0 +1,237 @@
+#include <core/formula/Allocation.h>
+
+#include <algorithm>
+#include <cmath>
+#include <limits>
+#include <numeric>
+#include <optional>
+
+namespace qds::core {
+namespace {
+
+EvaluationResult failure(const FormulaNode &node, QString message)
+{
+    return {std::nullopt, std::move(message), node.span()};
+}
+
+bool validArray(const ArrayValue &array)
+{
+    return !array.dimensions().isEmpty() && array.dimensions().size() == array.shape().size()
+        && ArrayStorage::elementCount(array.shape()) == static_cast<std::size_t>(array.values().size());
+}
+
+struct ValueView {
+    const Value *value = nullptr;
+    const ArrayValue *array = nullptr;
+    QVector<std::size_t> positions;
+    QVector<std::size_t> steps;
+
+    double at(const QVector<std::size_t> &coordinates) const
+    {
+        if (!array)
+            return *std::get_if<double>(value);
+        std::size_t flat = 0;
+        for (std::size_t index = 0; index < positions.size(); ++index)
+            flat += coordinates[positions[index]] * steps[index];
+        return array->values()[flat];
+    }
+};
+
+std::optional<ValueView> bindView(const Value &value, const QVector<QString> &dimensions,
+    const EvaluationContext &context)
+{
+    ValueView view {&value};
+    view.array = std::get_if<ArrayValue>(&value);
+    if (!view.array)
+        return view;
+    if (!validArray(*view.array) || view.array->dimensions().size() > dimensions.size())
+        return std::nullopt;
+    for (std::size_t position = 0; position < view.array->dimensions().size(); ++position) {
+        const QString &name = view.array->dimensions()[position];
+        const Dimension *dimension = context.readDimension ? context.readDimension(name) : nullptr;
+        if (!dimension || view.array->shape()[position] != dimension->elements.size())
+            return std::nullopt;
+        const auto target = dimensions.indexOf(name);
+        if (target < 0)
+            return std::nullopt;
+        view.positions.push_back(static_cast<std::size_t>(target));
+    }
+    view.steps = ArrayStorage::strides(view.array->shape());
+    return view;
+}
+
+bool appendBatchAxes(const Value &value, bool skipLast, QVector<QString> &dimensions,
+    QVector<std::size_t> &shape)
+{
+    const ArrayValue *array = std::get_if<ArrayValue>(&value);
+    if (!array)
+        return true;
+    if (!validArray(*array))
+        return false;
+    const int count = array->dimensions().size() - (skipLast ? 1 : 0);
+    for (int position = 0; position < count; ++position) {
+        const QString &name = array->dimensions()[position];
+        const auto existing = dimensions.indexOf(name);
+        if (existing >= 0) {
+            if (shape[existing] != array->shape()[position])
+                return false;
+            continue;
+        }
+        dimensions.push_back(name);
+        shape.push_back(array->shape()[position]);
+    }
+    return true;
+}
+
+struct Request {
+    double quantity = 0.0;
+    double priority = 0.0;
+    std::size_t original = 0;
+};
+
+std::optional<QVector<double>> allocateOne(const QVector<double> &requests,
+    const QVector<double> &priorities, double width, double supply)
+{
+    QVector<double> output(requests.size(), 0.0);
+    if (!std::isfinite(width) || width <= 0.0 || !std::isfinite(supply) || supply < 0.0)
+        return std::nullopt;
+    double total = 0.0;
+    QVector<Request> items;
+    for (int index = 0; index < requests.size(); ++index) {
+        if (!std::isfinite(requests[index]) || requests[index] < 0.0 || !std::isfinite(priorities[index]))
+            return std::nullopt;
+        total += requests[index];
+        if (requests[index] != 0.0)
+            items.push_back({requests[index], priorities[index], static_cast<std::size_t>(index)});
+    }
+    if (supply >= total) {
+        for (const Request &item : items)
+            output[item.original] = item.quantity;
+        return output;
+    }
+    if (supply == 0.0)
+        return output;
+
+    std::stable_sort(items.begin(), items.end(), [](const Request &left, const Request &right) {
+        return left.priority > right.priority;
+    });
+    const int count = items.size();
+    QVector<double> allocated(count, 0.0);
+    QVector<double> distances(count, std::numeric_limits<double>::infinity());
+    for (int index = 0; index + 1 < count; ++index)
+        distances[index] = std::min((items[index].priority - items[index + 1].priority) / width, 1.0)
+            * items[index].quantity;
+    QVector<bool> active(count, false);
+    active[0] = true;
+    int latest = 0;
+    double remaining = supply;
+    while (remaining > 0.0) {
+        double activeTotal = 0.0;
+        for (int index = 0; index < count; ++index) {
+            if (active[index])
+                activeTotal += items[index].quantity;
+        }
+        if (activeTotal <= 0.0 || !std::isfinite(activeTotal))
+            return std::nullopt;
+        QVector<double> slopes(count, 0.0);
+        for (int index = 0; index < count; ++index) {
+            if (active[index])
+                slopes[index] = items[index].quantity / activeTotal;
+        }
+        double nextFull = std::numeric_limits<double>::infinity();
+        for (int index = 0; index < count; ++index) {
+            if (active[index])
+                nextFull = std::min(nextFull, (items[index].quantity - allocated[index]) / slopes[index]);
+        }
+        double nextStart = std::numeric_limits<double>::infinity();
+        if (latest + 1 < count)
+            nextStart = (distances[latest] - allocated[latest]) / slopes[latest];
+        const double step = std::min({remaining, nextFull, nextStart});
+        if (!std::isfinite(step) || step < 0.0)
+            return std::nullopt;
+        bool changed = false;
+        for (int index = 0; index < count; ++index) {
+            if (active[index])
+                allocated[index] += slopes[index] * step;
+        }
+        if (step == nextStart) {
+            ++latest;
+            active[latest] = true;
+            changed = true;
+        }
+        if (step == nextFull) {
+            for (int index = 0; index < count; ++index) {
+                if (active[index] && allocated[index] == items[index].quantity) {
+                    active[index] = false;
+                    changed = true;
+                }
+            }
+        }
+        remaining -= step;
+        if (!changed && step == 0.0)
+            return std::nullopt;
+    }
+    for (int index = 0; index < count; ++index)
+        output[items[index].original] = allocated[index];
+    return output;
+}
+
+} // namespace
+
+EvaluationResult evaluateAllocateByPriority(const FormulaNode &node, const QVector<Value> &arguments,
+    const EvaluationContext &context)
+{
+    const ArrayValue *requests = std::get_if<ArrayValue>(&arguments[0]);
+    const ArrayValue *priorities = std::get_if<ArrayValue>(&arguments[1]);
+    const auto *sizeValue = std::get_if<double>(&arguments[2]);
+    if (!requests || !priorities || !validArray(*requests) || !validArray(*priorities)
+        || requests->dimensions().isEmpty() || priorities->dimensions().isEmpty()
+        || requests->dimensions().back() != priorities->dimensions().back()
+        || requests->shape().back() != priorities->shape().back() || !sizeValue
+        || !std::isfinite(*sizeValue) || std::floor(*sizeValue) != *sizeValue
+        || *sizeValue != static_cast<double>(requests->shape().back()))
+        return failure(node, "ALLOCATE BY PRIORITY requires matching allocation dimensions and size");
+
+    QVector<QString> batchDimensions;
+    QVector<std::size_t> batchShape;
+    if (!appendBatchAxes(arguments[4], false, batchDimensions, batchShape)
+        || !appendBatchAxes(arguments[3], false, batchDimensions, batchShape)
+        || !appendBatchAxes(arguments[1], true, batchDimensions, batchShape)
+        || !appendBatchAxes(arguments[0], true, batchDimensions, batchShape))
+        return failure(node, "ALLOCATE BY PRIORITY batch dimensions are incompatible");
+    QVector<QString> outputDimensions = batchDimensions;
+    outputDimensions.push_back(requests->dimensions().back());
+    QVector<std::size_t> outputShape = batchShape;
+    outputShape.push_back(requests->shape().back());
+    const auto requestView = bindView(arguments[0], outputDimensions, context);
+    const auto priorityView = bindView(arguments[1], outputDimensions, context);
+    const auto widthView = bindView(arguments[3], batchDimensions, context);
+    const auto supplyView = bindView(arguments[4], batchDimensions, context);
+    if (!requestView || !priorityView || !widthView || !supplyView)
+        return failure(node, "ALLOCATE BY PRIORITY array dimensions are incompatible");
+
+    const std::size_t size = requests->shape().back();
+    const std::size_t batches = ArrayStorage::elementCount(batchShape);
+    QVector<double> output(ArrayStorage::elementCount(outputShape), 0.0);
+    for (std::size_t batch = 0; batch < batches; ++batch) {
+        const QVector<std::size_t> batchCoordinates = ArrayStorage::coordinates(batch, batchShape);
+        QVector<std::size_t> coordinates = batchCoordinates;
+        coordinates.push_back(0);
+        QVector<double> requestValues(size);
+        QVector<double> priorityValues(size);
+        for (std::size_t index = 0; index < size; ++index) {
+            coordinates.back() = index;
+            requestValues[index] = requestView->at(coordinates);
+            priorityValues[index] = priorityView->at(coordinates);
+        }
+        auto allocated = allocateOne(requestValues, priorityValues, widthView->at(batchCoordinates),
+            supplyView->at(batchCoordinates));
+        if (!allocated)
+            return failure(node, "Invalid ALLOCATE BY PRIORITY request, width, or supply");
+        for (std::size_t index = 0; index < size; ++index)
+            output[batch * size + index] = (*allocated)[index];
+    }
+    return {Value(ArrayValue {outputDimensions, outputShape, std::move(output)}), {}, {}};
+}
+
+} // namespace qds::core

@@ -13,7 +13,7 @@
 - 支持表达式宏的输入、输出参数和内部变量，统一映射到 MacroDefinitionData.equations；主返回和每个输出在宏内必须有且只有一个方程，调用后缺少的模型输出变量由导入器补建。全部局部公式使用同一含内部名称的符号表规范化。Stock 或状态函数宏仍明确拒绝，不静默丢弃。
 - 采用两阶段处理：先收集维度、宏和全部变量定义，再解析下标、归并定义、转换公式和建立元素。不能按文件顺序要求前向引用已经存在。
 - 支持基础数值 Lookup 定义：跳过可选 x 范围声明，解析有序数值点对并调用 `LookupDefinition::create()`，使用 continuous 语义。`WITH LOOKUP(input,table)` 在导入时生成唯一内部 Lookup 定义并改为普通引用调用，与其它变量一起进入名称规范化和持久化，不在执行器建立内联表状态。
-- 多词函数 VECTOR ELM MAP、VECTOR LOOKUP、VECTOR SELECT、VECTOR SORT ORDER、VECTOR RANK、VECTOR REORDER、INVERT MATRIX 在公式扫描时转为对应下划线 nameKey，与 Lookup 操作使用同一结构化转换通道；VECTOR SELECT 的 `dimension!` 归约标记由 SubscriptNode 保留。
+- 多词函数 VECTOR ELM MAP、VECTOR LOOKUP、VECTOR SELECT、VECTOR SORT ORDER、VECTOR RANK、VECTOR REORDER、INVERT MATRIX、ALLOCATE BY PRIORITY 在公式扫描时转为对应下划线 nameKey，与 Lookup 操作使用同一结构化转换通道；VECTOR SELECT 的 `dimension!` 归约标记由 SubscriptNode 保留。
 
 ## 一个变量的多个方程
 
