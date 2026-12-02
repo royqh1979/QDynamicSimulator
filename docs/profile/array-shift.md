@@ -29,3 +29,5 @@ profile-array-shift.exe 100 1000 16
 - 后续若优化，可把编译期固定的选择信息移入 ArrayShiftPlan，但必须先与当前结果做同场景对照，并保留动态下标、不同维序和错误行为。是否开展该优化由用户审核决定。
 
 PLE/PySD 不支持 SHIFT IF TRUE，正确性使用官方协议推导的黄金数组、历史不变性和持久化回归验证。
+
+普通 Stock/Flow 与直接 INTEG 的 master/候选对照见 [ArrayShift 前后 Stock/Flow 与 INTEG 对照](array-shift-integ-flow-comparison.md)。
