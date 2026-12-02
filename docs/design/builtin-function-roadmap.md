@@ -96,7 +96,7 @@
 按协议分别实施，不合并为“状态函数一批”：
 
 1. ~~ACTIVE INITIAL：初始化/运行期分阶段~~ 普通模型已完成；IF 依赖不同仍拒绝。active/Delay 反馈的当前拒绝经完整参考序列复审属于漏判，按 [状态函数依赖审计与静态执行图设计](stateful-dependencies.md) 统一迁移。
-2. SINTEG：复用 IntegratedState 数值内核，完整实现饱和、量化、阈值和 NA。
+2. SINTEG：暂缓。常用度低且 PLE/PySD 均无实现，量化舍入、限制组合顺序和 RK 阶段细节资料不足，待协议证据补齐后实施。
 3. PREVIOUS(SELF) 与 SIZE(SELF)：明确当前变量自引用断环，不扩大其它 SELF 用法。
 4. DERIVN：历史深度、初始化、N 阶导数和 RK 提交规则。
 5. DELAY MATERIAL、DELAY INFORMATION、DELAY PROFILE：先审查 Delay 协议兼容性，再逐项实施。
@@ -105,7 +105,7 @@
 ### 阶段 3：显式副作用与离散状态
 
 1. SHIFT IF TRUE 使用独立 ArrayShift 设计，验证 Euler/RK4 中间阶段不重复移动。
-2. 先建立 QueueState 和队列查询，再实现 DELAY BATCH/CONVEYOR。
+2. ~~先建立 QueueState 和队列查询~~ 已完成 QUEUE FIFO、AGE AVERAGE/OLDEST/IN RANGE、开放 `:NA:` 边界、数组和整步提交；后续实现 DELAY BATCH/CONVEYOR。
 3. 队列、传送带和 Lookup 的容器下标/归约随对应容器实现，不用 ArrayValue 首元素代替。
 
 ### 阶段 4：Data 与外部资源前置

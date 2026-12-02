@@ -467,6 +467,18 @@ private:
         }
         if (m_current.type == TokenType::Identifier)
             return identifierOrCall();
+        if (m_current.type == TokenType::Colon) {
+            const Token open = consume();
+            if (m_current.type == TokenType::Identifier && normalizeIdentifier(m_current.text) == "na") {
+                consume();
+                if (!expect(TokenType::Colon, "Expected closing NA marker"))
+                    return nullptr;
+                return std::make_unique<NumberNode>(std::numeric_limits<double>::quiet_NaN(),
+                    SourceSpan {open.span.begin, m_current.span.begin});
+            }
+            fail("Expected NA marker");
+            return nullptr;
+        }
         if (m_current.type == TokenType::LeftParen) {
             consume();
             auto node = expression(0);

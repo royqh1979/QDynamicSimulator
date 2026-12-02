@@ -99,7 +99,7 @@ REINITIAL 不属于此类，仍属于 CachedValue。
 - QUEUE FIFO/ATTRIB、QUEUE AGE/ATTRIB 系列；
 - DELAY BATCH、DELAY CONVEYOR 等批次/传送带函数。
 
-它们需要队列内容、年龄、属性和批次推进，不属于 CachedValue 或普通 Delay。后续使用独立 QueueStateNode/Plan。
+它们需要队列内容、年龄、属性和批次推进，不属于 CachedValue 或普通 Delay。QUEUE FIFO 已使用独立 QueueStateNode/Plan：初始化按 Lookup 面积归一化，年龄分箱上界为 `(index+1)*DT`，最老项先出，inflow/outflow 仅在完整 DT 后采样推进，RK 中间阶段只读。AGE AVERAGE/OLDEST/IN RANGE 读取同一 Run 的队列内容，quant/min/max 每次公式求值一次，异布局通过 ArrayElementView 映射，`:NA:` 表示开放边界。
 
 ## 9. 独立状态，不新增节点
 

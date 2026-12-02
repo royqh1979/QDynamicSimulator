@@ -23,6 +23,12 @@ target_include_directories(profile-dependency-analysis PRIVATE ${CMAKE_SOURCE_DI
 target_link_libraries(profile-dependency-analysis PRIVATE QDS::Core Qt5::Core)
 add_dependencies(all-profile-targets profile-dependency-analysis)
 
+add_executable(profile-queue-state
+    QueueStateProfile.cpp
+)
+target_link_libraries(profile-queue-state PRIVATE QDS::Core Qt5::Core)
+add_dependencies(all-profile-targets profile-queue-state)
+
 add_executable(profile-output-parameters
     OutputParameterProfile.cpp
 )

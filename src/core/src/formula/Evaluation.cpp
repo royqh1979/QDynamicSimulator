@@ -203,6 +203,10 @@ EvaluationContext &EvaluationContext::operator=(EvaluationContext &&other) noexc
     integratedStateInputs = other.integratedStateInputs;
     integratedStateAverageTimes = other.integratedStateAverageTimes;
     integratedStateInitialized = other.integratedStateInitialized;
+    queuePlans = other.queuePlans;
+    queueContents = other.queueContents;
+    queueTotals = other.queueTotals;
+    queueInitialized = other.queueInitialized;
     scope = std::move(other.scope);
     return *this;
 }
@@ -244,6 +248,10 @@ EvaluationContext EvaluationContext::derive() const
     result.integratedStateInputs = integratedStateInputs;
     result.integratedStateAverageTimes = integratedStateAverageTimes;
     result.integratedStateInitialized = integratedStateInitialized;
+    result.queuePlans = queuePlans;
+    result.queueContents = queueContents;
+    result.queueTotals = queueTotals;
+    result.queueInitialized = queueInitialized;
     result.scope = scope;
     result.randomStreams.setDefaultSeed(randomStreams.defaultSeed());
     return std::move(result);
@@ -1775,6 +1783,8 @@ private:
                 return cachedValue(static_cast<const CachedValueNode &>(node));
             case FunctionStateKind::IntegratedState:
                 return integratedState(static_cast<const IntegratedStateNode &>(node));
+            case FunctionStateKind::QueueState:
+                return queueState(static_cast<const QueueStateNode &>(node));
             }
             break;
         case CallTargetKind::Lookup: {
@@ -2253,6 +2263,203 @@ private:
             }
             return true;
         });
+    }
+
+    std::optional<double> queueScalarAt(const EvaluationResult &value, const std::optional<ArrayElementView> &view,
+        std::size_t flat, const QVector<QString> &dimensions, const QVector<std::size_t> &shape)
+    {
+        if (const auto *scalar = std::get_if<double>(&*value.value))
+            return *scalar;
+        const ArrayValue *array = arrayOf(*value.value);
+        if (array && ArrayStorage::sameLayout(array->dimensions(), array->shape(), dimensions, shape))
+            return array->values()[flat];
+        return view->at(flat);
+    }
+
+    EvaluationResult queueState(const QueueStateNode &node)
+    {
+        if (!m_context.queuePlans || !m_context.queueContents || !m_context.queueTotals
+            || !m_context.queueInitialized || node.state() >= m_context.queuePlans->size())
+            return failure(&node, "Invalid queue state binding");
+        QueueStatePlan &plan = (*m_context.queuePlans)[node.state()];
+        if (m_context.scope.elementIndex >= plan.count)
+            return failure(&node, "Invalid queue array element");
+        const bool currentElement = !m_context.scope.indices.isEmpty();
+        const std::size_t flat = m_context.scope.elementIndex;
+        if (node.queueStateKind() == QueueStateKind::Fifo) {
+            if (currentElement) {
+                if (!m_context.queueInitialized->at(plan.base + flat))
+                    return initializeQueue(node, plan, flat);
+                return success(m_context.queueTotals->at(plan.base + flat));
+            }
+            for (std::size_t index = 0; index < plan.count; ++index) {
+                if (!m_context.queueInitialized->at(plan.base + index)) {
+                    const EvaluationResult initialized = initializeQueue(node, plan, index);
+                    if (!initialized.value)
+                        return initialized;
+                }
+            }
+            if (plan.dimensions.isEmpty())
+                return success(m_context.queueTotals->at(plan.base));
+            return success(ArrayValue {plan.dimensions, plan.shape, m_context.queueTotals->mid(plan.base, plan.count)});
+        }
+        if (node.queueStateKind() == QueueStateKind::AgeAverage) {
+            EvaluationResult quant = evaluate(node.argument(1));
+            if (!quant.value)
+                return quant;
+            std::optional<ArrayElementView> quantView;
+            if (arrayOf(*quant.value))
+                quantView.emplace(m_context, *quant.value, plan.dimensions, plan.shape);
+            if (currentElement || plan.dimensions.isEmpty())
+                return queueAgeAverage(node, plan, flat, quant, quantView);
+            QVector<double> output;
+            output.reserve(plan.count);
+            for (std::size_t index = 0; index < plan.count; ++index) {
+                EvaluationResult value = queueAgeAverage(node, plan, index, quant, quantView);
+                if (!value.value)
+                    return value;
+                output.push_back(std::get<double>(*value.value));
+            }
+            return success(ArrayValue {plan.dimensions, plan.shape, std::move(output)});
+        }
+        if (node.queueStateKind() == QueueStateKind::AgeInRange) {
+            EvaluationResult minimum = evaluate(node.argument(1));
+            if (!minimum.value)
+                return minimum;
+            EvaluationResult maximum = evaluate(node.argument(2));
+            if (!maximum.value)
+                return maximum;
+            std::optional<ArrayElementView> minimumView;
+            std::optional<ArrayElementView> maximumView;
+            if (arrayOf(*minimum.value))
+                minimumView.emplace(m_context, *minimum.value, plan.dimensions, plan.shape);
+            if (arrayOf(*maximum.value))
+                maximumView.emplace(m_context, *maximum.value, plan.dimensions, plan.shape);
+            if (currentElement || plan.dimensions.isEmpty())
+                return queueAgeInRange(node, plan, flat, minimum, maximum, minimumView, maximumView);
+            QVector<double> output;
+            output.reserve(plan.count);
+            for (std::size_t index = 0; index < plan.count; ++index) {
+                EvaluationResult value = queueAgeInRange(node, plan, index, minimum, maximum, minimumView, maximumView);
+                if (!value.value)
+                    return value;
+                output.push_back(std::get<double>(*value.value));
+            }
+            return success(ArrayValue {plan.dimensions, plan.shape, std::move(output)});
+        }
+        if (currentElement || plan.dimensions.isEmpty())
+            return queueAgeOldest(node, plan, flat);
+        QVector<double> output;
+        output.reserve(plan.count);
+        for (std::size_t index = 0; index < plan.count; ++index) {
+            EvaluationResult value = queueAgeOldest(node, plan, index);
+            if (!value.value)
+                return value;
+            output.push_back(std::get<double>(*value.value));
+        }
+        return success(ArrayValue {plan.dimensions, plan.shape, std::move(output)});
+    }
+
+    EvaluationResult initializeQueue(const QueueStateNode &node, QueueStatePlan &plan, std::size_t flat)
+    {
+        if (!m_context.initialization)
+            return failure(&node, "Queue state was not initialized");
+        EvaluationResult initial = evaluate(node.argument(3));
+        if (!initial.value)
+            return initial;
+        EvaluationResult range = evaluate(node.argument(4));
+        if (!range.value)
+            return range;
+        std::optional<ArrayElementView> initialView;
+        std::optional<ArrayElementView> rangeView;
+        if (arrayOf(*initial.value))
+            initialView.emplace(m_context, *initial.value, plan.dimensions, plan.shape);
+        if (arrayOf(*range.value))
+            rangeView.emplace(m_context, *range.value, plan.dimensions, plan.shape);
+        if ((initialView && !initialView->valid()) || (rangeView && !rangeView->valid()))
+            return failure(&node, "Invalid queue initialization parameters");
+        const double initialValue = queueScalarAt(initial, initialView, flat, plan.dimensions, plan.shape).value_or(0.0);
+        const double rangeValue = queueScalarAt(range, rangeView, flat, plan.dimensions, plan.shape).value_or(0.0);
+        if (!std::isfinite(initialValue) || !std::isfinite(rangeValue) || rangeValue <= 0.0 || m_context.dt <= 0.0)
+            return failure(&node, "Invalid queue initialization parameters");
+        const double binCountValue = std::ceil(rangeValue / m_context.dt);
+        if (binCountValue <= 0.0 || binCountValue > QueueStatePlan::maximumAgeBins)
+            return failure(&node, "Queue age bin count is invalid or too large");
+        const int binCount = static_cast<int>(binCountValue);
+        const LookupDefinition *profile = plan.profile;
+        if (!profile)
+            return failure(&node, "Invalid queue age profile");
+        for (const double value : profile->y()) {
+            if (!std::isfinite(value) || value < 0.0)
+                return failure(&node, "Queue profile values must be non-negative");
+        }
+        const double area = profile->area(0.0, rangeValue);
+        if ((!std::isfinite(area) || area <= 0.0) && initialValue != 0.0)
+            return failure(&node, "Queue profile area must be positive");
+        QVector<double> &contents = (*m_context.queueContents)[plan.base + flat];
+        contents.fill(0.0, binCount);
+        for (int index = 0; index < binCount; ++index) {
+            const double fraction = area > 0.0 ? profile->area(index * m_context.dt, (index + 1) * m_context.dt) / area : 0.0;
+            contents[index] = initialValue * fraction;
+        }
+        (*m_context.queueTotals)[plan.base + flat] = initialValue;
+        (*m_context.queueInitialized)[plan.base + flat] = true;
+        return success(initialValue);
+    }
+
+    EvaluationResult queueAgeAverage(const QueueStateNode &node, const QueueStatePlan &plan, std::size_t flat,
+        const EvaluationResult &quant, const std::optional<ArrayElementView> &quantView)
+    {
+        std::optional<double> scalar;
+        scalar = queueScalarAt(quant, quantView, flat, plan.dimensions, plan.shape);
+        if (!scalar)
+            return failure(&node, "QUEUE AGE AVERAGE quant must be scalar per element");
+        const double total = m_context.queueTotals->at(plan.base + flat);
+        if (total <= 0.0)
+            return success(m_context.dt);
+        const double target = *scalar <= 0.0 || *scalar > total ? total : *scalar;
+        const QVector<double> &contents = m_context.queueContents->at(plan.base + flat);
+        double remaining = target;
+        double weighted = 0.0;
+        for (int index = contents.size(); index-- > 0 && remaining > 0.0;) {
+            const double amount = std::min(remaining, contents[index]);
+            weighted += amount * (index + 1) * m_context.dt;
+            remaining -= amount;
+        }
+        return success(weighted / target);
+    }
+
+    EvaluationResult queueAgeOldest(const QueueStateNode &node, const QueueStatePlan &plan, std::size_t flat)
+    {
+        Q_UNUSED(node);
+        if (m_context.queueTotals->at(plan.base + flat) <= 0.0)
+            return success(m_context.dt);
+        const QVector<double> &contents = m_context.queueContents->at(plan.base + flat);
+        for (int index = contents.size(); index-- > 0;) {
+            if (contents[index] > 0.0)
+                return success((index + 1) * m_context.dt);
+        }
+        return success(m_context.dt);
+    }
+
+    EvaluationResult queueAgeInRange(const QueueStateNode &node, const QueueStatePlan &plan, std::size_t flat,
+        const EvaluationResult &minimum, const EvaluationResult &maximum,
+        const std::optional<ArrayElementView> &minimumView, const std::optional<ArrayElementView> &maximumView)
+    {
+        std::optional<double> minScalar;
+        std::optional<double> maxScalar;
+        minScalar = queueScalarAt(minimum, minimumView, flat, plan.dimensions, plan.shape);
+        maxScalar = queueScalarAt(maximum, maximumView, flat, plan.dimensions, plan.shape);
+        if (!minScalar || !maxScalar)
+            return failure(&node, "QUEUE AGE IN RANGE bounds must be scalar per element");
+        double amount = 0.0;
+        const QVector<double> &contents = m_context.queueContents->at(plan.base + flat);
+        for (int index = 0; index < contents.size(); ++index) {
+            const double age = (index + 1) * m_context.dt;
+            if ((std::isnan(*minScalar) || age >= *minScalar) && (std::isnan(*maxScalar) || age <= *maxScalar))
+                amount += contents[index];
+        }
+        return success(amount);
     }
 
     EvaluationResult delayOutput(const DelayNode &node)

@@ -170,6 +170,33 @@ private:
     std::size_t m_state;
 };
 
+enum class QueueStateKind {
+    Fifo,
+    AgeAverage,
+    AgeOldest,
+    AgeInRange
+};
+
+class QueueStateNode final : public BoundCallNode
+{
+public:
+    QueueStateNode(QString nameKey, QueueStateKind kind, std::size_t state,
+        std::vector<std::unique_ptr<FormulaNode>> arguments, SourceSpan span)
+        : BoundCallNode(CallTargetKind::Builtin, FunctionStateKind::QueueState, std::move(nameKey),
+            std::move(arguments), span)
+        , m_kind(kind)
+        , m_state(state)
+    {
+    }
+
+    QueueStateKind queueStateKind() const { return m_kind; }
+    std::size_t state() const { return m_state; }
+
+private:
+    QueueStateKind m_kind;
+    std::size_t m_state;
+};
+
 class CompiledFormula
 {
 public:

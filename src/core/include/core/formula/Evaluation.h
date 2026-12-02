@@ -167,6 +167,22 @@ struct DelayPlan {
     const DelayNode *call = nullptr;
 };
 
+class LookupDefinition;
+class QueueStateNode;
+
+struct QueueStatePlan {
+    static constexpr std::size_t maximumAgeBins = 100000;
+
+    EntityId owner = 0;
+    const QueueStateNode *call = nullptr;
+    StateSlot ownerSlot = 0;
+    const LookupDefinition *profile = nullptr;
+    std::size_t count = 1;
+    std::size_t base = 0;
+    QVector<QString> dimensions;
+    QVector<std::size_t> shape;
+};
+
 struct EvaluationScope {
     QVector<QString> dimensions;
     QVector<std::size_t> indices;
@@ -221,6 +237,10 @@ struct EvaluationContext {
     QVector<double> *integratedStateInputs = nullptr;
     QVector<double> *integratedStateAverageTimes = nullptr;
     QVector<bool> *integratedStateInitialized = nullptr;
+    QVector<QueueStatePlan> *queuePlans = nullptr;
+    QVector<QVector<double>> *queueContents = nullptr;
+    QVector<double> *queueTotals = nullptr;
+    QVector<bool> *queueInitialized = nullptr;
     mutable EvaluationScope scope;
 };
 

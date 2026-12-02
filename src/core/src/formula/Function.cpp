@@ -111,6 +111,38 @@ constexpr FunctionDependencySpec sampleDependency {
     FunctionOutputDependency::Algebraic, false, sampleArguments.data()
 };
 
+constexpr std::array<FunctionArgumentDependency, 5> queueFifoArguments {{
+    {FunctionArgumentPhase::Commit},
+    {FunctionArgumentPhase::Commit},
+    {FunctionArgumentPhase::Initialization},
+    {FunctionArgumentPhase::Initialization},
+    {FunctionArgumentPhase::Initialization}
+}};
+constexpr FunctionDependencySpec queueFifoDependency {
+    FunctionOutputDependency::StoredState, false, queueFifoArguments.data()
+};
+constexpr std::array<FunctionArgumentDependency, 2> queueAgeAverageArguments {{
+    {FunctionArgumentPhase::Caller},
+    {FunctionArgumentPhase::Caller}
+}};
+constexpr FunctionDependencySpec queueAgeAverageDependency {
+    FunctionOutputDependency::StoredState, false, queueAgeAverageArguments.data()
+};
+constexpr std::array<FunctionArgumentDependency, 1> queueAgeOldestArguments {{
+    {FunctionArgumentPhase::Caller}
+}};
+constexpr FunctionDependencySpec queueAgeOldestDependency {
+    FunctionOutputDependency::StoredState, false, queueAgeOldestArguments.data()
+};
+constexpr std::array<FunctionArgumentDependency, 3> queueAgeRangeArguments {{
+    {FunctionArgumentPhase::Caller},
+    {FunctionArgumentPhase::Caller},
+    {FunctionArgumentPhase::Caller}
+}};
+constexpr FunctionDependencySpec queueAgeRangeDependency {
+    FunctionOutputDependency::StoredState, false, queueAgeRangeArguments.data()
+};
+
 } // namespace
 
 const FunctionSignature *findFunctionSignature(const QString &nameKey)
@@ -209,7 +241,11 @@ const FunctionSignature *findFunctionSignature(const QString &nameKey)
         {"alloc_p", {4, 4, Id::AllocP, State::None, true, 0, true}},
         {"marketp", {5, 5, Id::MarketP, State::None, true, 0, true}},
         {"demand_at_price", {3, 3, Id::DemandAtPrice, State::None, true, 0, true}},
-        {"active_initial", {2, 2, Id::ActiveInitial, State::None, true, 0, false, activeInitialDependency}}
+        {"active_initial", {2, 2, Id::ActiveInitial, State::None, true, 0, false, activeInitialDependency}},
+        {"queue_fifo", {5, 5, Id::QueueFifo, State::QueueState, true, 0, false, queueFifoDependency}},
+        {"queue_age_average", {2, 2, Id::QueueAgeAverage, State::QueueState, true, 0, false, queueAgeAverageDependency}},
+        {"queue_age_oldest", {1, 1, Id::QueueAgeOldest, State::QueueState, true, 0, false, queueAgeOldestDependency}},
+        {"queue_age_in_range", {3, 3, Id::QueueAgeInRange, State::QueueState, true, 0, false, queueAgeRangeDependency}}
     };
     const auto found = signatures.find(nameKey);
     return found == signatures.end() ? nullptr : &found.value();
