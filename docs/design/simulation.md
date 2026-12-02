@@ -104,7 +104,7 @@ Document
 └─ MacroExpander → Optimizer → SimulationBinder（Bound AST + 直接绑定事实）
    → DependencyAnalyzer（分阶段依赖） → 按需高级图细化 → 统一拓扑与 Plan 总装
 
-无拆分节点时直接生成变量任务；含 Delay 时在统一拓扑前生成采样任务。ExecutionScheduler 输出固定初始化/运行期任务顺序。
+无拆分节点时直接生成变量任务；含 Delay 时在统一拓扑前生成采样任务，拓扑后仅对相邻的单 Delay output/sample 执行合并。ExecutionScheduler 输出固定初始化/运行期任务顺序；反馈和不相邻任务保持拆分，合并由专门执行路径完成，不创建运行期融合容器。
 
 各阶段按职责和数据契约独立封装；绑定保留直接引用，依赖分析不再查名，统一调度负责拓扑和环诊断。详见 [状态函数依赖审计与静态执行图设计](stateful-dependencies.md)。
 

@@ -192,6 +192,7 @@ struct EvaluationContext {
     double stopTime = 0.0;
     bool initialization = false;
     bool delaySampling = false;
+    int combinedDelayState = -1;
     VariableReader readVariable;
     StateReader readState;
     StateSlotWriter writeStateSlot;

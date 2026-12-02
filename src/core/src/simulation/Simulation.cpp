@@ -3,6 +3,8 @@
 #include "../ExpandedFormulaOptimizer.h"
 #include "DependencyAnalysis.h"
 
+#include "../../../tests/profile/DelayTimer.h"
+
 #include <core/formula/Analysis.h>
 #include <core/formula/Function.h>
 
@@ -595,6 +597,34 @@ QVector<SimulationTask> advancedEvaluationOrder(const QVector<EntityId> &roots, 
     return tasks;
 }
 
+QVector<SimulationTask> coalesceAdjacentDelayTasks(const QVector<SimulationTask> &tasks,
+    const SimulationDependencyAnalysis &analysis, const QVector<EntityId> &outputOrder)
+{
+    QHash<EntityId, int> delayCounts;
+    QHash<std::size_t, EntityId> delayOwners;
+    for (const DelaySamplingAnalysis &delay : analysis.delaySampling) {
+        ++delayCounts[delay.owner];
+        delayOwners.insert(delay.call->state(), delay.owner);
+    }
+    QVector<SimulationTask> result;
+    result.reserve(tasks.size());
+    for (int index = 0; index < tasks.size(); ++index) {
+        const SimulationTask &task = tasks[index];
+        if (task.kind == SimulationTaskKind::EvaluateVariable && index + 1 < tasks.size()) {
+            const SimulationTask &next = tasks[index + 1];
+            const EntityId owner = outputOrder[task.variable];
+            if (next.kind == SimulationTaskKind::SampleDelayInput && delayCounts.value(owner) == 1
+                && delayOwners.value(next.delay) == owner) {
+                result.push_back({SimulationTaskKind::EvaluateAndSampleDelay, task.variable, next.delay});
+                ++index;
+                continue;
+            }
+        }
+        result.push_back(task);
+    }
+    return result;
+}
+
 std::size_t elementCount(const QVector<std::size_t> &shape)
 {
     std::size_t count = 1;
@@ -761,6 +791,7 @@ bool hasDelayRates(const QVector<DelayPlan> &plans, DelayRateStage stage)
 
 DelayRateResult delayRates(const QVector<DelayPlan> &plans, DelayState &state, DelayRateStage stage)
 {
+    QDS_DELAY_PROFILE(qds_delay_profile::Phase::Rates);
     DelayRateResult result;
     if (!hasDelayRates(plans, stage))
         return result;
@@ -1536,8 +1567,10 @@ SimulationCompileResult compileSimulation(const Document &document, quint64 simu
             plan.m_initializationTasks.push_back({SimulationTaskKind::EvaluateVariable, slot, 0});
     }
     if (plan.m_requiresSplitScheduling) {
-        plan.m_evaluationTasks = advancedEvaluationOrder(runtimeRoots, model, binder.integralOwners(), dependencies,
-            plan.m_stateSlots, result, false);
+        plan.m_evaluationTasks = coalesceAdjacentDelayTasks(
+            advancedEvaluationOrder(runtimeRoots, model, binder.integralOwners(), dependencies,
+                plan.m_stateSlots, result, false),
+            dependencies, plan.m_outputOrder);
         for (const SimulationTask &task : plan.m_evaluationTasks) {
             if (task.kind == SimulationTaskKind::EvaluateVariable)
                 plan.m_evaluationOrder.push_back(task.variable);
@@ -1832,19 +1865,7 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
         target.initialized = source.initialized;
 #endif
     };
-    const auto evaluate = [&](const QVector<StateSlot> &order, double time, double dt,
-                            VariableState &target, DelayState &delays,
-                            IntegratedStateState &integrated) -> std::optional<ModelIssue> {
-#ifdef QDS_PROFILE_SIMULATION_TIMING
-        std::optional<SimulationProfileTimer> profileTimer;
-        if (!context.initialization)
-            profileTimer.emplace(SimulationProfilePhase::Evaluation);
-#endif
-        evaluationTime = time;
-        context.time = time;
-        context.dt = dt;
-        selectState(target, delays, integrated);
-        for (const StateSlot stateSlot : order) {
+    const auto evaluateVariable = [&](StateSlot stateSlot, VariableState &target) -> std::optional<ModelIssue> {
             const EntityId id = m_plan.m_outputOrder[stateSlot];
             const ExpandedVariable *element = m_plan.m_model.find(id);
             if (!element)
@@ -1920,12 +1941,12 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
 #ifdef QT_DEBUG
             target.initialized[stateSlot] = true;
 #endif
-        }
         return std::nullopt;
     };
     const auto evaluateScheduled = [&](const QVector<SimulationTask> &tasks, double time, double dt,
                                        VariableState &target, DelayState &delays,
                                        IntegratedStateState &integrated) -> std::optional<ModelIssue> {
+        QDS_DELAY_PROFILE(qds_delay_profile::Phase::Scheduled);
         evaluationTime = time;
         context.time = time;
         context.dt = dt;
@@ -1933,21 +1954,22 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
         delays.touched.fill(false);
         for (DelayPlan &plan : delayPlans)
             plan.timeArgumentValid = false;
-        QVector<StateSlot> variables;
-        const auto flush = [&]() -> std::optional<ModelIssue> {
-            if (variables.isEmpty())
-                return std::nullopt;
-            const auto issue = evaluate(variables, time, dt, target, delays, integrated);
-            variables.clear();
-            return issue;
+        const auto evaluateCombinedTask = [&](const SimulationTask &task) -> std::optional<ModelIssue> {
+            context.combinedDelayState = static_cast<int>(task.delay);
+            return evaluateVariable(task.variable, target);
         };
         for (const SimulationTask &task : tasks) {
             if (task.kind == SimulationTaskKind::EvaluateVariable) {
-                variables.push_back(task.variable);
+                context.combinedDelayState = -1;
+                if (const auto issue = evaluateVariable(task.variable, target))
+                    return issue;
                 continue;
             }
-            if (const auto issue = flush())
-                return issue;
+            if (task.kind == SimulationTaskKind::EvaluateAndSampleDelay) {
+                if (const auto issue = evaluateCombinedTask(task))
+                    return issue;
+                continue;
+            }
             if (task.delay >= delayPlans.size())
                 return ModelIssue {0, IssueSeverity::Error, "Invalid delay sampling task", "simulation-evaluation", {}};
             DelayPlan &plan = delayPlans[task.delay];
@@ -1959,6 +1981,7 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
             const auto layout = m_plan.m_arrayLayouts.constFind(id);
             if (layout != m_plan.m_arrayLayouts.constEnd())
                 context.scope = {layout->dimensions(), {}, element->nameKey()};
+            context.combinedDelayState = -1;
             context.delaySampling = true;
             const EvaluationResult evaluated = evaluateFormula(plan.call, context);
             context.delaySampling = false;
@@ -1968,7 +1991,7 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
                 return ModelIssue {id, IssueSeverity::Error, "Delay sampling produced a non-finite value",
                     "non-finite-simulation-value", {}};
         }
-        return flush();
+        return std::nullopt;
     };
     const auto forEachCachedValueCall = [&](const QVector<StateSlot> &order, CachedValueKind kind,
         const auto &action) -> std::optional<ModelIssue> {

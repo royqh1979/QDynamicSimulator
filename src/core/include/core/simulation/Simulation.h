@@ -91,7 +91,8 @@ struct StockFlows {
 
 enum class SimulationTaskKind {
     EvaluateVariable,
-    SampleDelayInput
+    SampleDelayInput,
+    EvaluateAndSampleDelay
 };
 
 struct SimulationTask {
@@ -114,6 +115,7 @@ public:
     quint64 simulationRevision() const { return m_simulationRevision; }
     bool isConstantLiteralVariable(EntityId id) const { return m_constantVariables.contains(id); }
     bool requiresSplitScheduling() const { return m_requiresSplitScheduling; }
+    const QVector<SimulationTask> &evaluationTasks() const { return m_evaluationTasks; }
     QVector<EntityId> references(EntityId dependent) const;
 
 private:

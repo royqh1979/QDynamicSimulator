@@ -5,6 +5,8 @@
 #include <core/formula/Function.h>
 #include <core/Lookup.h>
 
+#include "../../../tests/profile/DelayTimer.h"
+
 #include <QHash>
 
 #include <algorithm>
@@ -172,6 +174,7 @@ EvaluationContext &EvaluationContext::operator=(EvaluationContext &&other) noexc
     stopTime = other.stopTime;
     initialization = other.initialization;
     delaySampling = other.delaySampling;
+    combinedDelayState = other.combinedDelayState;
     readVariable = std::move(other.readVariable);
     readState = std::move(other.readState);
     writeStateSlot = std::move(other.writeStateSlot);
@@ -215,6 +218,7 @@ EvaluationContext EvaluationContext::derive() const
     result.stopTime = stopTime;
     result.initialization = initialization;
     result.delaySampling = delaySampling;
+    result.combinedDelayState = combinedDelayState;
     result.stateBase = stateBase;
     result.readVariable = readVariable;
     result.readState = readState;
@@ -2253,6 +2257,7 @@ private:
 
     EvaluationResult delayOutput(const DelayNode &node)
     {
+        QDS_DELAY_PROFILE(qds_delay_profile::Phase::DelayOutput);
         if (!m_context.delayPlans || !m_context.delayLevels || !m_context.delayCurrentTimes || !m_context.delayTimes
             || !m_context.delayOutputs || !m_context.delayOrders || !m_context.delayInitialized
             || !m_context.delayOutputValid || !m_context.delayPointers || node.state() >= m_context.delayPlans->size())
@@ -2366,9 +2371,11 @@ private:
 
     EvaluationResult delay(const DelayNode &node)
     {
-        if (!m_context.initialization && !m_context.delaySampling)
+        const bool combined = m_context.combinedDelayState == static_cast<int>(node.state());
+        if (!m_context.initialization && !m_context.delaySampling && !combined)
             return delayOutput(node);
-        const bool sampleOnly = m_context.delaySampling && !m_context.initialization;
+        QDS_DELAY_PROFILE(qds_delay_profile::Phase::DelayCombined);
+        const bool sampleOnly = m_context.delaySampling && !m_context.initialization && !combined;
         if (!m_context.delayPlans || !m_context.delayLevels || !m_context.delayInputs || !m_context.delayTimes
             || !m_context.delayCurrentTimes || !m_context.delayOutputs || !m_context.delayOrders
             || !m_context.delayInitialized || !m_context.delayTouched || !m_context.delayOutputValid

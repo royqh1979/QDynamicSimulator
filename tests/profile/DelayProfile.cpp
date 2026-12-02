@@ -1,6 +1,8 @@
 #include <core/Document.h>
 #include <core/simulation/Simulation.h>
 
+#include "DelayTimer.h"
+
 #include <QElapsedTimer>
 #include <QTextStream>
 
@@ -174,6 +176,9 @@ int main(int argc, char **argv)
         allocationCount.store(0, std::memory_order_relaxed);
         allocationBytes.store(0, std::memory_order_relaxed);
         double checksum = 0.0;
+#ifdef QDS_PROFILE_DELAY_TIMING
+        qds_delay_profile::reset();
+#endif
         timer.restart();
         for (int runIndex = 0; runIndex < runs; ++runIndex) {
             const SimulationRun run = SimulationRunner(*compiled.plan).run();
@@ -189,6 +194,9 @@ int main(int argc, char **argv)
             checksum += final;
         }
         const qint64 runNs = timer.nsecsElapsed();
+#ifdef QDS_PROFILE_DELAY_TIMING
+        qds_delay_profile::print(qPrintable(scenario.name));
+#endif
         printMeasurement(out, scenario, "run", runs, steps, elements, runNs, checksum / runs,
             allocationCount.load(std::memory_order_relaxed), allocationBytes.load(std::memory_order_relaxed));
     }

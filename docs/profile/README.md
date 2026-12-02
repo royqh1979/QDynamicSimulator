@@ -38,6 +38,7 @@ python tests/profile/check_random_samples.py random-samples.csv
 - [Delay 分场景热点分析](delay-hotspots.md)。
 - [随机函数、统计分布与独立 SciPy 校验](random-functions.md)。
 - [延迟、平滑、Fixed 与数组状态性能](delay-functions.md)。
+- [Delay 输出/采样拆分性能回退分析](delay-task-split.md)。
 - [数组堆句柄与元素访问性能](array-values.md)。
 - [逻辑行主序与已移除 Canonical 对照](array-storage.md)。
 - [ExecutionStack 固定存储性能](execution-stack.md)。

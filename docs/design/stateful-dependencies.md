@@ -234,6 +234,8 @@ RK4 每个中间阶段先从对应 `stageDelays` 发布 S，再计算 A，因此
 
 Delay 输出所需 delayTime 与 Rate 共用同阶段已求值结果，不能为输出和采样分别随机取样或重复求值。嵌套或多个 Delay 调用按调用点登记任务，不能假设一个变量至多一个状态调用。
 
+统一拓扑后，只在存在 Delay 时执行相邻合并：所属公式只有一个 Delay 且 output/sample 相邻时生成专门 combined 任务，直接复用同一 DelayNode/DelayState，不创建运行期融合 Hash、映射或辅助容器。反馈和不相邻任务保持拆分，不改变固定执行顺序。性能对照见 [Delay 输出/采样拆分性能回退分析](../profile/delay-task-split.md)。
+
 ### 6.3 执行依赖与 Causes 分离
 
 当前 DependencyAnalysis 已分别保存 Initialization、Evaluation、Rate、Commit、Scheduling 和 Runtime/Causes；`m_references` 使用 Runtime/Causes，拓扑使用 Scheduling。完整结构包括：

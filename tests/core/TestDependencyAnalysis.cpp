@@ -56,6 +56,7 @@ private slots:
     void cachedValueFeedbackModels();
     void delayAnalysisTasks();
     void delayFeedbackModels();
+    void adjacentDelayFusion();
 };
 
 void TestDependencyAnalysis::functionDependencyRegistry()
@@ -509,6 +510,66 @@ void TestDependencyAnalysis::delayFeedbackModels()
     QCOMPARE(pipelineRun.status(), SimulationRunStatus::Completed);
     QCOMPARE(pipelineRun.series("d").front(), 1.0);
     QCOMPARE(pipelineRun.series("p").front(), 1.0);
+}
+
+void TestDependencyAnalysis::adjacentDelayFusion()
+{
+    const auto add = [](Document &document, const QString &name, const QString &equation) {
+        const EntityId id = document.createVariable(ElementKind::Variable);
+        document.rename(id, name);
+        document.setEquation(id, equation);
+        return id;
+    };
+    const auto taskCounts = [](const SimulationPlan &plan) {
+        int merged = 0;
+        int samples = 0;
+        for (const SimulationTask &task : plan.evaluationTasks()) {
+            if (task.kind == SimulationTaskKind::EvaluateAndSampleDelay)
+                ++merged;
+            if (task.kind == SimulationTaskKind::SampleDelayInput)
+                ++samples;
+        }
+        return QPair<int, int> {merged, samples};
+    };
+
+    Document ordinary;
+    add(ordinary, "input", "TIME");
+    add(ordinary, "output", "SMOOTH(input, 1)");
+    const SimulationCompileResult ordinaryCompiled = compileSimulation(ordinary);
+    QVERIFY(ordinaryCompiled.plan);
+    QCOMPARE(taskCounts(*ordinaryCompiled.plan), (QPair<int, int> {1, 0}));
+
+    Document feedback;
+    add(feedback, "a", "active_initial(s + TIME * SIN(TIME), 1)");
+    add(feedback, "s", "SMOOTH(a, 0.5)");
+    const SimulationCompileResult feedbackCompiled = compileSimulation(feedback);
+    QVERIFY(feedbackCompiled.plan);
+    QCOMPARE(taskCounts(*feedbackCompiled.plan), (QPair<int, int> {0, 1}));
+
+    Document multiple;
+    add(multiple, "output", "SMOOTH(TIME, 1) + DELAY1(TIME, 1)");
+    const SimulationCompileResult multipleCompiled = compileSimulation(multiple);
+    QVERIFY(multipleCompiled.plan);
+    QCOMPARE(taskCounts(*multipleCompiled.plan), (QPair<int, int> {0, 2}));
+
+    Document nested;
+    add(nested, "output", "SMOOTH(DELAY1(TIME, 1), 1)");
+    const SimulationCompileResult nestedCompiled = compileSimulation(nested);
+    QVERIFY(nestedCompiled.plan);
+    QCOMPARE(taskCounts(*nestedCompiled.plan), (QPair<int, int> {0, 2}));
+
+    Document plain;
+    add(plain, "output", "ABS(TIME)");
+    const SimulationCompileResult plainCompiled = compileSimulation(plain);
+    QVERIFY(plainCompiled.plan);
+    QVERIFY(!plainCompiled.plan->requiresSplitScheduling());
+    QCOMPARE(taskCounts(*plainCompiled.plan), (QPair<int, int> {0, 0}));
+
+    Document initialOnly;
+    add(initialOnly, "output", "INITIAL(SMOOTH(TIME, 1))");
+    const SimulationCompileResult initialCompiled = compileSimulation(initialOnly);
+    QVERIFY(initialCompiled.plan);
+    QCOMPARE(taskCounts(*initialCompiled.plan), (QPair<int, int> {0, 0}));
 }
 
 QTEST_APPLESS_MAIN(TestDependencyAnalysis)
