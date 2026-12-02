@@ -21,6 +21,37 @@ namespace qds::core {
 
 constexpr int maximumRandomAttempts = 2000;
 
+void processDelayBatchBoundary(DelayBatchState &state, double time, double size, double duration)
+{
+    state.outputAmount = 0.0;
+    const double timeTolerance = std::numeric_limits<double>::epsilon()
+        * std::max({1.0, std::abs(time), std::abs(state.completionTime)}) * 16.0;
+    if (state.activeAmount > 0.0 && state.completionTime <= time + timeTolerance) {
+        state.outputAmount += state.activeAmount;
+        state.activeAmount = 0.0;
+    }
+    if (state.activeAmount > 0.0)
+        return;
+    const double materialTolerance = std::numeric_limits<double>::epsilon()
+        * std::max({1.0, std::abs(state.backlog), std::abs(size)}) * 32.0;
+    if (state.backlog + materialTolerance < size)
+        return;
+    if (duration > 0.0) {
+        state.activeAmount = size;
+        state.backlog -= size;
+        if (std::abs(state.backlog) <= materialTolerance)
+            state.backlog = 0.0;
+        state.completionTime = time + duration;
+        return;
+    }
+    const double count = std::floor((state.backlog + materialTolerance) / size);
+    const double amount = count * size;
+    state.outputAmount += amount;
+    state.backlog -= amount;
+    if (std::abs(state.backlog) <= materialTolerance * std::max(1.0, count))
+        state.backlog = 0.0;
+}
+
 ValueArena::~ValueArena()
 {
     for (StateSlot slot = 0; slot < m_globalValueCount; ++slot)
@@ -174,6 +205,7 @@ EvaluationContext &EvaluationContext::operator=(EvaluationContext &&other) noexc
     stopTime = other.stopTime;
     initialization = other.initialization;
     delaySampling = other.delaySampling;
+    discreteBoundary = other.discreteBoundary;
     combinedDelayState = other.combinedDelayState;
     readVariable = std::move(other.readVariable);
     readState = std::move(other.readState);
@@ -214,6 +246,7 @@ EvaluationContext &EvaluationContext::operator=(EvaluationContext &&other) noexc
     queuePlans = other.queuePlans;
     queueContents = other.queueContents;
     queueTotals = other.queueTotals;
+    delayBatchStates = other.delayBatchStates;
     queueInitialized = other.queueInitialized;
     scope = std::move(other.scope);
     return *this;
@@ -230,6 +263,7 @@ EvaluationContext EvaluationContext::derive() const
     result.stopTime = stopTime;
     result.initialization = initialization;
     result.delaySampling = delaySampling;
+    result.discreteBoundary = discreteBoundary;
     result.combinedDelayState = combinedDelayState;
     result.stateBase = stateBase;
     result.readVariable = readVariable;
@@ -267,6 +301,7 @@ EvaluationContext EvaluationContext::derive() const
     result.queuePlans = queuePlans;
     result.queueContents = queueContents;
     result.queueTotals = queueTotals;
+    result.delayBatchStates = delayBatchStates;
     result.queueInitialized = queueInitialized;
     result.scope = scope;
     result.randomStreams.setDefaultSeed(randomStreams.defaultSeed());
@@ -2453,6 +2488,59 @@ private:
             return failure(&node, "Invalid queue array element");
         const bool currentElement = !m_context.scope.indices.isEmpty();
         const std::size_t flat = m_context.scope.elementIndex;
+        if (node.queueStateKind() == QueueStateKind::DelayBatch) {
+            if (!m_context.delayBatchStates || m_context.dt <= 0.0)
+                return failure(&node, "Invalid DELAY BATCH state binding");
+            const bool advance = !m_context.initialization && m_context.discreteBoundary;
+            EvaluationResult size;
+            EvaluationResult duration;
+            std::optional<ArrayElementView> sizeView;
+            std::optional<ArrayElementView> durationView;
+            if (advance) {
+                size = evaluate(node.argument(1));
+                if (!size.value)
+                    return size;
+                duration = evaluate(node.argument(2));
+                if (!duration.value)
+                    return duration;
+                if (arrayOf(*size.value))
+                    sizeView.emplace(m_context, *size.value, plan.dimensions, plan.shape);
+                if (arrayOf(*duration.value))
+                    durationView.emplace(m_context, *duration.value, plan.dimensions, plan.shape);
+                if ((sizeView && !sizeView->valid()) || (durationView && !durationView->valid()))
+                    return failure(&node, "Invalid DELAY BATCH runtime parameters");
+            }
+            const auto outputOne = [&](std::size_t index) -> EvaluationResult {
+                if (!m_context.queueInitialized->at(plan.base + index))
+                    return initializeDelayBatch(node, plan, index);
+                DelayBatchState &state = (*m_context.delayBatchStates)[plan.base + index];
+                if (advance) {
+                    const auto sizeValue = queueScalarAt(size, sizeView, index, plan.dimensions, plan.shape);
+                    const auto durationValue = queueScalarAt(duration, durationView, index, plan.dimensions, plan.shape);
+                    if (!sizeValue || !durationValue || !std::isfinite(*sizeValue) || !std::isfinite(*durationValue)
+                        || *sizeValue <= 0.0 || *durationValue < 0.0)
+                        return failure(&node, "Invalid DELAY BATCH runtime parameters");
+                    processDelayBatchBoundary(state, m_context.time, *sizeValue, *durationValue);
+                    if (!std::isfinite(state.backlog) || !std::isfinite(state.activeAmount)
+                        || !std::isfinite(state.completionTime) || !std::isfinite(state.outputAmount))
+                        return failure(&node, "DELAY BATCH produced a non-finite state");
+                }
+                return success(state.outputAmount / m_context.dt);
+            };
+            if (currentElement)
+                return outputOne(flat);
+            QVector<double> output;
+            output.reserve(plan.count);
+            for (std::size_t index = 0; index < plan.count; ++index) {
+                const EvaluationResult value = outputOne(index);
+                if (!value.value)
+                    return value;
+                output.push_back(std::get<double>(*value.value));
+            }
+            if (plan.dimensions.isEmpty())
+                return success(output.first());
+            return success(ArrayValue {plan.dimensions, plan.shape, std::move(output)});
+        }
         if (node.queueStateKind() == QueueStateKind::Fifo) {
             if (currentElement) {
                 if (!m_context.queueInitialized->at(plan.base + flat))
@@ -2525,6 +2613,64 @@ private:
             output.push_back(std::get<double>(*value.value));
         }
         return success(ArrayValue {plan.dimensions, plan.shape, std::move(output)});
+    }
+
+    EvaluationResult initializeDelayBatch(const QueueStateNode &node, QueueStatePlan &plan, std::size_t flat)
+    {
+        if (!m_context.initialization)
+            return failure(&node, "DELAY BATCH state was not initialized");
+        EvaluationResult initial = evaluate(node.argument(3));
+        if (!initial.value)
+            return initial;
+        EvaluationResult initialTime = evaluate(node.argument(4));
+        if (!initialTime.value)
+            return initialTime;
+        EvaluationResult backlog = evaluate(node.argument(5));
+        if (!backlog.value)
+            return backlog;
+        EvaluationResult size = evaluate(node.argument(1));
+        if (!size.value)
+            return size;
+        EvaluationResult duration = evaluate(node.argument(2));
+        if (!duration.value)
+            return duration;
+        std::optional<ArrayElementView> initialView;
+        std::optional<ArrayElementView> initialTimeView;
+        std::optional<ArrayElementView> backlogView;
+        std::optional<ArrayElementView> sizeView;
+        std::optional<ArrayElementView> durationView;
+        if (arrayOf(*initial.value))
+            initialView.emplace(m_context, *initial.value, plan.dimensions, plan.shape);
+        if (arrayOf(*initialTime.value))
+            initialTimeView.emplace(m_context, *initialTime.value, plan.dimensions, plan.shape);
+        if (arrayOf(*backlog.value))
+            backlogView.emplace(m_context, *backlog.value, plan.dimensions, plan.shape);
+        if (arrayOf(*size.value))
+            sizeView.emplace(m_context, *size.value, plan.dimensions, plan.shape);
+        if (arrayOf(*duration.value))
+            durationView.emplace(m_context, *duration.value, plan.dimensions, plan.shape);
+        if ((initialView && !initialView->valid()) || (initialTimeView && !initialTimeView->valid())
+            || (backlogView && !backlogView->valid()) || (sizeView && !sizeView->valid())
+            || (durationView && !durationView->valid()))
+            return failure(&node, "Invalid DELAY BATCH initialization parameters");
+        const auto initialValue = queueScalarAt(initial, initialView, flat, plan.dimensions, plan.shape);
+        const auto initialTimeValue = queueScalarAt(initialTime, initialTimeView, flat, plan.dimensions, plan.shape);
+        const auto backlogValue = queueScalarAt(backlog, backlogView, flat, plan.dimensions, plan.shape);
+        const auto sizeValue = queueScalarAt(size, sizeView, flat, plan.dimensions, plan.shape);
+        const auto durationValue = queueScalarAt(duration, durationView, flat, plan.dimensions, plan.shape);
+        if (!initialValue || !initialTimeValue || !backlogValue || !sizeValue || !durationValue
+            || !std::isfinite(*initialValue) || !std::isfinite(*initialTimeValue) || !std::isfinite(*backlogValue)
+            || !std::isfinite(*sizeValue) || !std::isfinite(*durationValue) || *initialValue < 0.0
+            || *backlogValue < 0.0 || *sizeValue <= 0.0 || *durationValue < 0.0)
+            return failure(&node, "Invalid DELAY BATCH initialization parameters");
+        DelayBatchState &state = (*m_context.delayBatchStates)[plan.base + flat];
+        state = {*backlogValue, *initialValue, *initialTimeValue, 0.0};
+        processDelayBatchBoundary(state, m_context.time, *sizeValue, *durationValue);
+        if (!std::isfinite(state.backlog) || !std::isfinite(state.activeAmount)
+            || !std::isfinite(state.completionTime) || !std::isfinite(state.outputAmount))
+            return failure(&node, "Invalid DELAY BATCH initialization state");
+        (*m_context.queueInitialized)[plan.base + flat] = true;
+        return success(state.outputAmount / m_context.dt);
     }
 
     EvaluationResult initializeQueue(const QueueStateNode &node, QueueStatePlan &plan, std::size_t flat)

@@ -91,6 +91,7 @@ SAMPLE IF TRUE 在条件成立时返回当前 input，所以是 `Algebraic`，�
 | SMOOTH N | StoredState | input=`Rate`；delayTime=`Initialization+alsoRate`；initial、order=`Initialization` | 阶段 3 已拆分，离散输出协议保持不变 |
 | XMILE DELAY、DELAY FIXED | StoredState | input=`Rate+initializationFallback`；delayTime、可选 initial=`Initialization` | 阶段 3 已拆分；Fixed 的 delayTime 只在初始化确定管道 |
 | DELAY CONVEYOR | StoredState | input/ctime/leak=`Rate`；initprofile/inittot/initctime=`Initialization` | 连续 Level 和 output/sample 分离，leak 作用于全部 Level |
+| DELAY BATCH | StoredState | input=`Commit`；bsize/btime=`Caller`；inibatch/initime/inibacklog=`Initialization` | 实际步开始处理事件并冻结输出，完整 DT 只累积 input，RK 中间阶段不推进 |
 | QUEUE FIFO | StoredState | inflow/outflow=`Commit`；profile/initial/ageRange=`Initialization` | 离散分箱和整步提交，不启用 Delay 拆分调度 |
 | QUEUE AGE AVERAGE/OLDEST/IN RANGE | StoredState | queue/quant/min/max=`Caller` | 读取同一 Run 的队列分箱，不新建缓存 |
 
@@ -98,7 +99,7 @@ SAMPLE IF TRUE 在条件成立时返回当前 input，所以是 `Algebraic`，�
 
 - DELAYP 的主返回和 pipeline 输出都属于同一 `StoredState` 调用；输出参数不建立一套平行依赖规则。
 - 离散 N/Fixed 的输出在 DT 内冻结，只影响发布和推进时点，不改变“状态输出与状态输入分开”的分类。
-- ArrayShift、DataSeries、QueueState 尚未实现；后续实现前必须补齐同级审计，不得直接复用 Delay 或 CachedValue 的依赖边。
+- ArrayShift、DataSeries 尚未实现；后续实现前必须补齐同级审计，不得直接复用 Delay 或 CachedValue 的依赖边。QueueState 的 FIFO、年龄查询、Conveyor 和 DELAY BATCH 已分别按上表实现。
 - IF 的 THEN/ELSE 依赖集合规则不在本轮放宽；分支依赖不同仍按当前诊断拒绝，不做条件折叠或运行期选图。
 
 ## 4. 统一静态元数据
