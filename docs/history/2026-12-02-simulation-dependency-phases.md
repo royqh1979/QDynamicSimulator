@@ -169,3 +169,15 @@
 - `test-dependency-analysis` 现为 10/10；原 `test-simulation` 47/47。Release 后 Debug 全量均为 19/19。
 - Profile 验证 INITIAL 无运行期引用，PREVIOUS 为 Commit=1、Scheduling=0、Runtime/Causes=1，SAMPLE 保留当前输入。数据见 [依赖阶段与循环处理验证及 Profile](../profile/dependency-phases.md)。
 - 本阶段未修改 Delay 输出/采样、Runner 状态提交或 XMILE 导入；ACTIVE INITIAL + SMOOTH 合法反馈仍待阶段 3。代码与阶段 1 一并未提交、未合并、未推送，等待审核。
+
+## 10. 阶段 3 实施记录
+
+- Delay 按 Material/Information/Fixed 及连续/离散协议登记参数阶段。input 进入 Rate，Material delayTime 保留当前输出与 Rate，Information/Fixed 按初始化或 Rate 处理，initial/order 仅初始化。
+- DependencyAnalysis 按 Delay 调用点登记采样任务及初始化依赖；运行期可达但初始化公式未经过的 Delay 使用独立初始化任务。普通独立 Delay 不重复初始化。
+- 高级图细化在统一拓扑前拆分变量求值与 SampleDelayInput。Stock/INTEG 继续使用既有状态协议，纯当前代数环仍返回 simultaneous-equations。ACTIVE INITIAL 专用 hasDelayFeedback、Delay 语法依赖表和 unsupported-runtime-scheduling 已删除。
+- DelayNode 普通求值只读当前阶段状态；sample-only 只写输入/时间，不重复组装主返回、管线或输出数组。Material timeArgument 由先到任务求值并在当前 Run/阶段复用。初始化仍建立原 DelayState，显式 initial 不再无条件读取 input。
+- 修复过程中保留了所有失败场景：ACTIVE INITIAL active 内 Delay 的独立初始化、Fixed 多阶槽位时间读取、smoothModel 显式 initial 的 Debug 先写后读断言。临时日志和 qFatal 插桩已在原场景通过后全部移除。
+- `activeInitialCircularModel` 已从期待拒绝改为 Vensim/PySD 全变量、全时刻一致性，42/42 参考结果通过。SMOOTH 使用 `S'=2t·sin(t)`、DELAY1 使用 `D'=t` 的解析解验证 RK4；另覆盖 Material 当前 delayTime 真环、嵌套/多 Delay、初始化专用 Delay 和 DELAYP 输出目标。
+- `test-dependency-analysis` 为 12/12；最终 Release 和 Debug 的 all-test-targets 与 CTest 均为 19/19。
+- 初次 profile 发现采样重复组装输出导致数组分配增加，sample-only 修正后分配恢复基线。标量双任务运行仍有约 15–30% 开销，数组约 2%，未做相邻任务融合或其它运行期优化；详细原始数据和波动说明见 [依赖阶段与循环处理验证及 Profile](../profile/dependency-phases.md)。
+- 阶段 3 尚未提交、合并或推送，等待用户评审。阶段 4 只做清理、全量验证和必要 profile，不把相邻任务融合默认为必做优化。

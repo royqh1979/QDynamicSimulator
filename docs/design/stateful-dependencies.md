@@ -1,20 +1,20 @@
 # 状态函数依赖审计与静态执行图设计
 
-状态：阶段 1 静态依赖规格、独立 DependencyAnalyzer 和阶段 2 CachedValue 分阶段依赖已实现，Release/Debug 全量均为 19/19；Delay 求值/采样任务拆分等后续目标尚未进入生产代码。当前行为以 `Simulation.cpp` 与 `DependencyAnalysis.cpp` 为准。
+状态：静态依赖规格、独立 DependencyAnalyzer、CachedValue 分阶段依赖及 Delay 输出/采样任务拆分均已实现，Release/Debug 全量均为 19/19。当前行为以 `Simulation.cpp`、`DependencyAnalysis.cpp` 与 `Evaluation.cpp` 为准。
 
 ## 1. 审计结论
 
 SMOOTH 没有被漏出 Delay 类。它与其它 Delay 函数一样使用 `DelayNode/DelayPlan`；问题在于编译器把“当前输出求值”“每阶段状态输入采样”和“整步提交”压缩成同一种运行期引用，导致变量级依赖图无法表达合法历史反馈。
 
-首轮审计确认了以下问题；其中 CachedValue 项已在阶段 2 修复，Delay 项留待阶段 3：
+首轮审计确认了以下问题；CachedValue 项在阶段 2 修复，Delay 项在阶段 3 修复：
 
 1. `ACTIVE INITIAL + SMOOTH` 参考模型被 `unsupported-runtime-scheduling` 误拒。初始化图本可得到 `A=1、S=1`；运行期也存在固定顺序，不需要 DT 内重算 A。
 2. 仅删除上述专门拒绝仍不够：运行期拓扑只对 Stock 和 INTEG owner 断边，Delay 输入仍形成 `A↔S` 的当前期假环。
 3. 不能简单把所有 Delay owner 加入现有 `integratedStates`。DelayNode 同时返回状态和采样输入，跳过依赖后可能让输入尚未求值就被采样；RK4 中间阶段还可能读取上一阶段发布的变量值。
 4. 审计时，PREVIOUS 的 input 被同时加入初始化和运行期依赖，与“初始化只读 initial、整步结束才采样 input”的协议不符；阶段 2 已改为 Commit，并从 Scheduling 排除。
 5. 审计时，INITIAL/REINITIAL 的运行期仍保留 input 依赖；阶段 2 已改为仅 Initialization，SAMPLE IF TRUE 的 initial 也采用相同边界。
-6. Delay 的可选 initial、N 阶 order 等参数默认也进入运行期依赖，与实际只在初始化读取的协议不符，待阶段 3 处理。
-7. 当前 `hasDelayFeedback()` 是 ACTIVE INITIAL 专用语法检查，既误拒可静态处理的反馈，也不能替代通用传递依赖和当前代数环检查。
+6. Delay 的可选 initial、N 阶 order 等参数默认也进入运行期依赖，与实际只在初始化读取的协议不符；阶段 3 已按函数协议修正，显式 initial 的初始化不再读取 input。
+7. 审计时的 `hasDelayFeedback()` 是 ACTIVE INITIAL 专用语法检查，既误拒可静态处理的反馈，也不能替代通用传递依赖和当前代数环检查；阶段 3 已删除该旁路。
 
 参考模型：
 
@@ -85,11 +85,11 @@ SAMPLE IF TRUE 在条件成立时返回当前 input，所以是 `Algebraic`，�
 | INITIAL/REINITIAL | StoredState | input=`Initialization` | 阶段 2 已移除运行期 input 边 |
 | PREVIOUS | StoredState | input=`Commit`；initial=`Initialization` | 阶段 2 已修正初始化/运行期边；Commit 保留在 Causes，不进入 Scheduling |
 | SAMPLE IF TRUE | Algebraic | condition、input=`Caller`；initial=`Initialization` | 阶段 2 已移除 initial 运行期边；condition/input 当前依赖保留 |
-| DELAY1/DELAY3、DELAYP | StoredState | input=`Rate+initializationFallback`；delayTime=`Caller+alsoRate`；可选 initial=`Initialization` | 输出读状态，但当前实现未拆分输出与输入采样 |
-| SMOOTH/SMOOTH3 及 SMTH 别名、I 变体 | StoredState | input=`Rate+initializationFallback`；delayTime=`Initialization+alsoRate`；可选 initial=`Initialization` | 同上；Information 输出不依赖当前 delayTime |
-| DELAY N | StoredState | input=`Rate`；delayTime=`Caller+alsoRate`；initial、order=`Initialization` | N 有显式 initial，不需要 input 初始化回退；离散输出协议保持不变 |
-| SMOOTH N | StoredState | input=`Rate`；delayTime=`Initialization+alsoRate`；initial、order=`Initialization` | 同上 |
-| XMILE DELAY、DELAY FIXED | StoredState | input=`Rate+initializationFallback`；delayTime、可选 initial=`Initialization` | Fixed 的 delayTime 只在初始化确定管道，运行期不应保留该引用 |
+| DELAY1/DELAY3、DELAYP | StoredState | input=`Rate+initializationFallback`；delayTime=`Caller+alsoRate`；可选 initial=`Initialization` | 阶段 3 已拆分输出与输入采样，delayTime 同阶段缓存复用 |
+| SMOOTH/SMOOTH3 及 SMTH 别名、I 变体 | StoredState | input=`Rate+initializationFallback`；delayTime=`Initialization+alsoRate`；可选 initial=`Initialization` | 阶段 3 已拆分；Information 输出不依赖当前 delayTime |
+| DELAY N | StoredState | input=`Rate`；delayTime=`Caller+alsoRate`；initial、order=`Initialization` | 阶段 3 已拆分；N 有显式 initial，不需要 input 初始化回退；离散输出协议保持不变 |
+| SMOOTH N | StoredState | input=`Rate`；delayTime=`Initialization+alsoRate`；initial、order=`Initialization` | 阶段 3 已拆分，离散输出协议保持不变 |
+| XMILE DELAY、DELAY FIXED | StoredState | input=`Rate+initializationFallback`；delayTime、可选 initial=`Initialization` | 阶段 3 已拆分；Fixed 的 delayTime 只在初始化确定管道 |
 
 补充边界：
 

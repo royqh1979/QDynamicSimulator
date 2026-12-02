@@ -4,7 +4,7 @@
 
 `ACTIVE INITIAL(active eq, initial eq)` 必须独占整个右端公式。初始化阶段只求值 `initial eq`，运行阶段只求值 `active eq`。初始表达式用于计算 Stock 等状态的初始条件，不是运行期缓存值，因此复用现有 BuiltinCallNode，不增加 CachedValue 状态槽或新 NodeType。
 
-初始化依赖图只包含 initial eq 的引用，运行期依赖图只包含 active eq 的引用。每个参数编译后恢复外层 DependencyPhase，避免嵌套调用把 RuntimeOnly/InitializationOnly 重置为 Both。
+初始化依赖图只包含 initial eq 的引用，运行期依赖图只包含 active eq 的引用。DependencyAnalyzer 使用统一 FunctionDependencySpec 保留外层调用阶段，避免嵌套调用把运行期参数重置为初始化参数。
 
 `inlineSafe=false`，因为结果取决于执行阶段。Analysis、Compiler、Evaluator 共用签名；MDL 多词名称在导入边界转换为 `active_initial`。
 
@@ -12,7 +12,7 @@
 
 ## 边界
 
-ACTIVE INITIAL 只断开其初始化表达式允许的初始化环，自身不负责运行期历史反馈。当前实现仍按 `unsupported-runtime-scheduling` 拒绝 active eq 与 Delay/SMOOTH 的反馈；复审已确认该拒绝会漏掉可静态调度的合法模型，不能以“同一 DT 重算 active”为理由保留。目标是由通用状态依赖协议拆分状态输出与输入采样，而不是为 ACTIVE INITIAL 增加重算特判。完整审计和目标设计见 [状态函数依赖审计与静态执行图设计](stateful-dependencies.md)，迁移边界见 [仿真依赖阶段与状态反馈重构计划](../history/2026-12-02-simulation-dependency-phases.md)。
+ACTIVE INITIAL 只断开其初始化表达式允许的初始化环，自身不负责运行期历史反馈。运行期由统一状态依赖协议拆分 Delay 状态输出与输入采样，ACTIVE INITIAL + SMOOTH 等合法反馈使用编译期固定任务顺序，不需要 DT 内重算 ACTIVE INITIAL；真实当前代数环仍被拒绝。完整协议见 [状态函数依赖审计与静态执行图设计](stateful-dependencies.md)。
 
 ## 验证
 

@@ -102,10 +102,9 @@ Document
 
 当前 compileSimulation 流水线
 └─ MacroExpander → Optimizer → SimulationBinder（Bound AST + 直接绑定事实）
-   → DependencyAnalyzer（分阶段依赖） → 统一拓扑与 Plan 总装
+   → DependencyAnalyzer（分阶段依赖） → 按需高级图细化 → 统一拓扑与 Plan 总装
 
-目标后续阶段（待实施）
-└─ 在统一拓扑前按需进行高级图细化，并由 ExecutionScheduler 生成完整固定任务顺序
+无拆分节点时直接生成变量任务；含 Delay 时在统一拓扑前生成采样任务。ExecutionScheduler 输出固定初始化/运行期任务顺序。
 
 各阶段按职责和数据契约独立封装；绑定保留直接引用，依赖分析不再查名，统一调度负责拓扑和环诊断。详见 [状态函数依赖审计与静态执行图设计](stateful-dependencies.md)。
 
@@ -118,7 +117,8 @@ SimulationPlan                    自持有展开执行模型的不可变执行�
 ├─ ExpandedModel：展开变量、原始 AST 克隆、Dimension 和 LookupDefinition
 ├─ constantLiteralVariables：源 Document 中用户原始数字字面量 Variable 的 EntityId 集合
 ├─ compiledFormulas：模型/Stock 初值/逐元素绑定 AST
-├─ initializationOrder / evaluationOrder：StateSlot
+├─ initializationOrder / evaluationOrder：变量 StateSlot
+├─ initializationTasks / evaluationTasks：变量求值与 Delay 输入采样固定任务
 ├─ Delay/CachedValue/IntegratedState 计划
 └─ stockBindings：Stock ↔ 流入/流出 StateSlot
 
@@ -176,7 +176,7 @@ SimulationRun                     一次运行的完整不可变记录
 
 Compiler 只读遍历 Document 原始 AST，展开和绑定结果全部进入 Plan，不写回 Document。执行图只使用展开依赖；`analyzeDocument()` 另提供原始宏调用的源级 Causes，不参与拓扑排序，也不能替代初始化/运行期两种语义不同的执行图。
 
-初始化图与运行期图分别构建和排序，运行期不按条件或数值重排。IF 的 THEN/ELSE 依赖集合相同则按普通 DAG 处理；集合不同则返回 `unsupported-conditional-dependencies`，即使分支各自无环或条件为数字常量也不尝试运行期调度。当前 ACTIVE INITIAL + Delay 的 `unsupported-runtime-scheduling` 经复审属于合法模型漏判；目标不是增加 ACTIVE INITIAL 重算，而是用统一规格区分当前输出、Rate 采样和 Commit，并在固定任务图中拆分 Delay 状态输出与输入采样。完整审计见 [状态函数依赖审计与静态执行图设计](stateful-dependencies.md)，迁移边界见 [仿真依赖阶段与状态反馈重构计划](../history/2026-12-02-simulation-dependency-phases.md)。
+初始化图与运行期图分别构建和排序，运行期不按条件或数值重排。IF 的 THEN/ELSE 依赖集合相同则按普通 DAG 处理；集合不同则返回 `unsupported-conditional-dependencies`，即使分支各自无环或条件为数字常量也不尝试运行期调度。统一规格区分当前输出、Rate 采样和 Commit，Delay 在固定任务图中拆分状态输出与输入采样，ACTIVE INITIAL + SMOOTH 等合法反馈不需要重算 ACTIVE INITIAL。完整协议见 [状态函数依赖审计与静态执行图设计](stateful-dependencies.md)。
 
 ### 6.2 与 Vensim 求值顺序对齐
 

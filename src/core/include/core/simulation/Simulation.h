@@ -89,6 +89,17 @@ struct StockFlows {
     QVector<FlowRatePlan> flows;
 };
 
+enum class SimulationTaskKind {
+    EvaluateVariable,
+    SampleDelayInput
+};
+
+struct SimulationTask {
+    SimulationTaskKind kind = SimulationTaskKind::EvaluateVariable;
+    StateSlot variable = 0;
+    std::size_t delay = 0;
+};
+
 class SimulationPlan
 {
 public:
@@ -116,7 +127,9 @@ private:
     quint64 m_simulationRevision = 0;
     quint32 m_noiseSeed = RandomStreamState::defaultNoiseSeed;
     QVector<StateSlot> m_initializationOrder;
+    QVector<SimulationTask> m_initializationTasks;
     QVector<StateSlot> m_evaluationOrder;
+    QVector<SimulationTask> m_evaluationTasks;
     QVector<EntityId> m_outputOrder;
     QVector<EntityId> m_outputOnly;
     QSet<EntityId> m_assignmentTargets;

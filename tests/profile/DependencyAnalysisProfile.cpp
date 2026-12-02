@@ -84,7 +84,8 @@ bool analysisScenario(const QString &name, const std::unordered_map<EntityId, Co
                         << " ns_per_analysis=" << elapsed / double(count) << " init=" << analysis.initialization.size()
                         << " evaluation=" << analysis.evaluation.size() << " rate=" << analysis.rate.size()
                         << " commit=" << analysis.commit.size() << " scheduling=" << analysis.scheduling.size()
-                        << " runtime=" << analysis.runtime.size() << " checksum=" << checksum << "\n";
+                        << " runtime=" << analysis.runtime.size() << " delay_init=" << analysis.delayInitialization.size()
+                        << " delay_samples=" << analysis.delaySampling.size() << " checksum=" << checksum << "\n";
     return checksum != 0;
 }
 

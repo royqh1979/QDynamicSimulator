@@ -342,29 +342,6 @@ QSet<QString> formulaDependencies(const FormulaNode *node)
     return result;
 }
 
-bool hasDelayFunction(const FormulaNode *node)
-{
-    bool result = false;
-    visitFormula(node, [&](const FormulaNode *current) {
-        if (current->kind() != FormulaNodeKind::Call)
-            return;
-        const FunctionSignature *signature = findFunctionSignature(static_cast<const CallNode *>(current)->nameKey());
-        result = result || (signature && signature->stateKind == FunctionStateKind::Delay);
-    });
-    return result;
-}
-
-bool hasDelayFeedback(const FormulaNode *node, const QString &ownerName,
-    const QHash<QString, QSet<QString>> &delayDependencies)
-{
-    for (const QString &name : formulaDependencies(node)) {
-        const auto delay = delayDependencies.constFind(name);
-        if (delay != delayDependencies.constEnd() && delay->contains(ownerName))
-            return true;
-    }
-    return false;
-}
-
 bool checkConditionalDependencies(const FormulaNode *node, EntityId owner, SimulationCompileResult &result)
 {
     bool valid = true;
@@ -381,8 +358,7 @@ bool checkConditionalDependencies(const FormulaNode *node, EntityId owner, Simul
     return valid;
 }
 
-bool checkStatefulPlacement(const Formula &formula, EntityId owner, const QString &ownerName,
-    const QHash<QString, QSet<QString>> &delayDependencies, SimulationCompileResult &result)
+bool checkStatefulPlacement(const Formula &formula, EntityId owner, SimulationCompileResult &result)
 {
     const FormulaNode *root = formula.root();
     if (!root)
@@ -408,11 +384,6 @@ bool checkStatefulPlacement(const Formula &formula, EntityId owner, const QStrin
                 "invalid-active-initial-placement", root->span());
             return false;
         }
-    }
-    if (call && call->nameKey() == "active_initial" && hasDelayFeedback(call->argument(0), ownerName, delayDependencies)) {
-        addIssue(result, owner, "ACTIVE INITIAL with stateful feedback requires runtime scheduling",
-            "unsupported-runtime-scheduling", call->argument(0)->span());
-        return false;
     }
     if (hasCallNamed(root, QStringLiteral("delay_fixed"))) {
         if (!call || call->nameKey() != "delay_fixed") {
@@ -550,6 +521,78 @@ QVector<EntityId> topologicalOrder(const QVector<EntityId> &roots, const Expande
     for (EntityId id : roots)
         visit(id);
     return order;
+}
+
+QVector<SimulationTask> advancedEvaluationOrder(const QVector<EntityId> &roots, const ExpandedModel &model,
+    const QSet<EntityId> &integratedStates, const SimulationDependencyAnalysis &analysis,
+    const QHash<EntityId, StateSlot> &stateSlots, SimulationCompileResult &result, bool initialization)
+{
+    struct TaskNode {
+        EntityId owner = 0;
+        int sampling = -1;
+    };
+    const QVector<DelaySamplingAnalysis> &sampling = initialization ? analysis.delayInitialization : analysis.delaySampling;
+    QVector<TaskNode> nodes;
+    nodes.reserve(roots.size() + sampling.size());
+    QHash<EntityId, int> evaluateNodes;
+    for (EntityId id : roots) {
+        evaluateNodes.insert(id, nodes.size());
+        nodes.push_back({id, -1});
+    }
+    for (int index = 0; index < sampling.size(); ++index)
+        nodes.push_back({sampling[index].owner, index});
+
+    QVector<TaskNode> ordered;
+    QHash<int, int> state;
+    const auto visitDependency = [&](EntityId id, const auto &visit, EntityId owner) {
+        const ExpandedVariable *element = model.find(id);
+        if (element && element->kind() == ElementKind::Lookup)
+            return;
+        const bool currentState = !initialization && element
+            && (element->kind() == ElementKind::Stock || integratedStates.contains(id));
+        if (currentState)
+            return;
+        const auto node = evaluateNodes.constFind(id);
+        if (node == evaluateNodes.constEnd())
+            return;
+        if (state.value(node.value()) == 1) {
+            addIssue(result, owner, initialization ? "Simultaneous initial equations" : "Simultaneous equations",
+                initialization ? "simultaneous-initial-equations" : "simultaneous-equations");
+            return;
+        }
+        visit(node.value());
+    };
+    std::function<void(int)> visit = [&](int index) {
+        if (state.value(index) == 2)
+            return;
+        if (state.value(index) == 1)
+            return;
+        state[index] = 1;
+        const TaskNode &node = nodes[index];
+        QSet<EntityId> dependencies;
+        if (node.sampling < 0)
+            dependencies = initialization ? analysis.initialization.value(node.owner) : analysis.evaluation.value(node.owner);
+        else if (initialization)
+            dependencies = sampling[node.sampling].initializationDependencies;
+        else
+            dependencies = sampling[node.sampling].dependencies;
+        for (EntityId dependency : sortedIds(dependencies))
+            visitDependency(dependency, visit, node.owner);
+        state[index] = 2;
+        ordered.push_back(node);
+    };
+    for (int index = 0; index < nodes.size(); ++index)
+        visit(index);
+
+    QVector<SimulationTask> tasks;
+    tasks.reserve(ordered.size());
+    for (const TaskNode &node : ordered) {
+        if (node.sampling < 0)
+            tasks.push_back({SimulationTaskKind::EvaluateVariable, stateSlots.value(node.owner), 0});
+        else
+            tasks.push_back({SimulationTaskKind::SampleDelayInput, 0, sampling[node.sampling].call->state()});
+    }
+    return tasks;
 }
 
 std::size_t elementCount(const QVector<std::size_t> &shape)
@@ -888,12 +931,6 @@ public:
     {
         m_result = &result;
         m_owner = 0;
-        QHash<QString, QSet<QString>> delayDependencies;
-        for (const ExpandedVariable &element : m_model.variables()) {
-            const Formula &definition = element.kind() == ElementKind::Stock ? element.initialFormula() : element.formula();
-            if (hasDelayFunction(definition.root()))
-                delayDependencies.insert(element.nameKey(), formulaDependencies(definition.root()));
-        }
         for (const ExpandedVariable &element : m_model.variables()) {
             if (element.kind() == ElementKind::Lookup)
                 continue;
@@ -909,13 +946,13 @@ public:
             }
             CompiledElementFormula compiled;
             const Formula &definition = element.kind() == ElementKind::Stock ? element.initialFormula() : element.formula();
-            if (!checkStatefulPlacement(definition, element.id(), element.nameKey(), delayDependencies, result))
+            if (!checkStatefulPlacement(definition, element.id(), result))
                 return false;
             compiled.formula = compileFormula(definition);
             if (!checkFormula(definition, compiled.formula, element.id(), result))
                 return false;
             for (const ArrayElementFormula &entry : element.elementEquations()) {
-                if (!checkStatefulPlacement(entry.formula(), element.id(), element.nameKey(), delayDependencies, result))
+                if (!checkStatefulPlacement(entry.formula(), element.id(), result))
                     return false;
                 CompiledArrayElementFormula compiledEntry;
                 compiledEntry.indices = entry.indices();
@@ -1176,10 +1213,14 @@ private:
             m_delaySlots += slots;
             m_plan.m_delays.push_back({kind, m_arrayCount, base, order, generic, generic || kind == DelayKind::Fixed,
                 false, m_dimensions, m_shape});
+            m_plan.m_delays.back().owner = m_owner;
+            m_plan.m_delays.back().ownerSlot = m_plan.m_stateSlots.value(m_owner);
             if (id == FunctionId::DelayP)
                 m_plan.m_delays.back().pipeline = true;
-            return std::make_unique<DelayNode>(node.nameKey(), index, std::move(arguments), node.span(),
+            auto compiled = std::make_unique<DelayNode>(node.nameKey(), index, std::move(arguments), node.span(),
                 std::move(outputTargets));
+            m_plan.m_delays.back().call = compiled.get();
+            return compiled;
         }
         if (signature && (signature->id == FunctionId::LookupExtrapolate || signature->id == FunctionId::LookupForward
                 || signature->id == FunctionId::LookupBackward || signature->id == FunctionId::LookupArea)) {
@@ -1477,8 +1518,36 @@ SimulationCompileResult compileSimulation(const Document &document, quint64 simu
         if (!plan.m_initializationOrder.contains(slot))
             plan.m_initializationOrder.push_back(slot);
     }
-    plan.m_evaluationOrder = bindOrder(topologicalOrder(runtimeRoots, model, binder.integralOwners(),
-        dependencies.scheduling, false, result));
+    if (plan.m_requiresSplitScheduling && !dependencies.delayInitialization.isEmpty()) {
+        QVector<EntityId> roots = initializationRoots;
+        for (EntityId id : stockInitialization) {
+            if (!roots.contains(id))
+                roots.push_back(id);
+        }
+        plan.m_initializationTasks = advancedEvaluationOrder(roots, model, binder.integralOwners(), dependencies,
+            plan.m_stateSlots, result, true);
+        plan.m_initializationOrder.clear();
+        for (const SimulationTask &task : plan.m_initializationTasks) {
+            if (task.kind == SimulationTaskKind::EvaluateVariable)
+                plan.m_initializationOrder.push_back(task.variable);
+        }
+    } else {
+        for (StateSlot slot : plan.m_initializationOrder)
+            plan.m_initializationTasks.push_back({SimulationTaskKind::EvaluateVariable, slot, 0});
+    }
+    if (plan.m_requiresSplitScheduling) {
+        plan.m_evaluationTasks = advancedEvaluationOrder(runtimeRoots, model, binder.integralOwners(), dependencies,
+            plan.m_stateSlots, result, false);
+        for (const SimulationTask &task : plan.m_evaluationTasks) {
+            if (task.kind == SimulationTaskKind::EvaluateVariable)
+                plan.m_evaluationOrder.push_back(task.variable);
+        }
+    } else {
+        plan.m_evaluationOrder = bindOrder(topologicalOrder(runtimeRoots, model, binder.integralOwners(),
+            dependencies.scheduling, false, result));
+        for (StateSlot slot : plan.m_evaluationOrder)
+            plan.m_evaluationTasks.push_back({SimulationTaskKind::EvaluateVariable, slot, 0});
+    }
     for (EntityId stock : stocks) {
         StockFlows binding;
         binding.stock = stock;
@@ -1775,7 +1844,6 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
         context.time = time;
         context.dt = dt;
         selectState(target, delays, integrated);
-        delays.touched.fill(false);
         for (const StateSlot stateSlot : order) {
             const EntityId id = m_plan.m_outputOrder[stateSlot];
             const ExpandedVariable *element = m_plan.m_model.find(id);
@@ -1854,6 +1922,53 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
 #endif
         }
         return std::nullopt;
+    };
+    const auto evaluateScheduled = [&](const QVector<SimulationTask> &tasks, double time, double dt,
+                                       VariableState &target, DelayState &delays,
+                                       IntegratedStateState &integrated) -> std::optional<ModelIssue> {
+        evaluationTime = time;
+        context.time = time;
+        context.dt = dt;
+        selectState(target, delays, integrated);
+        delays.touched.fill(false);
+        for (DelayPlan &plan : delayPlans)
+            plan.timeArgumentValid = false;
+        QVector<StateSlot> variables;
+        const auto flush = [&]() -> std::optional<ModelIssue> {
+            if (variables.isEmpty())
+                return std::nullopt;
+            const auto issue = evaluate(variables, time, dt, target, delays, integrated);
+            variables.clear();
+            return issue;
+        };
+        for (const SimulationTask &task : tasks) {
+            if (task.kind == SimulationTaskKind::EvaluateVariable) {
+                variables.push_back(task.variable);
+                continue;
+            }
+            if (const auto issue = flush())
+                return issue;
+            if (task.delay >= delayPlans.size())
+                return ModelIssue {0, IssueSeverity::Error, "Invalid delay sampling task", "simulation-evaluation", {}};
+            DelayPlan &plan = delayPlans[task.delay];
+            const EntityId id = plan.owner;
+            const ExpandedVariable *element = m_plan.m_model.find(id);
+            if (!element || !plan.call)
+                return ModelIssue {id, IssueSeverity::Error, "Delay sampling task is not bound", "simulation-evaluation", {}};
+            context.scope = {};
+            const auto layout = m_plan.m_arrayLayouts.constFind(id);
+            if (layout != m_plan.m_arrayLayouts.constEnd())
+                context.scope = {layout->dimensions(), {}, element->nameKey()};
+            context.delaySampling = true;
+            const EvaluationResult evaluated = evaluateFormula(plan.call, context);
+            context.delaySampling = false;
+            if (!evaluated.value)
+                return ModelIssue {id, IssueSeverity::Error, evaluated.error, "simulation-evaluation", evaluated.errorSpan};
+            if (!finiteValue(*evaluated.value))
+                return ModelIssue {id, IssueSeverity::Error, "Delay sampling produced a non-finite value",
+                    "non-finite-simulation-value", {}};
+        }
+        return flush();
     };
     const auto forEachCachedValueCall = [&](const QVector<StateSlot> &order, CachedValueKind kind,
         const auto &action) -> std::optional<ModelIssue> {
@@ -2011,8 +2126,8 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
         SimulationProfileTimer initializationTimer(SimulationProfilePhase::Initialization);
 #endif
     context.initialization = true;
-    std::optional<ModelIssue> initializationIssue = evaluate(
-        m_plan.m_initializationOrder, currentTime, m_plan.settings().dt(), values, delayState, integratedState);
+    std::optional<ModelIssue> initializationIssue = evaluateScheduled(
+        m_plan.m_initializationTasks, currentTime, m_plan.settings().dt(), values, delayState, integratedState);
     if (!initializationIssue)
         initializationIssue = initializeRemainingInitialCalls();
     context.initialization = false;
@@ -2041,7 +2156,7 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
         const double dt = remaining > 0.0 ? std::min(m_plan.settings().dt(), remaining) : m_plan.settings().dt();
         context.inputTime = currentTime;
         context.inputDt = dt;
-        if (const auto issue = evaluate(m_plan.m_evaluationOrder, currentTime, dt, values, delayState, integratedState))
+        if (const auto issue = evaluateScheduled(m_plan.m_evaluationTasks, currentTime, dt, values, delayState, integratedState))
             return failEvaluation(*issue);
 #ifdef QDS_PROFILE_SIMULATION_TIMING
         std::optional<SimulationProfileTimer> ratesTimer;
@@ -2122,7 +2237,7 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
             advanceIntegrated(stageIntegrated, stage, dt / 2.0,
                 [&integratedK1](std::size_t slot, const Value &) { return integratedK1.values[slot]; });
             advanceContinuousDelayStages(delayPlans, stageDelays, delayK1.values, dt / 2.0);
-            if (const auto issue = evaluate(m_plan.m_evaluationOrder, currentTime + dt / 2.0, dt, stage, stageDelays,
+            if (const auto issue = evaluateScheduled(m_plan.m_evaluationTasks, currentTime + dt / 2.0, dt, stage, stageDelays,
                     stageIntegrated))
                 return failEvaluation(*issue);
             DelayRateResult delayK2 = delayRates(delayPlans, stageDelays, DelayRateStage::Intermediate);
@@ -2143,7 +2258,7 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
             advanceIntegrated(stageIntegrated, stage, dt / 2.0,
                 [&integratedK2](std::size_t slot, const Value &) { return integratedK2.values[slot]; });
             advanceContinuousDelayStages(delayPlans, stageDelays, delayK2.values, dt / 2.0);
-            if (const auto issue = evaluate(m_plan.m_evaluationOrder, currentTime + dt / 2.0, dt, stage, stageDelays,
+            if (const auto issue = evaluateScheduled(m_plan.m_evaluationTasks, currentTime + dt / 2.0, dt, stage, stageDelays,
                     stageIntegrated))
                 return failEvaluation(*issue);
             DelayRateResult delayK3 = delayRates(delayPlans, stageDelays, DelayRateStage::Intermediate);
@@ -2164,7 +2279,7 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
             advanceIntegrated(stageIntegrated, stage, dt,
                 [&integratedK3](std::size_t slot, const Value &) { return integratedK3.values[slot]; });
             advanceContinuousDelayStages(delayPlans, stageDelays, delayK3.values, dt);
-            if (const auto issue = evaluate(m_plan.m_evaluationOrder, currentTime + dt, dt, stage, stageDelays,
+            if (const auto issue = evaluateScheduled(m_plan.m_evaluationTasks, currentTime + dt, dt, stage, stageDelays,
                     stageIntegrated))
                 return failEvaluation(*issue);
             DelayRateResult delayK4 = delayRates(delayPlans, stageDelays, DelayRateStage::Intermediate);

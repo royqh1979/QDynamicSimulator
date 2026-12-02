@@ -11,6 +11,13 @@ namespace qds::core {
 
 using SimulationDependencyMap = QHash<EntityId, QSet<EntityId>>;
 
+struct DelaySamplingAnalysis {
+    EntityId owner = 0;
+    const DelayNode *call = nullptr;
+    QSet<EntityId> dependencies;
+    QSet<EntityId> initializationDependencies;
+};
+
 struct SimulationDependencyAnalysis {
     SimulationDependencyMap initialization;
     SimulationDependencyMap evaluation;
@@ -18,6 +25,8 @@ struct SimulationDependencyAnalysis {
     SimulationDependencyMap commit;
     SimulationDependencyMap scheduling;
     SimulationDependencyMap runtime;
+    QVector<DelaySamplingAnalysis> delaySampling;
+    QVector<DelaySamplingAnalysis> delayInitialization;
 };
 
 struct SimulationBindingView {

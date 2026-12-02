@@ -104,6 +104,7 @@ target_compile_definitions(test-simulation-results PRIVATE
     QDS_ACTIVE_INITIAL_MDL_PATH="${CMAKE_SOURCE_DIR}/3rdparty/test-models/tests/active_initial/test_active_initial.mdl"
     QDS_ACTIVE_INITIAL_OUTPUT_PATH="${CMAKE_SOURCE_DIR}/3rdparty/test-models/tests/active_initial/output.tab"
     QDS_ACTIVE_INITIAL_CIRCULAR_MDL_PATH="${CMAKE_SOURCE_DIR}/3rdparty/test-models/tests/active_initial_circular/test_active_initial_circular.mdl"
+    QDS_ACTIVE_INITIAL_CIRCULAR_OUTPUT_PATH="${CMAKE_SOURCE_DIR}/3rdparty/test-models/tests/active_initial_circular/output.tab"
     QDS_DELAYS_MDL_PATH="${CMAKE_SOURCE_DIR}/3rdparty/test-models/tests/delays/test_delays.mdl"
     QDS_DELAYS_OUTPUT_PATH="${CMAKE_SOURCE_DIR}/3rdparty/test-models/tests/delays/output.tab"
     QDS_SMOOTH_MDL_PATH="${CMAKE_SOURCE_DIR}/3rdparty/test-models/tests/smooth/test_smooth.mdl"

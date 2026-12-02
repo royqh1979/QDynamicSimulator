@@ -171,6 +171,7 @@ EvaluationContext &EvaluationContext::operator=(EvaluationContext &&other) noexc
     startTime = other.startTime;
     stopTime = other.stopTime;
     initialization = other.initialization;
+    delaySampling = other.delaySampling;
     readVariable = std::move(other.readVariable);
     readState = std::move(other.readState);
     writeStateSlot = std::move(other.writeStateSlot);
@@ -213,6 +214,7 @@ EvaluationContext EvaluationContext::derive() const
     result.startTime = startTime;
     result.stopTime = stopTime;
     result.initialization = initialization;
+    result.delaySampling = delaySampling;
     result.stateBase = stateBase;
     result.readVariable = readVariable;
     result.readState = readState;
@@ -2249,8 +2251,124 @@ private:
         });
     }
 
+    EvaluationResult delayOutput(const DelayNode &node)
+    {
+        if (!m_context.delayPlans || !m_context.delayLevels || !m_context.delayCurrentTimes || !m_context.delayTimes
+            || !m_context.delayOutputs || !m_context.delayOrders || !m_context.delayInitialized
+            || !m_context.delayOutputValid || !m_context.delayPointers || node.state() >= m_context.delayPlans->size())
+            return failure(&node, "Invalid delay state binding");
+        DelayPlan &plan = (*m_context.delayPlans)[node.state()];
+        if (m_context.scope.elementIndex >= plan.count)
+            return failure(&node, "Invalid delay array element");
+        EvaluationResult time;
+        if (plan.kind == DelayKind::Material) {
+            if (plan.timeArgumentValid)
+                time = success(plan.timeArgument);
+            else {
+                time = evaluate(node.argument(1));
+                if (!time.value)
+                    return time;
+                plan.timeArgument = *time.value;
+                plan.timeArgumentValid = true;
+            }
+        }
+        Value *pipelineTarget = nullptr;
+        if (node.boundOutputCount() > 0) {
+            if (node.nameKey() != "delayp" || node.boundOutputCount() != 1)
+                return failure(&node, "Invalid delay output count");
+            pipelineTarget = m_context.writeStateSlot ? m_context.writeStateSlot(node.outputTarget(0).state) : nullptr;
+            if (!pipelineTarget)
+                return failure(&node, "Invalid delay output target");
+        }
+        const auto outputOne = [&](std::size_t flat, double timeValue) -> std::optional<double> {
+            if (!std::isfinite(timeValue) || timeValue <= 0.0)
+                return std::nullopt;
+            const int order = m_context.delayOrders->at(plan.base + flat);
+            if (order <= 0)
+                return std::nullopt;
+            const std::size_t slot = plan.base + (order - 1) * plan.count + flat;
+            if (!m_context.delayInitialized->at(slot))
+                return std::nullopt;
+            if (plan.discrete && m_context.delayOutputValid->at(slot))
+                return m_context.delayOutputs->at(slot);
+            double output = m_context.delayLevels->at(slot);
+            if (plan.kind == DelayKind::Fixed) {
+                const int pointer = m_context.delayPointers->at(plan.base + flat);
+                output = m_context.delayLevels->at(plan.base + pointer * plan.count + flat);
+            } else if (plan.kind == DelayKind::Material) {
+                output = plan.discrete ? output / m_context.delayTimes->at(plan.base + flat) : output / timeValue;
+                if (plan.pipeline)
+                    output *= order;
+            }
+            if (plan.discrete) {
+                (*m_context.delayOutputs)[slot] = output;
+                (*m_context.delayOutputValid)[slot] = true;
+            }
+            return output;
+        };
+        const auto writePipeline = [&](std::size_t flat) -> std::optional<EvaluationResult> {
+            if (!pipelineTarget)
+                return std::nullopt;
+            const int order = m_context.delayOrders->at(plan.base + flat);
+            double pipeline = 0.0;
+            for (int level = 0; level < order; ++level)
+                pipeline += m_context.delayLevels->at(plan.base + level * plan.count + flat);
+            if (plan.count > 1) {
+                auto *array = std::get_if<ArrayValue>(pipelineTarget);
+                if (!array || flat >= array->values().size())
+                    return failure(&node, "Invalid delay output target");
+                array->values()[flat] = pipeline;
+            } else {
+                *pipelineTarget = pipeline;
+            }
+            return std::nullopt;
+        };
+        const bool currentElement = !m_context.scope.indices.isEmpty();
+        const std::size_t firstFlat = currentElement ? m_context.scope.elementIndex : 0;
+        const std::size_t count = currentElement ? 1 : plan.count;
+        const bool singleValue = currentElement || plan.dimensions.isEmpty();
+        double singleOutput = 0.0;
+        QVector<double> outputValues(singleValue ? 0 : count);
+        std::optional<ArrayElementView> timeView;
+        if (time.value && !singleValue) {
+            timeView.emplace(m_context, *time.value, plan.dimensions, plan.shape);
+            if (!timeView->valid())
+                return failure(&node, "Invalid delay parameters");
+        }
+        for (std::size_t offset = 0; offset < count; ++offset) {
+            const std::size_t flat = firstFlat + offset;
+            const int currentOrder = std::max(1, m_context.delayOrders->at(plan.base + flat));
+            double timeValue = m_context.delayCurrentTimes->at(plan.base + (currentOrder - 1) * plan.count + flat);
+            if (time.value) {
+                if (const auto *scalar = std::get_if<double>(&*time.value)) {
+                    timeValue = *scalar;
+                } else if (timeView) {
+                    const auto item = timeView->at(flat);
+                    if (!item)
+                        return failure(&node, "Invalid delay parameters");
+                    timeValue = *item;
+                }
+            }
+            const auto output = outputOne(flat, timeValue);
+            if (!output || !std::isfinite(*output))
+                return failure(&node, "Invalid delay state or parameters");
+            if (const auto issue = writePipeline(flat))
+                return *issue;
+            if (singleValue)
+                singleOutput = *output;
+            else
+                outputValues[offset] = *output;
+        }
+        if (singleValue)
+            return success(singleOutput);
+        return success(ArrayValue {plan.dimensions, plan.shape, std::move(outputValues)});
+    }
+
     EvaluationResult delay(const DelayNode &node)
     {
+        if (!m_context.initialization && !m_context.delaySampling)
+            return delayOutput(node);
+        const bool sampleOnly = m_context.delaySampling && !m_context.initialization;
         if (!m_context.delayPlans || !m_context.delayLevels || !m_context.delayInputs || !m_context.delayTimes
             || !m_context.delayCurrentTimes || !m_context.delayOutputs || !m_context.delayOrders
             || !m_context.delayInitialized || !m_context.delayTouched || !m_context.delayOutputValid
@@ -2260,7 +2378,7 @@ private:
         if (m_context.scope.elementIndex >= plan.count)
             return failure(&node, "Invalid delay array element");
         Value *pipelineTarget = nullptr;
-        if (node.boundOutputCount() > 0) {
+        if (!sampleOnly && node.boundOutputCount() > 0) {
             if (node.nameKey() != "delayp" || node.boundOutputCount() != 1)
                 return failure(&node, "Invalid delay output count");
             pipelineTarget = m_context.writeStateSlot
@@ -2269,12 +2387,33 @@ private:
                 return failure(&node, "Invalid delay output target");
         }
 
-        EvaluationResult input = evaluate(node.argument(0));
-        if (!input.value)
-            return input;
-        EvaluationResult time = evaluate(node.argument(1));
+        EvaluationResult input;
+        if (!m_context.initialization || node.argumentCount() < 3) {
+            input = evaluate(node.argument(0));
+            if (!input.value)
+                return input;
+        }
+        EvaluationResult time;
+        if (plan.timeArgumentValid) {
+            time = success(plan.timeArgument);
+        } else if (!m_context.initialization && plan.kind == DelayKind::Fixed) {
+            time = success(0.0);
+        } else {
+            time = evaluate(node.argument(1));
+            if (plan.kind == DelayKind::Material && time.value) {
+                plan.timeArgument = *time.value;
+                plan.timeArgumentValid = true;
+            }
+        }
         if (!time.value)
             return time;
+        EvaluationResult initial;
+        if (m_context.initialization && node.argumentCount() >= 3) {
+            initial = evaluate(node.argument(2));
+            if (!initial.value)
+                return initial;
+            input = initial;
+        }
         if (!ensureDelayShape(plan, *input.value))
             return failure(&node, "Delay array shape is invalid or changed");
         const bool currentElement = !m_context.scope.indices.isEmpty();
@@ -2288,8 +2427,7 @@ private:
             for (std::size_t index = 0; index < plan.count; ++index)
                 initialize = initialize || !initialized(index);
         }
-        EvaluationResult initial;
-        if (node.argumentCount() >= 3 && initialize) {
+        if (node.argumentCount() >= 3 && initialize && !initial.value) {
             initial = evaluate(node.argument(2));
             if (!initial.value)
                 return initial;
@@ -2301,9 +2439,14 @@ private:
                 return requestedOrder;
         }
 
-        const auto evaluateOne = [this, &node, &plan](double inputValue, double timeValue,
+        const auto evaluateOne = [this, &node, &plan, sampleOnly](double inputValue, double timeValue,
             double initialValue, double orderValue, double minimumTime) -> std::optional<double> {
             const std::size_t orderSlot = plan.base + m_context.scope.elementIndex;
+            if (plan.kind == DelayKind::Fixed && !m_context.initialization) {
+                const int currentOrder = std::max(1, m_context.delayOrders->at(orderSlot));
+                timeValue = m_context.delayCurrentTimes->at(plan.base + (currentOrder - 1) * plan.count
+                    + m_context.scope.elementIndex);
+            }
             if (!std::isfinite(inputValue) || !std::isfinite(timeValue) || !std::isfinite(initialValue))
                 return std::nullopt;
             if (plan.kind == DelayKind::Fixed)
@@ -2348,6 +2491,8 @@ private:
             (*m_context.delayInputs)[slot] = inputValue;
             (*m_context.delayCurrentTimes)[slot] = timeValue;
             (*m_context.delayTouched)[slot] = true;
+            if (sampleOnly)
+                return 0.0;
             if (plan.discrete && m_context.delayOutputValid->at(slot))
                 return m_context.delayOutputs->at(slot);
             const double level = m_context.delayLevels->at(slot);
@@ -2434,7 +2579,7 @@ private:
         const std::size_t firstFlat = currentElement ? m_context.scope.elementIndex : 0;
         const std::size_t count = currentElement ? 1 : elementCount(shape);
         const std::size_t previousElement = m_context.scope.elementIndex;
-        QVector<double> outputValues(currentElement ? 0 : count);
+        QVector<double> outputValues(currentElement || sampleOnly ? 0 : count);
         for (std::size_t offset = 0; offset < count; ++offset) {
             const std::size_t flat = firstFlat + offset;
             m_context.scope.elementIndex = flat;
@@ -2459,9 +2604,12 @@ private:
                 m_context.scope.elementIndex = previousElement;
                 return success(*result);
             }
-            outputValues[offset] = *result;
+            if (!sampleOnly)
+                outputValues[offset] = *result;
         }
         m_context.scope.elementIndex = previousElement;
+        if (sampleOnly)
+            return success(0.0);
         return success(ArrayValue {dimensions, shape, std::move(outputValues)});
     }
 

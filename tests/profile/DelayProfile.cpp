@@ -22,6 +22,7 @@ struct Scenario {
     IntegrationMethod method = IntegrationMethod::Euler;
     bool array = false;
     int order = 8;
+    bool circular = false;
 };
 
 } // namespace
@@ -82,8 +83,13 @@ Document delayDocument(const Scenario &scenario, int steps, int arraySize, int &
         document.setDimensions(input, {"N"});
         document.setDimensions(output, {"N"});
     }
-    document.setEquation(input, scenario.array ? "N" : "1");
-    document.setEquation(output, scenario.equation);
+    if (scenario.circular) {
+        document.setEquation(input, "active_initial(output + TIME * SIN(TIME), 1)");
+        document.setEquation(output, "SMOOTH(input, 0.5)");
+    } else {
+        document.setEquation(input, scenario.array ? "N" : "1");
+        document.setEquation(output, scenario.equation);
+    }
     const double dt = 0.01;
     const double stop = steps * dt;
     document.setSimulationSettings({0.0, stop, dt, stop, scenario.method});
@@ -134,7 +140,9 @@ int main(int argc, char **argv)
         {"fixed_vensim", "delay_fixed(input, 0.5, 0)", IntegrationMethod::Euler, false, 50},
         {"continuous_delay3_rk4", "delay3(input, 8, 0)", IntegrationMethod::RungeKutta4, false, 3},
         {"material_n_array", "delayn(input, 8, 0, 8)", IntegrationMethod::Euler, true, 8},
-        {"information_n_array", "smthn(input, 8, 0, 8)", IntegrationMethod::Euler, true, 8}
+        {"information_n_array", "smthn(input, 8, 0, 8)", IntegrationMethod::Euler, true, 8},
+        {"active_circular", "", IntegrationMethod::Euler, false, 1, true},
+        {"active_circular_rk4", "", IntegrationMethod::RungeKutta4, false, 1, true}
     };
 
     QTextStream out(stdout);

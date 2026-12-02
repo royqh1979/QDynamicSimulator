@@ -2,6 +2,8 @@
 
 #include <core/formula/Function.h>
 
+#include <algorithm>
+
 namespace qds::core {
 namespace {
 
@@ -100,11 +102,32 @@ private:
         if (m_binding.outputProducers)
             dependency = m_binding.outputProducers->value(dependency, dependency);
         dependenciesFor(m_analysis, phase)[m_owner].insert(dependency);
+        if (phase == ReadPhase::Rate && m_samplingDependencies)
+            m_samplingDependencies->insert(dependency);
+        if (phase == ReadPhase::Initialization && m_delayInitializationDependencies)
+            m_delayInitializationDependencies->insert(dependency);
     }
 
     void collectCall(const CallNode &call, ReadPhase phase)
     {
         const FunctionSignature *signature = findFunctionSignature(call.nameKey());
+        const DelayNode *delay = signature && signature->dependency.requiresSplitScheduling
+            && call.targetKind() == CallTargetKind::Builtin ? static_cast<const DelayNode *>(&call) : nullptr;
+        if (delay && phase == ReadPhase::Initialization)
+            m_initializedDelays.insert(delay);
+        const bool registerTask = delay && phase != ReadPhase::Initialization && !m_registeredDelays.contains(delay);
+        QSet<EntityId> *previousSamplingDependencies = m_samplingDependencies;
+        QSet<EntityId> *previousDelayInitializationDependencies = m_delayInitializationDependencies;
+        DelaySamplingAnalysis task;
+        if (registerTask) {
+            m_registeredDelays.insert(delay);
+            task.owner = m_owner;
+            task.call = delay;
+            m_samplingDependencies = &task.dependencies;
+            m_delayInitializationDependencies = &task.initializationDependencies;
+            if (call.argumentCount() > 1)
+                collect(call.argument(1), ReadPhase::Initialization);
+        }
         for (std::size_t position = 0; position < call.argumentCount(); ++position) {
             FunctionArgumentDependency dependency;
             if (signature && signature->dependency.arguments)
@@ -132,11 +155,22 @@ private:
             if (dependency.initializationFallback && phase != ReadPhase::Initialization && call.argumentCount() < 3)
                 collect(call.argument(position), ReadPhase::Initialization);
         }
+        m_samplingDependencies = previousSamplingDependencies;
+        m_delayInitializationDependencies = previousDelayInitializationDependencies;
+        if (registerTask) {
+            if (!m_initializedDelays.contains(delay))
+                m_analysis.delayInitialization.push_back(task);
+            m_analysis.delaySampling.push_back(std::move(task));
+        }
     }
 
     const SimulationBindingView &m_binding;
     SimulationDependencyAnalysis &m_analysis;
     EntityId m_owner = 0;
+    QSet<const DelayNode *> m_registeredDelays;
+    QSet<const DelayNode *> m_initializedDelays;
+    QSet<EntityId> *m_samplingDependencies = nullptr;
+    QSet<EntityId> *m_delayInitializationDependencies = nullptr;
 };
 
 } // namespace
@@ -163,6 +197,13 @@ SimulationDependencyAnalysis analyzeSimulationDependencies(const SimulationBindi
     analysis.runtime = analysis.scheduling;
     for (auto it = analysis.commit.constBegin(); it != analysis.commit.constEnd(); ++it)
         analysis.runtime[it.key()].unite(it.value());
+    const auto taskOrder = [](const DelaySamplingAnalysis &left, const DelaySamplingAnalysis &right) {
+        if (left.owner != right.owner)
+            return left.owner < right.owner;
+        return left.call->state() < right.call->state();
+    };
+    std::sort(analysis.delaySampling.begin(), analysis.delaySampling.end(), taskOrder);
+    std::sort(analysis.delayInitialization.begin(), analysis.delayInitialization.end(), taskOrder);
     return analysis;
 }
 

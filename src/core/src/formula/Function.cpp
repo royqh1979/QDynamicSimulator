@@ -41,8 +41,51 @@ constexpr FunctionDependencySpec trendDependency {
     FunctionOutputDependency::Algebraic, false, trendArguments.data()
 };
 
-constexpr FunctionDependencySpec delayDependency {
-    FunctionOutputDependency::StoredState, true, nullptr
+constexpr std::array<FunctionArgumentDependency, 3> materialDelayArguments {{
+    {FunctionArgumentPhase::Rate, false, true},
+    {FunctionArgumentPhase::Caller, true},
+    {FunctionArgumentPhase::Initialization}
+}};
+constexpr FunctionDependencySpec materialDelayDependency {
+    FunctionOutputDependency::StoredState, true, materialDelayArguments.data()
+};
+
+constexpr std::array<FunctionArgumentDependency, 3> informationDelayArguments {{
+    {FunctionArgumentPhase::Rate, false, true},
+    {FunctionArgumentPhase::Initialization, true},
+    {FunctionArgumentPhase::Initialization}
+}};
+constexpr FunctionDependencySpec informationDelayDependency {
+    FunctionOutputDependency::StoredState, true, informationDelayArguments.data()
+};
+
+constexpr std::array<FunctionArgumentDependency, 4> materialDelayNArguments {{
+    {FunctionArgumentPhase::Rate},
+    {FunctionArgumentPhase::Caller, true},
+    {FunctionArgumentPhase::Initialization},
+    {FunctionArgumentPhase::Initialization}
+}};
+constexpr FunctionDependencySpec materialDelayNDependency {
+    FunctionOutputDependency::StoredState, true, materialDelayNArguments.data()
+};
+
+constexpr std::array<FunctionArgumentDependency, 4> informationDelayNArguments {{
+    {FunctionArgumentPhase::Rate},
+    {FunctionArgumentPhase::Initialization, true},
+    {FunctionArgumentPhase::Initialization},
+    {FunctionArgumentPhase::Initialization}
+}};
+constexpr FunctionDependencySpec informationDelayNDependency {
+    FunctionOutputDependency::StoredState, true, informationDelayNArguments.data()
+};
+
+constexpr std::array<FunctionArgumentDependency, 3> fixedDelayArguments {{
+    {FunctionArgumentPhase::Rate, false, true},
+    {FunctionArgumentPhase::Initialization},
+    {FunctionArgumentPhase::Initialization}
+}};
+constexpr FunctionDependencySpec fixedDelayDependency {
+    FunctionOutputDependency::StoredState, true, fixedDelayArguments.data()
 };
 constexpr std::array<FunctionArgumentDependency, 1> initialArguments {{
     {FunctionArgumentPhase::Initialization}
@@ -107,20 +150,20 @@ const FunctionSignature *findFunctionSignature(const QString &nameKey)
         {"lognormal", {2, 3, Id::Lognormal, State::None, true}},
         {"normal", {2, 3, Id::Normal, State::None, true}}, {"poisson", {1, 2, Id::Poisson, State::None, true}},
         {"random", {2, 3, Id::Random, State::None, true}},
-        {"delay", {2, 3, Id::Delay, State::Delay, true, 0, false, delayDependency}},
-        {"delay_fixed", {3, 3, Id::Delay, State::Delay, true, 0, false, delayDependency}},
-        {"delay1", {2, 3, Id::Delay1, State::Delay, true, 0, false, delayDependency}},
-        {"delay1i", {3, 3, Id::Delay1, State::Delay, true, 0, false, delayDependency}},
-        {"delay3", {2, 3, Id::Delay3, State::Delay, true, 0, false, delayDependency}},
-        {"delay3i", {3, 3, Id::Delay3, State::Delay, true, 0, false, delayDependency}},
-        {"delayn", {4, 4, Id::DelayN, State::Delay, true, 0, false, delayDependency}},
-        {"delayp", {2, 2, Id::DelayP, State::Delay, true, 1, false, delayDependency}},
+        {"delay", {2, 3, Id::Delay, State::Delay, true, 0, false, fixedDelayDependency}},
+        {"delay_fixed", {3, 3, Id::Delay, State::Delay, true, 0, false, fixedDelayDependency}},
+        {"delay1", {2, 3, Id::Delay1, State::Delay, true, 0, false, materialDelayDependency}},
+        {"delay1i", {3, 3, Id::Delay1, State::Delay, true, 0, false, materialDelayDependency}},
+        {"delay3", {2, 3, Id::Delay3, State::Delay, true, 0, false, materialDelayDependency}},
+        {"delay3i", {3, 3, Id::Delay3, State::Delay, true, 0, false, materialDelayDependency}},
+        {"delayn", {4, 4, Id::DelayN, State::Delay, true, 0, false, materialDelayNDependency}},
+        {"delayp", {2, 2, Id::DelayP, State::Delay, true, 1, false, materialDelayDependency}},
         {"forcst", {3, 3, Id::Forecast, State::IntegratedState, true, 0, false, forecastDependency}},
         {"forecast", {3, 3, Id::Forecast, State::IntegratedState, true, 0, false, forecastDependency}},
-        {"smth1", {2, 3, Id::Smooth, State::Delay, true, 0, false, delayDependency}},
-        {"smth3", {2, 3, Id::Smooth3, State::Delay, true, 0, false, delayDependency}},
-        {"smthn", {4, 4, Id::SmoothN, State::Delay, true, 0, false, delayDependency}},
-        {"smoothi", {3, 3, Id::Smooth, State::Delay, true, 0, false, delayDependency}},
+        {"smth1", {2, 3, Id::Smooth, State::Delay, true, 0, false, informationDelayDependency}},
+        {"smth3", {2, 3, Id::Smooth3, State::Delay, true, 0, false, informationDelayDependency}},
+        {"smthn", {4, 4, Id::SmoothN, State::Delay, true, 0, false, informationDelayNDependency}},
+        {"smoothi", {3, 3, Id::Smooth, State::Delay, true, 0, false, informationDelayDependency}},
         {"trend", {3, 3, Id::Trend, State::IntegratedState, true, 0, false, trendDependency}},
         {"pulse", {2, 3, Id::Pulse, State::None, true}},
         {"vensim_pulse", {2, 2, Id::VensimPulse, State::None, true}},
@@ -143,9 +186,9 @@ const FunctionSignature *findFunctionSignature(const QString &nameKey)
         {"log", {1, 1, Id::Log, State::None, true, 0, true}},
         {"integ", {2, 2, Id::Integ, State::IntegratedState, true, 0, false, integDependency}},
         {"integr", {2, 2, Id::Integ, State::IntegratedState, true, 0, false, integDependency}},
-        {"smooth", {2, 3, Id::Smooth, State::Delay, true, 0, false, delayDependency}},
-        {"smooth3", {2, 3, Id::Smooth3, State::Delay, true, 0, false, delayDependency}},
-        {"smooth3i", {3, 3, Id::Smooth3, State::Delay, true, 0, false, delayDependency}},
+        {"smooth", {2, 3, Id::Smooth, State::Delay, true, 0, false, informationDelayDependency}},
+        {"smooth3", {2, 3, Id::Smooth3, State::Delay, true, 0, false, informationDelayDependency}},
+        {"smooth3i", {3, 3, Id::Smooth3, State::Delay, true, 0, false, informationDelayDependency}},
         {"lookup", {1, 2, Id::Lookup, State::None, false}},
         {"lookup_extrapolate", {2, 2, Id::LookupExtrapolate, State::None, true, 0, true}},
         {"lookup_forward", {2, 2, Id::LookupForward, State::None, true, 0, true}},

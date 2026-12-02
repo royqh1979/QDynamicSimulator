@@ -357,14 +357,8 @@ void TestSimulationResults::activeInitialModel()
 
 void TestSimulationResults::activeInitialCircularModel()
 {
-    Document document;
-    QString error;
-    QVERIFY(qds::io::MdlFile::importFile(QStringLiteral(QDS_ACTIVE_INITIAL_CIRCULAR_MDL_PATH), document, &error));
-    const SimulationCompileResult compiled = compileSimulation(document);
-    QVERIFY(!compiled.plan);
-    QVERIFY(std::any_of(compiled.issues.begin(), compiled.issues.end(), [](const ModelIssue &issue) {
-        return issue.code == "unsupported-runtime-scheduling";
-    }));
+    verifyMdlReferenceModel(QStringLiteral(QDS_ACTIVE_INITIAL_CIRCULAR_MDL_PATH),
+        QStringLiteral(QDS_ACTIVE_INITIAL_CIRCULAR_OUTPUT_PATH));
 }
 
 void TestSimulationResults::delaysModel()

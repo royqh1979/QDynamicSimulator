@@ -65,7 +65,7 @@ output = pipe[pointer]
 ## 5. Plan 与 Run
 
 - BoundCallNode 的 Delay 索引和输出目标在编译期确定。DelayPlan 保存 Fixed/Material/Information、数组元素数、状态 base、固定/初始化阶数、是否离散输出、是否为 DELAYP 管线，以及当前公式的 dimensions/shape；是否滚动 delayTime 由类型语义决定。布局以值保存在 Plan 中，不保存 Document/Dimension 指针，Delay 热路径不再重复 shapeFor。
-- 当前 DelayNode 同时返回状态并采样 input，变量级依赖图因此会误拒部分合法历史反馈。目标是按调用点拆分状态输出和 Rate 输入采样任务，不在运行期重排；全函数依赖矩阵见 [状态函数依赖审计与静态执行图设计](stateful-dependencies.md)。
+- DelayNode 在普通变量求值中只读取当前阶段状态，Rate 输入由独立的按调用点采样任务写入同一 DelayState；采样不重复组装主返回或管线数组。Material delayTime 在输出或采样中先到的一方求值并缓存到当前 Run/阶段，另一方复用。显式 initial 的初始化不读取 input，运行期采样正常读取 input。固定任务在编译期排序，不在运行期重排；完整依赖矩阵见 [状态函数依赖审计与静态执行图设计](stateful-dependencies.md)。
 - Run 持有当前 Level、各级 delayTime、当前输入/时间、初始化标志、离散输出缓存和阶数。全部状态按 `base+elementIndex` 定位，无全局状态或跨 Run 污染。
 - 通用 N 和 Fixed 按最大阶数预留状态；实际阶数与 Fixed 指针按数组元素独立保存，禁止不同元素共享阶数或管道位置。
 - 可选 initial 和阶数表达式只在首次初始化时求值，避免每步重复读取或随机取样。

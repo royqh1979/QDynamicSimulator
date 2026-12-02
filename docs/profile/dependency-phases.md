@@ -74,3 +74,25 @@ profile-simulation.exe 1000
 PREVIOUS 的 input 仅保留在 Commit 和 Runtime/Causes，Scheduling 为空，因此合法离散反馈不再形成当前期假环。INITIAL 没有运行期或调度引用；SAMPLE 保留 condition/input 当前依赖，initial 不进入运行期。分阶段集合验证了本阶段需要消除的多余边，没有新增运行期图或查表。
 
 完整编译两轮：INITIAL 6672.84/6683.69 ns，PREVIOUS 6668.86/6558.87 ns，SAMPLE 6836.61/6805.66 ns；checksum 分别稳定为 30000、40000、30000。既有 `profile-simulation 1000` 的 `simulation_compile` 为 5.1286 μs，Euler 199.614 ms、RK4 578.403 ms，数值 checksum 与阶段 1 和基线一致；本阶段未改 Runner 状态提交代码。
+
+## 阶段 3：Delay 输出/采样任务拆分
+
+基线为 `fb0669b` 独立 Release 构建，当前与基线均直接运行 `profile-delay 100 1000 16`。所有场景 checksum 一致；新增 `active_circular` 仅当前支持，不与基线比较。
+
+首次拆分后，数组 `new/Run` 由基线 200600 增至 300700，原因是 sample 在写输入后再次组装主返回和管线数组。runtime sample-only 已改为只写状态输入，跳过主返回、管线写回和输出数组分配，数组分配恢复为 200600。下表为修正后的两轮：
+
+| 场景 | fb0669b 运行 ms | 当前两轮运行 ms | 分配是否一致 |
+| --- | ---: | ---: | --- |
+| material_n | 60.8462 | 72.5821 / 72.3601 | 是 |
+| information_n | 51.8710 | 63.3201 / 64.3503 | 是 |
+| material_n_rk4 | 139.9703 | 185.8105 / 186.7789 | 是 |
+| fixed | 53.7721 | 62.6948 / 62.7751 | 是 |
+| continuous_delay3_rk4 | 144.3612 | 188.6363 / 188.6985 | 是 |
+| material_n_array | 461.1241 | 469.8327 / 472.8370 | 是 |
+| information_n_array | 384.9158 | 394.6039 / 388.8736 | 是 |
+
+标量运行仍有约 15–30% 的额外开销，数组约 2%。剩余原因是输出与采样分别调用和遍历，而非重复分配。尚未进行相邻任务融合或其它运行期优化；是否值得为该协议成本继续做独立优化，留待评审决定。
+
+独立 DependencyAnalyzer 的 Delay 场景由阶段 2 的约 490–503 ns 增至 1182.26/1185.61 ns，增加的是阶段参数分离、采样任务登记和初始化依赖分析；`delay_samples=1`、非循环 Delay 的 `delay_init=0`，ACTIVE INITIAL active 内 Delay 使用独立初始化任务。绝对增量约 0.68 μs/次，不用运行期数据掩盖编译成本。
+
+`active_circular` 首轮 Euler/RK4 为 58.6882/237.4692 ms，第二轮为 72.1216/281.4183 ms，负载波动明显，不作为稳定性能结论。其 Euler 全序列、RK4 解析解和 checksum 均通过正确性验证。

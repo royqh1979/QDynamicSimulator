@@ -6,6 +6,8 @@
 
 #include <QtTest>
 
+#include <cmath>
+
 using namespace qds::core;
 
 namespace {
@@ -52,6 +54,8 @@ private slots:
     void arrayElementFormulas();
     void splitSchedulingDetection();
     void cachedValueFeedbackModels();
+    void delayAnalysisTasks();
+    void delayFeedbackModels();
 };
 
 void TestDependencyAnalysis::functionDependencyRegistry()
@@ -360,6 +364,151 @@ void TestDependencyAnalysis::cachedValueFeedbackModels()
     add(sampleCycle, "a", "SAMPLE_IF_TRUE(1, b, 0)");
     add(sampleCycle, "b", "a + 1");
     QVERIFY(hasIssue(compileSimulation(sampleCycle), "simultaneous-initial-equations"));
+}
+
+void TestDependencyAnalysis::delayAnalysisTasks()
+{
+    std::unordered_map<EntityId, CompiledElementFormula> formulas;
+    std::vector<std::unique_ptr<FormulaNode>> activeArguments;
+    activeArguments.push_back(reference(2));
+    activeArguments.push_back(std::make_unique<NumberNode>(1.0, SourceSpan {}));
+    setFormula(formulas, 1, call(QStringLiteral("active_initial"), std::move(activeArguments)));
+    std::vector<std::unique_ptr<FormulaNode>> smoothArguments;
+    smoothArguments.push_back(reference(1));
+    smoothArguments.push_back(std::make_unique<NumberNode>(0.5, SourceSpan {}));
+    setFormula(formulas, 2, call(QStringLiteral("smooth"), std::move(smoothArguments)));
+
+    const SimulationBindingView binding {&formulas};
+    const SimulationDependencyAnalysis analysis = analyzeSimulationDependencies(binding);
+    QCOMPARE(analysis.evaluation.value(1), (QSet<EntityId> {2}));
+    QVERIFY(!analysis.evaluation.contains(2));
+    QCOMPARE(analysis.rate.value(2), (QSet<EntityId> {1}));
+    QCOMPARE(analysis.delaySampling.size(), 1);
+    QCOMPARE(analysis.delaySampling.front().owner, EntityId {2});
+    QCOMPARE(analysis.delaySampling.front().dependencies, (QSet<EntityId> {1}));
+    QVERIFY(analysis.delayInitialization.isEmpty());
+
+    std::unordered_map<EntityId, CompiledElementFormula> nestedFormulas;
+    std::vector<std::unique_ptr<FormulaNode>> nestedDelayArguments;
+    nestedDelayArguments.push_back(std::make_unique<NumberNode>(0.0, SourceSpan {}));
+    nestedDelayArguments.push_back(std::make_unique<NumberNode>(1.0, SourceSpan {}));
+    std::vector<std::unique_ptr<FormulaNode>> nestedActiveArguments;
+    nestedActiveArguments.push_back(call(QStringLiteral("smooth"), std::move(nestedDelayArguments)));
+    nestedActiveArguments.push_back(std::make_unique<NumberNode>(0.0, SourceSpan {}));
+    setFormula(nestedFormulas, 1, call(QStringLiteral("active_initial"), std::move(nestedActiveArguments)));
+    const SimulationBindingView nestedBinding {&nestedFormulas};
+    const SimulationDependencyAnalysis nested = analyzeSimulationDependencies(nestedBinding);
+    QCOMPARE(nested.delayInitialization.size(), 1);
+    QCOMPARE(nested.delaySampling.size(), 1);
+
+    std::unordered_map<EntityId, CompiledElementFormula> materialFormulas;
+    std::vector<std::unique_ptr<FormulaNode>> materialArguments;
+    materialArguments.push_back(reference(10));
+    materialArguments.push_back(reference(11));
+    setFormula(materialFormulas, 3, call(QStringLiteral("delay1"), std::move(materialArguments)));
+    const SimulationBindingView materialBinding {&materialFormulas};
+    const SimulationDependencyAnalysis material = analyzeSimulationDependencies(materialBinding);
+    QCOMPARE(material.initialization.value(3), (QSet<EntityId> {10, 11}));
+    QCOMPARE(material.evaluation.value(3), (QSet<EntityId> {11}));
+    QCOMPARE(material.rate.value(3), (QSet<EntityId> {10, 11}));
+    QCOMPARE(material.delaySampling.size(), 1);
+    QCOMPARE(material.delaySampling.front().dependencies, (QSet<EntityId> {10, 11}));
+    QVERIFY(material.delayInitialization.isEmpty());
+}
+
+void TestDependencyAnalysis::delayFeedbackModels()
+{
+    const auto add = [](Document &document, const QString &name, const QString &equation) {
+        const EntityId id = document.createVariable(ElementKind::Variable);
+        document.rename(id, name);
+        document.setEquation(id, equation);
+        return id;
+    };
+    const auto expectNear = [](double actual, double expected) {
+        QVERIFY2(std::abs(actual - expected) < 1e-4,
+            qPrintable(QStringLiteral("%1 != %2").arg(actual).arg(expected)));
+    };
+
+    Document smooth;
+    add(smooth, "a", "active_initial(s + TIME * SIN(TIME), 1)");
+    add(smooth, "s", "SMOOTH(a, 0.5)");
+    smooth.setSimulationSettings({0.0, 2.0, 0.25, 0.25, IntegrationMethod::RungeKutta4});
+    const SimulationCompileResult smoothCompiled = compileSimulation(smooth);
+    QVERIFY2(smoothCompiled.plan.has_value(), qPrintable(smoothCompiled.issues.isEmpty()
+        ? QStringLiteral("unknown") : smoothCompiled.issues.first().code));
+    const SimulationRun smoothRun = SimulationRunner(*smoothCompiled.plan).run();
+    QCOMPARE(smoothRun.status(), SimulationRunStatus::Completed);
+    const QVector<double> smoothTimes = smoothRun.times();
+    const QVector<double> smoothValues = smoothRun.series("s");
+    const QVector<double> activeValues = smoothRun.series("a");
+    QCOMPARE(smoothValues.size(), smoothTimes.size());
+    for (int index = 0; index < smoothTimes.size(); ++index) {
+        const double time = smoothTimes[index];
+        const double expected = 1.0 + 2.0 * (std::sin(time) - time * std::cos(time));
+        expectNear(smoothValues[index], expected);
+        expectNear(activeValues[index], expected + time * std::sin(time));
+    }
+
+    Document material;
+    add(material, "a", "active_initial(d + TIME, 1)");
+    add(material, "d", "DELAY1(a, 1)");
+    material.setSimulationSettings({0.0, 2.0, 0.25, 0.25, IntegrationMethod::RungeKutta4});
+    const SimulationCompileResult materialCompiled = compileSimulation(material);
+    QVERIFY(materialCompiled.plan);
+    const SimulationRun materialRun = SimulationRunner(*materialCompiled.plan).run();
+    QCOMPARE(materialRun.status(), SimulationRunStatus::Completed);
+    const QVector<double> materialTimes = materialRun.times();
+    for (int index = 0; index < materialTimes.size(); ++index) {
+        const double time = materialTimes[index];
+        const double expected = 1.0 + time * time / 2.0;
+        expectNear(materialRun.series("d")[index], expected);
+        expectNear(materialRun.series("a")[index], expected + time);
+    }
+
+    Document informationTime;
+    add(informationTime, "a", "active_initial(s + TIME, 1)");
+    add(informationTime, "s", "SMOOTH(a, t)");
+    add(informationTime, "t", "1 + 0 * a");
+    informationTime.setSimulationSettings({0.0, 1.0, 0.25, 0.25, IntegrationMethod::RungeKutta4});
+    QVERIFY(compileSimulation(informationTime).plan);
+
+    Document materialCycle;
+    add(materialCycle, "a", "active_initial(d + TIME, 1)");
+    add(materialCycle, "d", "DELAY1(a, t)");
+    add(materialCycle, "t", "a");
+    QVERIFY(hasIssue(compileSimulation(materialCycle), "simultaneous-equations"));
+
+    Document multiple;
+    add(multiple, "a", "active_initial(first + second + TIME, 2)");
+    add(multiple, "first", "SMOOTH(a, 1)");
+    add(multiple, "second", "DELAY1(a, 1)");
+    add(multiple, "nested", "SMOOTH(DELAY1(a, 1), 1)");
+    multiple.setSimulationSettings({0.0, 1.0, 0.25, 0.25, IntegrationMethod::RungeKutta4});
+    const SimulationCompileResult multipleCompiled = compileSimulation(multiple);
+    QVERIFY(multipleCompiled.plan);
+    QCOMPARE(SimulationRunner(*multipleCompiled.plan).run().status(), SimulationRunStatus::Completed);
+
+    Document initialOnly;
+    add(initialOnly, "a", "INITIAL(SMOOTH(TIME, 1))");
+    initialOnly.setSimulationSettings({0.0, 2.0, 1.0, 1.0});
+    const SimulationCompileResult initialCompiled = compileSimulation(initialOnly);
+    QVERIFY(initialCompiled.plan);
+    const SimulationRun initialRun = SimulationRunner(*initialCompiled.plan).run();
+    QCOMPARE(initialRun.status(), SimulationRunStatus::Completed);
+    QCOMPARE(initialRun.series("a"), (QVector<double> {0.0, 0.0, 0.0}));
+
+    Document pipeline;
+    add(pipeline, "a", "active_initial(d + TIME, 1)");
+    add(pipeline, "d", "DELAYP(a, 1:p)");
+    const EntityId pipelineOutput = pipeline.createVariable(ElementKind::Variable);
+    pipeline.rename(pipelineOutput, "p");
+    pipeline.setSimulationSettings({0.0, 1.0, 0.25, 0.25});
+    const SimulationCompileResult pipelineCompiled = compileSimulation(pipeline);
+    QVERIFY(pipelineCompiled.plan);
+    const SimulationRun pipelineRun = SimulationRunner(*pipelineCompiled.plan).run();
+    QCOMPARE(pipelineRun.status(), SimulationRunStatus::Completed);
+    QCOMPARE(pipelineRun.series("d").front(), 1.0);
+    QCOMPARE(pipelineRun.series("p").front(), 1.0);
 }
 
 QTEST_APPLESS_MAIN(TestDependencyAnalysis)
