@@ -189,6 +189,7 @@ private:
 
 enum class QueueStateKind {
     Fifo,
+    DelayBatch,
     AgeAverage,
     AgeOldest,
     AgeInRange

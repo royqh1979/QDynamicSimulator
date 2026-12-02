@@ -35,6 +35,12 @@ add_executable(profile-conveyor
 target_link_libraries(profile-conveyor PRIVATE QDS::Core Qt5::Core)
 add_dependencies(all-profile-targets profile-conveyor)
 
+add_executable(profile-delay-batch
+    DelayBatchProfile.cpp
+)
+target_link_libraries(profile-delay-batch PRIVATE QDS::Core Qt5::Core)
+add_dependencies(all-profile-targets profile-delay-batch)
+
 add_executable(profile-output-parameters
     OutputParameterProfile.cpp
 )

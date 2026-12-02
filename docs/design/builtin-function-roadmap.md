@@ -42,7 +42,7 @@
 | SHIFT IF TRUE | 修改输入数组、移动最右维元素、条件与 accum 规则、整步提交 | 独立 ArrayShift；不得用 COW 复制掩盖写副作用 |
 | DELAY MATERIAL / DELAY INFORMATION | 各自的物料/信息历史与可变延迟协议 | 先审计能否扩展现有 DelayPlan，不因名称含 DELAY 就直接复用 Fixed/N |
 | DELAY PROFILE | 按 Lookup 分布形成延迟输出，需要分布、历史与初始化 | 可在同一 Delay 协议上扩展，但不能伪造为固定延迟 |
-| DELAY BATCH / DELAY CONVEYOR | 批次、传送带内容、泄漏、在制量和推进 | 属于 QueueState/Conveyor，不是普通 Delay N |
+| DELAY BATCH / DELAY CONVEYOR | 均已实现：批次在制/backlog、传送带连续 Level、泄漏和整步/阶段推进 | 分别属于 QueueState/Conveyor，不是普通 Delay N |
 | DEPRECIATE BY SCHEDULE / STRAIGHTLINE | 投资流历史、财期累计、初始化与整步提交 | 具有 Level/历史状态，不是普通纯函数 |
 | NPV / NPVE | 累计现金流和折现因子积分状态 | 可复用 IntegratedState 内核，但不能按当前输入直接求值 |
 | INTERNAL RATE OF RETURN | 保存全部现金流、财期聚合、求解与 `:NA:` | 需要独立历史/求解协议，不是普通纯函数 |
@@ -105,7 +105,7 @@
 ### 阶段 3：显式副作用与离散状态
 
 1. SHIFT IF TRUE 使用独立 ArrayShift 设计，验证 Euler/RK4 中间阶段不重复移动。
-2. ~~先建立 QueueState 和队列查询~~ 已完成 QUEUE FIFO、AGE AVERAGE/OLDEST/IN RANGE、开放 `:NA:` 边界、数组和整步提交；DELAY CONVEYOR 已实现连续 Level 与泄漏，后续实现 DELAY BATCH。
+2. ~~先建立 QueueState 和队列查询~~ 已完成 QUEUE FIFO、AGE AVERAGE/OLDEST/IN RANGE、开放 `:NA:` 边界、数组和整步提交；DELAY CONVEYOR 已实现连续 Level 与泄漏；DELAY BATCH 已实现单批次在制/backlog、时变参数和实际步事件提交。
 3. 队列、传送带和 Lookup 的容器下标/归约随对应容器实现，不用 ArrayValue 首元素代替。
 
 ### 阶段 4：Data 与外部资源前置

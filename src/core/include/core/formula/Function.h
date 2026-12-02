@@ -92,6 +92,7 @@ enum class FunctionId {
     DemandAtPrice,
     ActiveInitial,
     DelayConveyor,
+    DelayBatch,
     QueueFifo,
     QueueAgeAverage,
     QueueAgeOldest,

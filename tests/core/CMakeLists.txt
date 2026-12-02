@@ -41,6 +41,13 @@ target_link_libraries(test-conveyor PRIVATE QDS::IO Qt5::Test)
 add_test(NAME core-conveyor COMMAND test-conveyor)
 add_dependencies(all-test-targets test-conveyor)
 
+add_executable(test-delay-batch
+    TestDelayBatch.cpp
+)
+target_link_libraries(test-delay-batch PRIVATE QDS::IO Qt5::Test)
+add_test(NAME core-delay-batch COMMAND test-delay-batch)
+add_dependencies(all-test-targets test-delay-batch)
+
 add_executable(test-formula
     TestFormula.cpp
 )

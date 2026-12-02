@@ -202,6 +202,15 @@ struct QueueStatePlan {
     QVector<std::size_t> shape;
 };
 
+struct DelayBatchState {
+    double backlog = 0.0;
+    double activeAmount = 0.0;
+    double completionTime = 0.0;
+    double outputAmount = 0.0;
+};
+
+void processDelayBatchBoundary(DelayBatchState &state, double time, double size, double duration);
+
 struct EvaluationScope {
     QVector<QString> dimensions;
     QVector<std::size_t> indices;
@@ -227,6 +236,7 @@ struct EvaluationContext {
     double stopTime = 0.0;
     bool initialization = false;
     bool delaySampling = false;
+    bool discreteBoundary = false;
     int combinedDelayState = -1;
     VariableReader readVariable;
     StateReader readState;
@@ -267,6 +277,7 @@ struct EvaluationContext {
     QVector<QueueStatePlan> *queuePlans = nullptr;
     QVector<QVector<double>> *queueContents = nullptr;
     QVector<double> *queueTotals = nullptr;
+    QVector<DelayBatchState> *delayBatchStates = nullptr;
     QVector<bool> *queueInitialized = nullptr;
     mutable EvaluationScope scope;
 };

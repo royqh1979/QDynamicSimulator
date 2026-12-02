@@ -406,6 +406,12 @@ bool checkStatefulPlacement(const Formula &formula, EntityId owner, SimulationCo
             return false;
         }
     }
+    if (hasCallNamed(root, QStringLiteral("delay_batch"))) {
+        if (!call || call->nameKey() != "delay_batch") {
+            addIssue(result, owner, "DELAY BATCH must be the whole equation", "invalid-delay-batch-placement", root->span());
+            return false;
+        }
+    }
     if (hasCallNamed(root, QStringLiteral("integ")) || hasCallNamed(root, QStringLiteral("integr"))) {
         const FunctionSignature *signature = call ? findFunctionSignature(call->nameKey()) : nullptr;
         if (!signature || signature->id != FunctionId::Integ) {
@@ -780,6 +786,7 @@ struct IntegratedStateState {
 struct QueueRunState {
     QVector<QVector<double>> contents;
     QVector<double> totals;
+    QVector<DelayBatchState> batches;
     QVector<bool> initialized;
 };
 
@@ -1154,7 +1161,7 @@ private:
     std::unique_ptr<QueueStateNode> queueState(QString nameKey, QueueStateKind kind,
         std::vector<std::unique_ptr<FormulaNode>> arguments, SourceSpan span)
     {
-        if (kind != QueueStateKind::Fifo) {
+        if (kind != QueueStateKind::Fifo && kind != QueueStateKind::DelayBatch) {
             const FormulaNode *queue = !arguments.empty() ? arguments[0].get() : nullptr;
             const EntityId queueId = queue && queue->kind() == FormulaNodeKind::Reference
                 ? static_cast<const BoundReferenceNode *>(queue)->entityId() : EntityId {0};
@@ -1165,15 +1172,20 @@ private:
             }
             return std::make_unique<QueueStateNode>(std::move(nameKey), kind, found.value(), std::move(arguments), span);
         }
-        if (arguments.size() != 5)
+        const std::size_t expectedArguments = kind == QueueStateKind::DelayBatch ? 6 : 5;
+        if (arguments.size() != expectedArguments)
             return nullptr;
-        const FormulaNode *profileNode = arguments[2].get();
-        const auto *reference = profileNode && profileNode->kind() == FormulaNodeKind::Reference
-            ? static_cast<const ReferenceNode *>(profileNode) : nullptr;
-        const ExpandedVariable *profile = reference ? m_model.findByName(reference->nameKey()) : nullptr;
-        if (!profile || profile->kind() != ElementKind::Lookup || !profile->lookup()) {
-            addIssue(*m_result, m_owner, "QUEUE FIFO requires a Lookup age profile", "invalid-queue-profile", span);
-            return nullptr;
+        const LookupDefinition *profile = nullptr;
+        if (kind == QueueStateKind::Fifo) {
+            const FormulaNode *profileNode = arguments[2].get();
+            const auto *reference = profileNode && profileNode->kind() == FormulaNodeKind::Reference
+                ? static_cast<const ReferenceNode *>(profileNode) : nullptr;
+            const ExpandedVariable *definition = reference ? m_model.findByName(reference->nameKey()) : nullptr;
+            if (!definition || definition->kind() != ElementKind::Lookup || !definition->lookup()) {
+                addIssue(*m_result, m_owner, "QUEUE FIFO requires a Lookup age profile", "invalid-queue-profile", span);
+                return nullptr;
+            }
+            profile = &*definition->lookup();
         }
         if (m_arrayCount > std::numeric_limits<std::size_t>::max() - m_queueSlots) {
             addIssue(*m_result, m_owner, "Queue state size overflows storage", "simulation-state-overflow", span);
@@ -1182,7 +1194,7 @@ private:
         const std::size_t index = m_plan.m_queues.size();
         const std::size_t base = m_queueSlots;
         m_queueSlots += m_arrayCount;
-        m_plan.m_queues.push_back({m_owner, nullptr, m_plan.m_stateSlots.value(m_owner), &*profile->lookup(),
+        m_plan.m_queues.push_back({m_owner, nullptr, m_plan.m_stateSlots.value(m_owner), profile,
             m_arrayCount, base, m_dimensions, m_shape});
         auto compiled = std::make_unique<QueueStateNode>(std::move(nameKey), kind, index, std::move(arguments), span);
         m_plan.m_queues.back().call = compiled.get();
@@ -1365,6 +1377,8 @@ private:
                 switch (id) {
                 case FunctionId::QueueFifo:
                     return queueState(node.nameKey(), QueueStateKind::Fifo, std::move(arguments), node.span());
+                case FunctionId::DelayBatch:
+                    return queueState(node.nameKey(), QueueStateKind::DelayBatch, std::move(arguments), node.span());
                 case FunctionId::QueueAgeAverage:
                     return queueState(node.nameKey(), QueueStateKind::AgeAverage, std::move(arguments), node.span());
                 case FunctionId::QueueAgeOldest:
@@ -1934,6 +1948,7 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
     QueueRunState queueState;
     queueState.contents.resize(m_plan.m_queueSlots);
     queueState.totals.resize(m_plan.m_queueSlots);
+    queueState.batches.resize(m_plan.m_queueSlots);
     queueState.initialized.fill(false, m_plan.m_queueSlots);
     delayState.levels.resize(m_plan.m_delaySlots);
     delayState.inputs.resize(m_plan.m_delaySlots);
@@ -2021,6 +2036,7 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
     context.queuePlans = &queuePlans;
     context.queueContents = &queueState.contents;
     context.queueTotals = &queueState.totals;
+    context.delayBatchStates = &queueState.batches;
     context.queueInitialized = &queueState.initialized;
     context.readDimension = [&resolved](const QString &name) {
         return resolved.document.findDimension(name);
@@ -2068,6 +2084,7 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
         context.conveyorTouched = &conveyors.touched;
         context.queueContents = &queues.contents;
         context.queueTotals = &queues.totals;
+        context.delayBatchStates = &queues.batches;
         context.queueInitialized = &queues.initialized;
     };
     const auto copyState = [](const VariableState &source, VariableState &target) {
@@ -2311,7 +2328,34 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
     };
     const auto advanceQueues = [&](QueueRunState &queues, double actualDt) -> std::optional<ModelIssue> {
         for (const QueueStatePlan &plan : queuePlans) {
-            if (!plan.call || plan.call->queueStateKind() != QueueStateKind::Fifo)
+            if (!plan.call)
+                continue;
+            if (plan.call->queueStateKind() == QueueStateKind::DelayBatch) {
+                const EvaluationResult input = evaluateFormula(plan.call->argument(0), context);
+                if (!input.value)
+                    return ModelIssue {plan.owner, IssueSeverity::Error, input.error, "simulation-evaluation", input.errorSpan};
+                const auto layout = m_plan.m_arrayLayouts.constFind(plan.owner);
+                for (std::size_t flat = 0; flat < plan.count; ++flat) {
+                    ModelIssue issue;
+                    const auto indices = layout == m_plan.m_arrayLayouts.constEnd()
+                        ? QVector<std::size_t> {} : ArrayStorage::coordinates(flat, layout->shape());
+                    const auto dimensions = layout == m_plan.m_arrayLayouts.constEnd()
+                        ? QVector<QString> {} : layout->dimensions();
+                    const auto inputValue = evaluatedScalar(input, dimensions, indices, plan.owner, issue);
+                    if (!inputValue)
+                        return issue;
+                    if (!queues.initialized.at(plan.base + flat) || !std::isfinite(*inputValue))
+                        return ModelIssue {plan.owner, IssueSeverity::Error, "Invalid DELAY BATCH input",
+                            "simulation-evaluation", {}};
+                    DelayBatchState &state = queues.batches[plan.base + flat];
+                    state.backlog += *inputValue * actualDt;
+                    if (!std::isfinite(state.backlog))
+                        return ModelIssue {plan.owner, IssueSeverity::Error, "DELAY BATCH produced a non-finite backlog",
+                            "non-finite-simulation-value", {}};
+                }
+                continue;
+            }
+            if (plan.call->queueStateKind() != QueueStateKind::Fifo)
                 continue;
             const EvaluationResult inflow = evaluateFormula(plan.call->argument(0), context);
             if (!inflow.value)
@@ -2461,8 +2505,12 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
         const double dt = remaining > 0.0 ? std::min(m_plan.settings().dt(), remaining) : m_plan.settings().dt();
         context.inputTime = currentTime;
         context.inputDt = dt;
-        if (const auto issue = evaluateScheduled(m_plan.m_evaluationTasks, currentTime, dt, values, delayState, integratedState, queueState, conveyorState))
-            return failEvaluation(*issue);
+        context.discreteBoundary = stepIndex != 0;
+        const std::optional<ModelIssue> evaluationIssue = evaluateScheduled(
+            m_plan.m_evaluationTasks, currentTime, dt, values, delayState, integratedState, queueState, conveyorState);
+        context.discreteBoundary = false;
+        if (evaluationIssue)
+            return failEvaluation(*evaluationIssue);
     #ifdef QDS_PROFILE_SIMULATION_TIMING
         std::optional<SimulationProfileTimer> ratesTimer;
         ratesTimer.emplace(SimulationProfilePhase::Rates);

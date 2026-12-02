@@ -103,6 +103,8 @@ REINITIAL 不属于此类，仍属于 CachedValue。
 
 DELAY CONVEYOR 使用独立 ConveyorStateNode/Plan：初始化按 initprofile 归一化 inittot，初始输出为 `inittot/initctime`，运行期输出为末级 `Level/ctime`。Level 连续推进，`L1'=N/T*(input-L1/T-leak*L1)`，`Li'=N/T*(L(i-1)/T-Li/T-leak*Li)`，leak 同时作用于全部 Level，包括新 input。output/sample 分离，连续 Euler/RK4 阶段复用同一状态工作区。
 
+DELAY BATCH 复用 QueueStateNode/Plan 的离散实体协议，以 QueueStateKind::DelayBatch 区分，不新增 AST 节点类型。每个元素保存 backlog、在制量、完成时间和当前 DT 输出量；初始化和实际步开始处理完成/开批，bsize/btime 使用当前时刻值，完整 DT 只累积 input，RK 中间阶段只读。输出为 `outputAmount/actualDT`，支持初始在制/backlog、单批次互斥和零处理时间。详见 [DELAY BATCH 设计](delay-batch.md)。
+
 ## 9. 独立状态，不新增节点
 
 RANDOM/NORMAL/LOGNORMAL/POISSON/EXPRND 等使用 Run 内 RandomStreamState，按 Stream ID 管理，不需要 CachedValueNode 或其它 AST 状态类型。
