@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- 新增 ACTIVE INITIAL：初始化使用独立公式，运行期使用 active 公式，支持 Stock、数组、宏、Euler/RK4 和 PySD 参考；修复多词函数名误吞同前缀变量的问题，并提供运行期读取次数 profile。循环依赖协议另行专项设计。
 - 新增 DEMAND AT PRICE：支持固定、矩形、三角、正态、指数和常弹性需求 profile 及批维度，通过独立 NumPy/SciPy 参考与 profile 验证；折旧、NPV/NPVE 和 IRR 因所需历史/状态明确移出纯函数批次。
 - 新增 ALLOC P 与 MARKETP：按 Wood 矩形面积算法截取分配并求市场出清优先级，支持批维度、边界和总分配守恒；通过 SciPy 参考及 ALLOCATE BY PRIORITY 等价回归验证。
 - 新增 ALLOCATE AVAILABLE 连续分配：支持矩形、三角、正态和指数优先级 profile、多维批供给及单调二分求解；通过 SDXorg Vensim/PySD 对照与性能 profile 验证。`ptype+10` 整数变体待协议确认，当前明确拒绝。

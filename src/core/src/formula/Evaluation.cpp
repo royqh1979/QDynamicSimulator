@@ -2488,6 +2488,8 @@ private:
                 return condition;
             return select(*condition.value, node.argument(1), node.argument(2), node);
         }
+        if (id == FunctionId::ActiveInitial)
+            return evaluate(node.argument(m_context.initialization ? 1 : 0));
         if (id == FunctionId::Step) {
             return mappedFunction(node, id, [this](const std::array<double, ExecutionStack::maximumTimeFunctionArguments> &values) {
                 return m_context.inputTime + m_context.inputDt / 2.0 > values[1] ? values[0] : 0.0;

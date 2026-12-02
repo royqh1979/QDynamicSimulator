@@ -99,7 +99,8 @@ const FunctionSignature *findFunctionSignature(const QString &nameKey)
         {"allocate_available", {3, 3, Id::AllocateAvailable, State::None, true, 0, true}},
         {"alloc_p", {4, 4, Id::AllocP, State::None, true, 0, true}},
         {"marketp", {5, 5, Id::MarketP, State::None, true, 0, true}},
-        {"demand_at_price", {3, 3, Id::DemandAtPrice, State::None, true, 0, true}}
+        {"demand_at_price", {3, 3, Id::DemandAtPrice, State::None, true, 0, true}},
+        {"active_initial", {2, 2, Id::ActiveInitial, State::None, true, 0, false}}
     };
     const auto found = signatures.find(nameKey);
     return found == signatures.end() ? nullptr : &found.value();

@@ -299,7 +299,7 @@ QString quoteIdentifier(const QString &name)
     return quoted;
 }
 
-bool matchSymbolAt(const QString &text, int position, const QString &name, int &end)
+bool matchSymbolAt(const QString &text, int position, const QString &name, int &end, bool functionCall = false)
 {
     int source = position;
     for (int index = 0; index < name.size();) {
@@ -319,6 +319,13 @@ bool matchSymbolAt(const QString &text, int position, const QString &name, int &
     }
     if (source < text.size() && identifierPart(text.at(source)))
         return false;
+    if (functionCall) {
+        int next = source;
+        while (next < text.size() && text.at(next).isSpace())
+            ++next;
+        if (next >= text.size() || text.at(next) != '(')
+            return false;
+    }
     end = source;
     return source > position;
 }
@@ -405,7 +412,8 @@ QString normalizeExpression(const QString &expression, const QVector<Symbol> &sy
                 {QStringLiteral("ALLOCATE BY PRIORITY"), QStringLiteral("allocate_by_priority")},
                 {QStringLiteral("ALLOCATE AVAILABLE"), QStringLiteral("allocate_available")},
                 {QStringLiteral("ALLOC P"), QStringLiteral("alloc_p")},
-                {QStringLiteral("DEMAND AT PRICE"), QStringLiteral("demand_at_price")}
+                {QStringLiteral("DEMAND AT PRICE"), QStringLiteral("demand_at_price")},
+                {QStringLiteral("ACTIVE INITIAL"), QStringLiteral("active_initial")}
             };
             static const QVector<Symbol> lookupOperations {
                 {QStringLiteral("LOOKUP EXTRAPOLATE"), QStringLiteral("lookup_extrapolate")},
@@ -421,29 +429,29 @@ QString normalizeExpression(const QString &expression, const QVector<Symbol> &sy
             static const Symbol smoothN {QStringLiteral("SMOOTH N"), QStringLiteral("smthn")};
             static const Symbol sampleIfTrue {QStringLiteral("SAMPLE IF TRUE"), QStringLiteral("sample_if_true")};
             int end = index;
-            if (matchSymbolAt(expression, index, ifThenElse.displayName, end)) {
+            if (matchSymbolAt(expression, index, ifThenElse.displayName, end, true)) {
                 result += ifThenElse.nameKey;
                 index = end;
                 continue;
             }
-            if (matchSymbolAt(expression, index, pulseTrain.displayName, end)) {
+            if (matchSymbolAt(expression, index, pulseTrain.displayName, end, true)) {
                 result += pulseTrain.nameKey;
                 index = end;
                 continue;
             }
-            if (matchSymbolAt(expression, index, pulse.displayName, end)) {
+            if (matchSymbolAt(expression, index, pulse.displayName, end, true)) {
                 result += pulse.nameKey;
                 index = end;
                 continue;
             }
-            if (matchSymbolAt(expression, index, gammaLn.displayName, end)) {
+            if (matchSymbolAt(expression, index, gammaLn.displayName, end, true)) {
                 result += gammaLn.nameKey;
                 index = end;
                 continue;
             }
             bool vectorOperation = false;
             for (const Symbol &operation : vectorOperations) {
-                if (matchSymbolAt(expression, index, operation.displayName, end)) {
+                if (matchSymbolAt(expression, index, operation.displayName, end, true)) {
                     result += operation.nameKey;
                     index = end;
                     vectorOperation = true;
@@ -454,7 +462,7 @@ QString normalizeExpression(const QString &expression, const QVector<Symbol> &sy
                 continue;
             bool lookupOperation = false;
             for (const Symbol &operation : lookupOperations) {
-                if (matchSymbolAt(expression, index, operation.displayName, end)) {
+                if (matchSymbolAt(expression, index, operation.displayName, end, true)) {
                     result += operation.nameKey;
                     index = end;
                     lookupOperation = true;
@@ -468,22 +476,22 @@ QString normalizeExpression(const QString &expression, const QVector<Symbol> &sy
                 index = end;
                 continue;
             }
-            if (matchSymbolAt(expression, index, delayFixed.displayName, end)) {
+            if (matchSymbolAt(expression, index, delayFixed.displayName, end, true)) {
                 result += delayFixed.nameKey;
                 index = end;
                 continue;
             }
-            if (matchSymbolAt(expression, index, delayN.displayName, end)) {
+            if (matchSymbolAt(expression, index, delayN.displayName, end, true)) {
                 result += delayN.nameKey;
                 index = end;
                 continue;
             }
-            if (matchSymbolAt(expression, index, smoothN.displayName, end)) {
+            if (matchSymbolAt(expression, index, smoothN.displayName, end, true)) {
                 result += smoothN.nameKey;
                 index = end;
                 continue;
             }
-            if (matchSymbolAt(expression, index, sampleIfTrue.displayName, end)) {
+            if (matchSymbolAt(expression, index, sampleIfTrue.displayName, end, true)) {
                 result += sampleIfTrue.nameKey;
                 index = end;
                 continue;
@@ -590,8 +598,8 @@ bool normalizeInPlace(QString &equation, const QVector<Symbol> &symbols, QString
         return false;
     const Formula formula = analyzeFormula(converted);
     if (!formula.issues().isEmpty())
-        return fail(errorMessage, QStringLiteral("Invalid equation after MDL conversion: %1")
-            .arg(formula.issues().front().message));
+        return fail(errorMessage, QStringLiteral("Invalid equation after MDL conversion: %1: %2")
+            .arg(formula.issues().front().message, converted));
     equation = converted;
     return true;
 }

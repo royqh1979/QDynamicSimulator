@@ -89,7 +89,8 @@ enum class FunctionId {
     AllocateAvailable,
     AllocP,
     MarketP,
-    DemandAtPrice
+    DemandAtPrice,
+    ActiveInitial
 };
 
 enum class FunctionStateKind {

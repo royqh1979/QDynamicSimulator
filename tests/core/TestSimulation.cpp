@@ -164,6 +164,7 @@ private slots:
     void randomFunctionsReproducibility();
     void randomFunctionDistributionsAndErrors();
     void initialFunctionState();
+    void activeInitialFunction();
     void sampleIfTrueFunction();
     void previousAndReinitialFunction();
     void integralFunction();
@@ -1711,6 +1712,70 @@ void TestSimulation::initialFunctionState()
     QCOMPARE(values.size(), 2);
     for (const ArrayValue &value : values)
         QCOMPARE(value.values(), (QVector<double> {1.0, 2.0, 3.0}));
+}
+
+void TestSimulation::activeInitialFunction()
+{
+    Document document;
+    const auto add = [&document](const QString &name, const QString &equation, ElementKind kind = ElementKind::Variable) {
+        const EntityId id = document.createVariable(kind);
+        document.rename(id, name);
+        document.setEquation(id, equation);
+    };
+    add("stock_a", "value_a", ElementKind::Stock);
+    add("value_a", "ACTIVE_INITIAL(Time, 45)");
+    const EntityId stock = document.findByName("stock_a")->id();
+    document.setInitialEquation(stock, "value_a");
+    const EntityId cloud = document.createCloud();
+    const EntityId flow = document.createFlow(cloud, stock);
+    document.rename(flow, "flow_a");
+    document.setEquation(flow, "1");
+    document.setSimulationSettings({0.0, 2.0, 1.0, 1.0});
+    for (const IntegrationMethod method : {IntegrationMethod::Euler, IntegrationMethod::RungeKutta4}) {
+        document.setSimulationSettings({0.0, 2.0, 1.0, 1.0, method});
+        const SimulationRun run = runModel(document);
+        QCOMPARE(run.status(), SimulationRunStatus::Completed);
+        QCOMPARE(run.series("value_a"), (QVector<double> {0.0, 1.0, 2.0}));
+        QCOMPARE(run.series("stock_a"), (QVector<double> {45.0, 46.0, 47.0}));
+    }
+
+    Document arrays;
+    arrays.defineDimension("N", 3);
+    const auto addArray = [&arrays](const QString &name, const QString &equation) {
+        const EntityId id = arrays.createVariable(ElementKind::Variable);
+        arrays.rename(id, name);
+        arrays.setDimensions(id, {"N"});
+        arrays.setEquation(id, equation);
+    };
+    addArray("input", "N + TIME");
+    addArray("initial_value", "10 * N");
+    addArray("output", "ACTIVE_INITIAL(input, initial_value)");
+    arrays.setSimulationSettings({0.0, 1.0, 0.5, 0.5, IntegrationMethod::RungeKutta4});
+    const SimulationRun arrayRun = runModel(arrays);
+    QCOMPARE(arrayRun.status(), SimulationRunStatus::Completed);
+    QCOMPARE(arrayRun.arraySeries("output").size(), 3);
+    QCOMPARE(arrayRun.arraySeries("output")[0].values(), (QVector<double> {1.0, 2.0, 3.0}));
+    QCOMPARE(arrayRun.arraySeries("output")[1].values(), (QVector<double> {1.5, 2.5, 3.5}));
+    QCOMPARE(arrayRun.arraySeries("output")[2].values(), (QVector<double> {2.0, 3.0, 4.0}));
+
+    Document macro;
+    MacroDefinitionData definition;
+    definition.displayName = "WithInitial";
+    definition.parameters = {{"x", {}}};
+    definition.equations = {{definition.displayName, "ACTIVE_INITIAL(x, 10)"}};
+    macro.defineMacro(definition);
+    const EntityId macroOutput = macro.createVariable(ElementKind::Variable);
+    macro.rename(macroOutput, "output");
+    macro.setEquation(macroOutput, "WithInitial(TIME)");
+    macro.setSimulationSettings({0.0, 1.0, 1.0, 1.0});
+    const SimulationRun macroRun = runModel(macro);
+    QCOMPARE(macroRun.status(), SimulationRunStatus::Completed);
+    QCOMPARE(macroRun.series("output"), (QVector<double> {0.0, 1.0}));
+
+    Document invalid;
+    const EntityId invalidOutput = invalid.createVariable(ElementKind::Variable);
+    invalid.setEquation(invalidOutput, "ACTIVE_INITIAL(TIME, 1) + 1");
+    QVERIFY(hasIssue(compileSimulation(invalid), "invalid-active-initial-placement"));
 }
 
 void TestSimulation::sampleIfTrueFunction()

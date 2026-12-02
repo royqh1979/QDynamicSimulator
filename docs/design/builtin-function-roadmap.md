@@ -36,7 +36,7 @@
 
 | 函数/类别 | 需要的状态或协议 | 明确不能复用的类别 |
 | --- | --- | --- |
-| ACTIVE INITIAL | 初始化公式与运行期公式不同，初始化环处理、比较和诊断 | 不是 CachedValue；不能只返回缓存初值 |
+| ACTIVE INITIAL | 初始化公式与运行期公式不同，初始化环处理、比较和诊断 | 已实现普通初始化/运行期协议；active eq 循环依赖另行设计 |
 | SINTEG | 带上下限、量化、阈值和 NA 参数的积分状态 | 可复用 IntegratedState 积分内核，但不能当普通 INTEG 忽略参数 |
 | DERIVN | N 阶数值导数需要相应历史输入、初始化和 RK 阶段规则 | 当前 CachedValue 单值槽不足；不能直接冒充普通 Delay |
 | SHIFT IF TRUE | 修改输入数组、移动最右维元素、条件与 accum 规则、整步提交 | 独立 ArrayShift；不得用 COW 复制掩盖写副作用 |
@@ -95,7 +95,7 @@
 
 按协议分别实施，不合并为“状态函数一批”：
 
-1. ACTIVE INITIAL：初始化/运行期分阶段与环测试。
+1. ~~ACTIVE INITIAL：初始化/运行期分阶段~~ 已完成普通模型；循环与依赖协议移入专项整体设计。
 2. SINTEG：复用 IntegratedState 数值内核，完整实现饱和、量化、阈值和 NA。
 3. PREVIOUS(SELF) 与 SIZE(SELF)：明确当前变量自引用断环，不扩大其它 SELF 用法。
 4. DERIVN：历史深度、初始化、N 阶导数和 RK 提交规则。
