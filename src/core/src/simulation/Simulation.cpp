@@ -394,6 +394,18 @@ bool checkStatefulPlacement(const Formula &formula, EntityId owner, SimulationCo
             return false;
         }
     }
+    if (hasCallNamed(root, QStringLiteral("delay_conveyor"))) {
+        if (!call || call->nameKey() != "delay_conveyor") {
+            addIssue(result, owner, "DELAY CONVEYOR must be the whole equation", "invalid-conveyor-placement", root->span());
+            return false;
+        }
+    }
+    if (hasCallNamed(root, QStringLiteral("queue_fifo"))) {
+        if (!call || call->nameKey() != "queue_fifo") {
+            addIssue(result, owner, "QUEUE FIFO must be the whole equation", "invalid-queue-fifo-placement", root->span());
+            return false;
+        }
+    }
     if (hasCallNamed(root, QStringLiteral("integ")) || hasCallNamed(root, QStringLiteral("integr"))) {
         const FunctionSignature *signature = call ? findFunctionSignature(call->nameKey()) : nullptr;
         if (!signature || signature->id != FunctionId::Integ) {
@@ -591,8 +603,11 @@ QVector<SimulationTask> advancedEvaluationOrder(const QVector<EntityId> &roots, 
     for (const TaskNode &node : ordered) {
         if (node.sampling < 0)
             tasks.push_back({SimulationTaskKind::EvaluateVariable, stateSlots.value(node.owner), 0});
-        else
-            tasks.push_back({SimulationTaskKind::SampleDelayInput, 0, sampling[node.sampling].call->state()});
+        else {
+            const SimulationTaskKind kind = sampling[node.sampling].call->stateKind() == FunctionStateKind::ConveyorState
+                ? SimulationTaskKind::SampleConveyorInput : SimulationTaskKind::SampleDelayInput;
+            tasks.push_back({kind, 0, sampling[node.sampling].state});
+        }
     }
     return tasks;
 }
@@ -604,7 +619,7 @@ QVector<SimulationTask> coalesceAdjacentDelayTasks(const QVector<SimulationTask>
     QHash<std::size_t, EntityId> delayOwners;
     for (const DelaySamplingAnalysis &delay : analysis.delaySampling) {
         ++delayCounts[delay.owner];
-        delayOwners.insert(delay.call->state(), delay.owner);
+        delayOwners.insert(delay.state, delay.owner);
     }
     QVector<SimulationTask> result;
     result.reserve(tasks.size());
@@ -762,12 +777,33 @@ struct IntegratedStateState {
     QVector<bool> initialized;
 };
 
+struct QueueRunState {
+    QVector<QVector<double>> contents;
+    QVector<double> totals;
+    QVector<bool> initialized;
+};
+
+struct ConveyorRunState {
+    QVector<double> levels;
+    QVector<double> inputs;
+    QVector<double> times;
+    QVector<double> leaks;
+    QVector<int> orders;
+    QVector<bool> initialized;
+    QVector<bool> touched;
+};
+
 struct IntegratedRateResult {
     QVector<double> values;
     std::optional<ModelIssue> issue;
 };
 
 struct DelayRateResult {
+    QVector<double> values;
+    std::optional<ModelIssue> issue;
+};
+
+struct ConveyorRateResult {
     QVector<double> values;
     std::optional<ModelIssue> issue;
 };
@@ -845,6 +881,51 @@ void advanceContinuousDelayStages(const QVector<DelayPlan> &plans, DelayState &s
             const int order = state.orders[plan.base + element];
             for (int level = 0; level < order; ++level) {
                 const std::size_t slot = plan.base + level * plan.count + element;
+                state.levels[slot] += rates[slot] * factor;
+            }
+        }
+    }
+}
+
+ConveyorRateResult conveyorRates(const QVector<ConveyorStatePlan> &plans, const ConveyorRunState &state)
+{
+    ConveyorRateResult result;
+    result.values.fill(0.0, state.levels.size());
+    for (const ConveyorStatePlan &plan : plans) {
+        for (std::size_t flat = 0; flat < plan.count; ++flat) {
+            const int order = state.orders[plan.base + flat];
+            if (order <= 0)
+                continue;
+            const std::size_t last = plan.base + flat * ConveyorStatePlan::maximumOrder + order - 1;
+            if (!state.touched[last])
+                continue;
+            const double time = state.times[last];
+            const double leak = state.leaks[last];
+            if (!std::isfinite(time) || time <= 0.0 || !std::isfinite(leak) || leak < 0.0) {
+                result.issue = ModelIssue {plan.owner, IssueSeverity::Error, "Invalid conveyor time or leakage",
+                    "invalid-conveyor-time", {}};
+                return result;
+            }
+            double inflow = state.inputs[last];
+            for (int level = 0; level < order; ++level) {
+                const std::size_t slot = plan.base + flat * ConveyorStatePlan::maximumOrder + level;
+                const double outflow = state.levels[slot] / time;
+                result.values[slot] = inflow - outflow - leak * state.levels[slot];
+                inflow = outflow;
+            }
+        }
+    }
+    return result;
+}
+
+void advanceConveyors(const QVector<ConveyorStatePlan> &plans, ConveyorRunState &state,
+    const QVector<double> &rates, double factor)
+{
+    for (const ConveyorStatePlan &plan : plans) {
+        for (std::size_t flat = 0; flat < plan.count; ++flat) {
+            const int order = state.orders[plan.base + flat];
+            for (int level = 0; level < order; ++level) {
+                const std::size_t slot = plan.base + flat * ConveyorStatePlan::maximumOrder + level;
                 state.levels[slot] += rates[slot] * factor;
             }
         }
@@ -953,6 +1034,11 @@ public:
         : m_model(model)
         , m_plan(plan)
     {
+        for (const ExpandedVariable &element : m_model.variables()) {
+            const Formula &definition = element.kind() == ElementKind::Stock ? element.initialFormula() : element.formula();
+            if (hasCallNamed(definition.root(), QStringLiteral("queue_fifo")))
+                m_queueOwners.insert(element.id(), m_queueOwners.size());
+        }
     }
 
     const QSet<EntityId> &integralOwners() const { return m_integralOwners; }
@@ -997,6 +1083,8 @@ public:
         m_plan.m_delaySlots = m_delaySlots;
         m_plan.m_cachedValueSlots = m_cachedValueSlots;
         m_plan.m_integratedStateSlots = m_integratedStateSlots;
+        m_plan.m_conveyorSlots = m_conveyorSlots;
+        m_plan.m_queueSlots = m_queueSlots;
         return true;
     }
 
@@ -1033,6 +1121,71 @@ private:
         m_plan.m_integratedStates.back().call = compiled.get();
         if (kind == IntegratedStateKind::Integral)
             m_integralOwners.insert(m_owner);
+        return compiled;
+    }
+
+    std::unique_ptr<ConveyorStateNode> conveyorState(QString nameKey,
+        std::vector<std::unique_ptr<FormulaNode>> arguments, SourceSpan span)
+    {
+        if (arguments.size() != 6)
+            return nullptr;
+        const FormulaNode *profileNode = arguments[3].get();
+        const auto *reference = profileNode && profileNode->kind() == FormulaNodeKind::Reference
+            ? static_cast<const ReferenceNode *>(profileNode) : nullptr;
+        const ExpandedVariable *profile = reference ? m_model.findByName(reference->nameKey()) : nullptr;
+        if (!profile || profile->kind() != ElementKind::Lookup || !profile->lookup()) {
+            addIssue(*m_result, m_owner, "DELAY CONVEYOR requires a Lookup initial profile", "invalid-conveyor-profile", span);
+            return nullptr;
+        }
+        if (m_arrayCount > std::numeric_limits<std::size_t>::max() / ConveyorStatePlan::maximumOrder) {
+            addIssue(*m_result, m_owner, "Conveyor state size overflows storage", "simulation-state-overflow", span);
+            return nullptr;
+        }
+        const std::size_t index = m_plan.m_conveyors.size();
+        const std::size_t base = m_conveyorSlots;
+        m_conveyorSlots += m_arrayCount * ConveyorStatePlan::maximumOrder;
+        m_plan.m_conveyors.push_back({m_owner, nullptr, m_plan.m_stateSlots.value(m_owner), &*profile->lookup(),
+            m_arrayCount, base, m_dimensions, m_shape});
+        auto compiled = std::make_unique<ConveyorStateNode>(std::move(nameKey), index, std::move(arguments), span);
+        m_plan.m_conveyors.back().call = compiled.get();
+        return compiled;
+    }
+
+    std::unique_ptr<QueueStateNode> queueState(QString nameKey, QueueStateKind kind,
+        std::vector<std::unique_ptr<FormulaNode>> arguments, SourceSpan span)
+    {
+        if (kind != QueueStateKind::Fifo) {
+            const FormulaNode *queue = !arguments.empty() ? arguments[0].get() : nullptr;
+            const EntityId queueId = queue && queue->kind() == FormulaNodeKind::Reference
+                ? static_cast<const BoundReferenceNode *>(queue)->entityId() : EntityId {0};
+            const auto found = m_queueOwners.constFind(queueId);
+            if (found == m_queueOwners.constEnd()) {
+                addIssue(*m_result, m_owner, "Queue query requires a QUEUE FIFO variable", "invalid-queue-variable", span);
+                return nullptr;
+            }
+            return std::make_unique<QueueStateNode>(std::move(nameKey), kind, found.value(), std::move(arguments), span);
+        }
+        if (arguments.size() != 5)
+            return nullptr;
+        const FormulaNode *profileNode = arguments[2].get();
+        const auto *reference = profileNode && profileNode->kind() == FormulaNodeKind::Reference
+            ? static_cast<const ReferenceNode *>(profileNode) : nullptr;
+        const ExpandedVariable *profile = reference ? m_model.findByName(reference->nameKey()) : nullptr;
+        if (!profile || profile->kind() != ElementKind::Lookup || !profile->lookup()) {
+            addIssue(*m_result, m_owner, "QUEUE FIFO requires a Lookup age profile", "invalid-queue-profile", span);
+            return nullptr;
+        }
+        if (m_arrayCount > std::numeric_limits<std::size_t>::max() - m_queueSlots) {
+            addIssue(*m_result, m_owner, "Queue state size overflows storage", "simulation-state-overflow", span);
+            return nullptr;
+        }
+        const std::size_t index = m_plan.m_queues.size();
+        const std::size_t base = m_queueSlots;
+        m_queueSlots += m_arrayCount;
+        m_plan.m_queues.push_back({m_owner, nullptr, m_plan.m_stateSlots.value(m_owner), &*profile->lookup(),
+            m_arrayCount, base, m_dimensions, m_shape});
+        auto compiled = std::make_unique<QueueStateNode>(std::move(nameKey), kind, index, std::move(arguments), span);
+        m_plan.m_queues.back().call = compiled.get();
         return compiled;
     }
 
@@ -1203,6 +1356,25 @@ private:
                     return nullptr;
                 }
             }
+            if (signature->stateKind == FunctionStateKind::ConveyorState) {
+                if (id == FunctionId::DelayConveyor)
+                    return conveyorState(node.nameKey(), std::move(arguments), node.span());
+                return nullptr;
+            }
+            if (signature->stateKind == FunctionStateKind::QueueState) {
+                switch (id) {
+                case FunctionId::QueueFifo:
+                    return queueState(node.nameKey(), QueueStateKind::Fifo, std::move(arguments), node.span());
+                case FunctionId::QueueAgeAverage:
+                    return queueState(node.nameKey(), QueueStateKind::AgeAverage, std::move(arguments), node.span());
+                case FunctionId::QueueAgeOldest:
+                    return queueState(node.nameKey(), QueueStateKind::AgeOldest, std::move(arguments), node.span());
+                case FunctionId::QueueAgeInRange:
+                    return queueState(node.nameKey(), QueueStateKind::AgeInRange, std::move(arguments), node.span());
+                default:
+                    return nullptr;
+                }
+            }
             const bool generic = genericDelayFunction(id);
             int order = 1;
             DelayKind kind = DelayKind::Information;
@@ -1344,6 +1516,7 @@ private:
     SimulationCompileResult *m_result = nullptr;
     EntityId m_owner = 0;
     QSet<EntityId> m_integralOwners;
+    QHash<EntityId, std::size_t> m_queueOwners;
     bool m_requiresSplitScheduling = false;
     QVector<QString> m_dimensions;
     QVector<std::size_t> m_shape;
@@ -1351,6 +1524,8 @@ private:
     std::size_t m_delaySlots = 0;
     std::size_t m_cachedValueSlots = 0;
     std::size_t m_integratedStateSlots = 0;
+    std::size_t m_conveyorSlots = 0;
+    std::size_t m_queueSlots = 0;
     QVector<const CachedValueNode *> m_initialCalls;
     QVector<const CachedValueNode *> m_previousCalls;
 };
@@ -1748,6 +1923,18 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
     integratedState.inputs.resize(m_plan.m_integratedStateSlots);
     integratedState.averageTimes.resize(m_plan.m_integratedStateSlots);
     integratedState.initialized.fill(false, m_plan.m_integratedStateSlots);
+    ConveyorRunState conveyorState;
+    conveyorState.levels.resize(m_plan.m_conveyorSlots);
+    conveyorState.inputs.resize(m_plan.m_conveyorSlots);
+    conveyorState.times.resize(m_plan.m_conveyorSlots);
+    conveyorState.leaks.resize(m_plan.m_conveyorSlots);
+    conveyorState.orders.fill(0, m_plan.m_conveyorSlots);
+    conveyorState.initialized.fill(false, m_plan.m_conveyorSlots);
+    conveyorState.touched.fill(false, m_plan.m_conveyorSlots);
+    QueueRunState queueState;
+    queueState.contents.resize(m_plan.m_queueSlots);
+    queueState.totals.resize(m_plan.m_queueSlots);
+    queueState.initialized.fill(false, m_plan.m_queueSlots);
     delayState.levels.resize(m_plan.m_delaySlots);
     delayState.inputs.resize(m_plan.m_delaySlots);
     delayState.times.resize(m_plan.m_delaySlots);
@@ -1759,6 +1946,8 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
     delayState.orders.fill(0, m_plan.m_delaySlots);
     delayState.pointers.fill(0, m_plan.m_delaySlots);
     QVector<DelayPlan> delayPlans = m_plan.m_delays;
+    QVector<ConveyorStatePlan> conveyorPlans = m_plan.m_conveyors;
+    QVector<QueueStatePlan> queuePlans = m_plan.m_queues;
     QVector<CachedValuePlan> cachedValuePlans = m_plan.m_cachedValues;
     QVector<IntegratedStatePlan> integratedStatePlans = m_plan.m_integratedStates;
     for (const EntityId id : m_plan.m_outputOnly) {
@@ -1821,6 +2010,18 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
     context.integratedStateInputs = &integratedState.inputs;
     context.integratedStateAverageTimes = &integratedState.averageTimes;
     context.integratedStateInitialized = &integratedState.initialized;
+    context.conveyorPlans = &conveyorPlans;
+    context.conveyorLevels = &conveyorState.levels;
+    context.conveyorInputs = &conveyorState.inputs;
+    context.conveyorTimes = &conveyorState.times;
+    context.conveyorLeaks = &conveyorState.leaks;
+    context.conveyorOrders = &conveyorState.orders;
+    context.conveyorInitialized = &conveyorState.initialized;
+    context.conveyorTouched = &conveyorState.touched;
+    context.queuePlans = &queuePlans;
+    context.queueContents = &queueState.contents;
+    context.queueTotals = &queueState.totals;
+    context.queueInitialized = &queueState.initialized;
     context.readDimension = [&resolved](const QString &name) {
         return resolved.document.findDimension(name);
     };
@@ -1841,7 +2042,7 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
         return &resolved.target->value(slot);
     };
     const auto selectState = [&](VariableState &target, DelayState &delays,
-                               IntegratedStateState &integrated) {
+                               IntegratedStateState &integrated, QueueRunState &queues, ConveyorRunState &conveyors) {
         resolved.target = &target;
         resolved.delays = &delays;
         context.stateBase = target.base;
@@ -1858,6 +2059,16 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
         context.delayInitialized = &delays.initialized;
         context.delayTouched = &delays.touched;
         context.delayOutputValid = &delays.outputValid;
+        context.conveyorLevels = &conveyors.levels;
+        context.conveyorInputs = &conveyors.inputs;
+        context.conveyorTimes = &conveyors.times;
+        context.conveyorLeaks = &conveyors.leaks;
+        context.conveyorOrders = &conveyors.orders;
+        context.conveyorInitialized = &conveyors.initialized;
+        context.conveyorTouched = &conveyors.touched;
+        context.queueContents = &queues.contents;
+        context.queueTotals = &queues.totals;
+        context.queueInitialized = &queues.initialized;
     };
     const auto copyState = [](const VariableState &source, VariableState &target) {
         target.arena->copyGlobals(source.base, target.base);
@@ -1944,14 +2155,17 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
         return std::nullopt;
     };
     const auto evaluateScheduled = [&](const QVector<SimulationTask> &tasks, double time, double dt,
-                                       VariableState &target, DelayState &delays,
-                                       IntegratedStateState &integrated) -> std::optional<ModelIssue> {
+                                       VariableState &target, DelayState &delays, IntegratedStateState &integrated,
+                                       QueueRunState &queues, ConveyorRunState &conveyors) -> std::optional<ModelIssue> {
         QDS_DELAY_PROFILE(qds_delay_profile::Phase::Scheduled);
         evaluationTime = time;
         context.time = time;
         context.dt = dt;
-        selectState(target, delays, integrated);
+        selectState(target, delays, integrated, queues, conveyors);
         delays.touched.fill(false);
+        conveyors.touched.fill(false);
+        for (ConveyorStatePlan &plan : conveyorPlans)
+            plan.timeArgumentValid = false;
         for (DelayPlan &plan : delayPlans)
             plan.timeArgumentValid = false;
         const auto evaluateCombinedTask = [&](const SimulationTask &task) -> std::optional<ModelIssue> {
@@ -1968,6 +2182,29 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
             if (task.kind == SimulationTaskKind::EvaluateAndSampleDelay) {
                 if (const auto issue = evaluateCombinedTask(task))
                     return issue;
+                continue;
+            }
+            if (task.kind == SimulationTaskKind::SampleConveyorInput) {
+                if (task.delay >= conveyorPlans.size())
+                    return ModelIssue {0, IssueSeverity::Error, "Invalid conveyor sampling task", "simulation-evaluation", {}};
+                ConveyorStatePlan &plan = conveyorPlans[task.delay];
+                const EntityId id = plan.owner;
+                const ExpandedVariable *element = m_plan.m_model.find(id);
+                if (!element || !plan.call)
+                    return ModelIssue {id, IssueSeverity::Error, "Conveyor sampling task is not bound", "simulation-evaluation", {}};
+                context.scope = {};
+                const auto layout = m_plan.m_arrayLayouts.constFind(id);
+                if (layout != m_plan.m_arrayLayouts.constEnd())
+                    context.scope = {layout->dimensions(), {}, element->nameKey()};
+                context.combinedDelayState = -1;
+                context.delaySampling = true;
+                const EvaluationResult evaluated = evaluateFormula(plan.call, context);
+                context.delaySampling = false;
+                if (!evaluated.value)
+                    return ModelIssue {id, IssueSeverity::Error, evaluated.error, "simulation-evaluation", evaluated.errorSpan};
+                if (!finiteValue(*evaluated.value))
+                    return ModelIssue {id, IssueSeverity::Error, "Conveyor sampling produced a non-finite value",
+                        "non-finite-simulation-value", {}};
                 continue;
             }
             if (task.delay >= delayPlans.size())
@@ -2072,6 +2309,51 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
                 return std::nullopt;
             });
     };
+    const auto advanceQueues = [&](QueueRunState &queues, double actualDt) -> std::optional<ModelIssue> {
+        for (const QueueStatePlan &plan : queuePlans) {
+            if (!plan.call || plan.call->queueStateKind() != QueueStateKind::Fifo)
+                continue;
+            const EvaluationResult inflow = evaluateFormula(plan.call->argument(0), context);
+            if (!inflow.value)
+                return ModelIssue {plan.owner, IssueSeverity::Error, inflow.error, "simulation-evaluation", inflow.errorSpan};
+            const EvaluationResult outflow = evaluateFormula(plan.call->argument(1), context);
+            if (!outflow.value)
+                return ModelIssue {plan.owner, IssueSeverity::Error, outflow.error, "simulation-evaluation", outflow.errorSpan};
+            const auto layout = m_plan.m_arrayLayouts.constFind(plan.owner);
+            for (std::size_t flat = 0; flat < plan.count; ++flat) {
+                ModelIssue issue;
+                const auto indices = layout == m_plan.m_arrayLayouts.constEnd()
+                    ? QVector<std::size_t> {} : ArrayStorage::coordinates(flat, layout->shape());
+                const auto input = evaluatedScalar(inflow, layout == m_plan.m_arrayLayouts.constEnd()
+                    ? QVector<QString> {} : layout->dimensions(), indices, plan.owner, issue);
+                if (!input)
+                    return issue;
+                const auto output = evaluatedScalar(outflow, layout == m_plan.m_arrayLayouts.constEnd()
+                    ? QVector<QString> {} : layout->dimensions(), indices, plan.owner, issue);
+                if (!output)
+                    return issue;
+                if (!input || !output || !std::isfinite(*input) || !std::isfinite(*output)
+                    || !queues.initialized.at(plan.base + flat))
+                    return ModelIssue {plan.owner, IssueSeverity::Error, "Invalid queue flow parameters",
+                        "simulation-evaluation", {}};
+                const double inputRate = std::max(0.0, *input) + std::max(0.0, -*output);
+                const double outputRate = std::max(0.0, *output) + std::max(0.0, -*input);
+                queues.totals[plan.base + flat] += (inputRate - outputRate) * actualDt;
+                QVector<double> &contents = queues.contents[plan.base + flat];
+                double remaining = outputRate;
+                for (int index = 0; index < contents.size() && remaining > 0.0; ++index) {
+                    const double amount = std::min(contents[index], remaining);
+                    contents[index] -= amount;
+                    remaining -= amount;
+                }
+                for (int index = 0; index + 1 < contents.size(); ++index)
+                    contents[index] = contents[index + 1];
+                if (!contents.isEmpty())
+                    contents.back() = inputRate;
+            }
+        }
+        return std::nullopt;
+    };
     const auto integratedRates = [&]() -> IntegratedRateResult {
         IntegratedRateResult result;
         const std::size_t count = integratedStatePlans.isEmpty() ? 0
@@ -2150,7 +2432,7 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
 #endif
     context.initialization = true;
     std::optional<ModelIssue> initializationIssue = evaluateScheduled(
-        m_plan.m_initializationTasks, currentTime, m_plan.settings().dt(), values, delayState, integratedState);
+        m_plan.m_initializationTasks, currentTime, m_plan.settings().dt(), values, delayState, integratedState, queueState, conveyorState);
     if (!initializationIssue)
         initializationIssue = initializeRemainingInitialCalls();
     context.initialization = false;
@@ -2179,15 +2461,18 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
         const double dt = remaining > 0.0 ? std::min(m_plan.settings().dt(), remaining) : m_plan.settings().dt();
         context.inputTime = currentTime;
         context.inputDt = dt;
-        if (const auto issue = evaluateScheduled(m_plan.m_evaluationTasks, currentTime, dt, values, delayState, integratedState))
+        if (const auto issue = evaluateScheduled(m_plan.m_evaluationTasks, currentTime, dt, values, delayState, integratedState, queueState, conveyorState))
             return failEvaluation(*issue);
-#ifdef QDS_PROFILE_SIMULATION_TIMING
+    #ifdef QDS_PROFILE_SIMULATION_TIMING
         std::optional<SimulationProfileTimer> ratesTimer;
         ratesTimer.emplace(SimulationProfilePhase::Rates);
 #endif
         DelayRateResult delayK1 = delayRates(delayPlans, delayState, DelayRateStage::ActualStep);
         if (delayK1.issue)
             return failEvaluation(*delayK1.issue);
+        const ConveyorRateResult conveyorK1 = conveyorRates(conveyorPlans, conveyorState);
+        if (conveyorK1.issue)
+            return failEvaluation(*conveyorK1.issue);
         const IntegratedRateResult integratedK1 = integratedRates();
         if (integratedK1.issue)
             return failEvaluation(*integratedK1.issue);
@@ -2228,12 +2513,15 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
             nextValues.base = values.base;
         DelayState nextDelays = delayState;
         IntegratedStateState nextIntegrated = integratedState;
+        QueueRunState nextQueues = queueState;
+        ConveyorRunState nextConveyors = conveyorState;
         if (m_plan.settings().integrationMethod() == IntegrationMethod::Euler) {
             const NetRateResult rates = netRates(m_plan.m_stockFlows, values);
             if (rates.issue)
                 return failEvaluation(*rates.issue);
             for (const StockFlows &binding : m_plan.m_stockFlows)
                 nextValues.value(binding.stockSlot) = integratedValue(values.value(binding.stockSlot), rates.values[binding.stockSlot], dt);
+            advanceConveyors(conveyorPlans, nextConveyors, conveyorK1.values, dt);
             advanceIntegrated(nextIntegrated, nextValues, dt,
                 [&integratedK1](std::size_t slot, const Value &) { return integratedK1.values[slot]; });
             for (const DelayPlan &plan : delayPlans) {
@@ -2255,17 +2543,22 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
             copyState(values, stage);
             DelayState stageDelays = delayState;
             IntegratedStateState stageIntegrated = integratedState;
+            QueueRunState stageQueues = nextQueues;
+            ConveyorRunState stageConveyors = nextConveyors;
             for (const StockFlows &binding : m_plan.m_stockFlows)
                 stage.value(binding.stockSlot) = integratedValue(values.value(binding.stockSlot), k1.values[binding.stockSlot], dt / 2.0);
             advanceIntegrated(stageIntegrated, stage, dt / 2.0,
                 [&integratedK1](std::size_t slot, const Value &) { return integratedK1.values[slot]; });
             advanceContinuousDelayStages(delayPlans, stageDelays, delayK1.values, dt / 2.0);
-            if (const auto issue = evaluateScheduled(m_plan.m_evaluationTasks, currentTime + dt / 2.0, dt, stage, stageDelays,
-                    stageIntegrated))
+                if (const auto issue = evaluateScheduled(m_plan.m_evaluationTasks, currentTime + dt / 2.0, dt, stage, stageDelays,
+                    stageIntegrated, stageQueues, stageConveyors))
                 return failEvaluation(*issue);
-            DelayRateResult delayK2 = delayRates(delayPlans, stageDelays, DelayRateStage::Intermediate);
+                    DelayRateResult delayK2 = delayRates(delayPlans, stageDelays, DelayRateStage::Intermediate);
             if (delayK2.issue)
                 return failEvaluation(*delayK2.issue);
+            const ConveyorRateResult conveyorRateK2 = conveyorRates(conveyorPlans, stageConveyors);
+            if (conveyorRateK2.issue)
+                return failEvaluation(*conveyorRateK2.issue);
             const IntegratedRateResult integratedK2 = integratedRates();
             if (integratedK2.issue)
                 return failEvaluation(*integratedK2.issue);
@@ -2281,12 +2574,16 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
             advanceIntegrated(stageIntegrated, stage, dt / 2.0,
                 [&integratedK2](std::size_t slot, const Value &) { return integratedK2.values[slot]; });
             advanceContinuousDelayStages(delayPlans, stageDelays, delayK2.values, dt / 2.0);
-            if (const auto issue = evaluateScheduled(m_plan.m_evaluationTasks, currentTime + dt / 2.0, dt, stage, stageDelays,
-                    stageIntegrated))
+            advanceConveyors(conveyorPlans, stageConveyors, conveyorRateK2.values, dt / 2.0);
+                if (const auto issue = evaluateScheduled(m_plan.m_evaluationTasks, currentTime + dt / 2.0, dt, stage, stageDelays,
+                    stageIntegrated, stageQueues, stageConveyors))
                 return failEvaluation(*issue);
-            DelayRateResult delayK3 = delayRates(delayPlans, stageDelays, DelayRateStage::Intermediate);
+                    DelayRateResult delayK3 = delayRates(delayPlans, stageDelays, DelayRateStage::Intermediate);
             if (delayK3.issue)
                 return failEvaluation(*delayK3.issue);
+            const ConveyorRateResult conveyorRateK3 = conveyorRates(conveyorPlans, stageConveyors);
+            if (conveyorRateK3.issue)
+                return failEvaluation(*conveyorRateK3.issue);
             const IntegratedRateResult integratedK3 = integratedRates();
             if (integratedK3.issue)
                 return failEvaluation(*integratedK3.issue);
@@ -2302,12 +2599,16 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
             advanceIntegrated(stageIntegrated, stage, dt,
                 [&integratedK3](std::size_t slot, const Value &) { return integratedK3.values[slot]; });
             advanceContinuousDelayStages(delayPlans, stageDelays, delayK3.values, dt);
-            if (const auto issue = evaluateScheduled(m_plan.m_evaluationTasks, currentTime + dt, dt, stage, stageDelays,
-                    stageIntegrated))
+            advanceConveyors(conveyorPlans, stageConveyors, conveyorRateK3.values, dt);
+                if (const auto issue = evaluateScheduled(m_plan.m_evaluationTasks, currentTime + dt, dt, stage, stageDelays,
+                    stageIntegrated, stageQueues, stageConveyors))
                 return failEvaluation(*issue);
-            DelayRateResult delayK4 = delayRates(delayPlans, stageDelays, DelayRateStage::Intermediate);
+                    DelayRateResult delayK4 = delayRates(delayPlans, stageDelays, DelayRateStage::Intermediate);
             if (delayK4.issue)
                 return failEvaluation(*delayK4.issue);
+            const ConveyorRateResult conveyorRateK4 = conveyorRates(conveyorPlans, stageConveyors);
+            if (conveyorRateK4.issue)
+                return failEvaluation(*conveyorRateK4.issue);
             const IntegratedRateResult integratedK4 = integratedRates();
             if (integratedK4.issue)
                 return failEvaluation(*integratedK4.issue);
@@ -2341,6 +2642,16 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
                     }
                 }
             }
+            for (const ConveyorStatePlan &plan : conveyorPlans) {
+                for (std::size_t flat = 0; flat < plan.count; ++flat) {
+                    const int order = conveyorState.orders[plan.base + flat];
+                    for (int level = 0; level < order; ++level) {
+                        const std::size_t slot = plan.base + flat * ConveyorStatePlan::maximumOrder + level;
+                        nextConveyors.levels[slot] += (conveyorK1.values[slot] + 2.0 * conveyorRateK2.values[slot]
+                            + 2.0 * conveyorRateK3.values[slot] + conveyorRateK4.values[slot]) * dt / 6.0;
+                    }
+                }
+            }
         }
         for (const StockFlows &binding : m_plan.m_stockFlows) {
             if (!finiteValue(nextValues.value(binding.stockSlot)))
@@ -2357,12 +2668,19 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
                 return stopWithIssue(SimulationRunStatus::Failed, 0,
                     "Integrated state produced a non-finite value", "non-finite-simulation-value");
         }
+        for (const double level : nextConveyors.levels) {
+            if (!std::isfinite(level))
+                return stopWithIssue(SimulationRunStatus::Failed, 0,
+                    "Conveyor integration produced a non-finite value", "non-finite-simulation-value");
+        }
         advanceDelayOutputs(delayPlans, nextDelays);
         evaluationTime = currentTime;
         context.time = currentTime;
         context.dt = dt;
-        selectState(values, delayState, integratedState);
+        selectState(values, delayState, integratedState, nextQueues, nextConveyors);
         if (const auto issue = advancePreviousValues())
+            return failEvaluation(*issue);
+        if (const auto issue = advanceQueues(nextQueues, dt))
             return failEvaluation(*issue);
         if (hasIntegratedValues) {
             std::swap(values.base, nextValues.base);
@@ -2372,6 +2690,8 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
         }
         delayState = std::move(nextDelays);
         integratedState = std::move(nextIntegrated);
+        queueState = std::move(nextQueues);
+        conveyorState = std::move(nextConveyors);
         for (auto &plan : delayPlans)
             plan.shapeLocked = true;
         for (auto &plan : cachedValuePlans)

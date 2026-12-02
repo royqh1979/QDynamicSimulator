@@ -27,6 +27,20 @@ target_link_libraries(test-dependency-analysis PRIVATE QDS::Core Qt5::Test)
 add_test(NAME core-dependency-analysis COMMAND test-dependency-analysis)
 add_dependencies(all-test-targets test-dependency-analysis)
 
+add_executable(test-queue-state
+    TestQueueState.cpp
+)
+target_link_libraries(test-queue-state PRIVATE QDS::IO Qt5::Test)
+add_test(NAME core-queue-state COMMAND test-queue-state)
+add_dependencies(all-test-targets test-queue-state)
+
+add_executable(test-conveyor
+    TestConveyor.cpp
+)
+target_link_libraries(test-conveyor PRIVATE QDS::IO Qt5::Test)
+add_test(NAME core-conveyor COMMAND test-conveyor)
+add_dependencies(all-test-targets test-conveyor)
+
 add_executable(test-formula
     TestFormula.cpp
 )

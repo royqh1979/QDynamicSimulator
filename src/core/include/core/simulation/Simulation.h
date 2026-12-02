@@ -92,7 +92,8 @@ struct StockFlows {
 enum class SimulationTaskKind {
     EvaluateVariable,
     SampleDelayInput,
-    EvaluateAndSampleDelay
+    EvaluateAndSampleDelay,
+    SampleConveyorInput
 };
 
 struct SimulationTask {
@@ -148,6 +149,10 @@ private:
     std::size_t m_cachedValueSlots = 0;
     QVector<IntegratedStatePlan> m_integratedStates;
     std::size_t m_integratedStateSlots = 0;
+    QVector<ConveyorStatePlan> m_conveyors;
+    std::size_t m_conveyorSlots = 0;
+    QVector<QueueStatePlan> m_queues;
+    std::size_t m_queueSlots = 0;
     std::unordered_map<EntityId, CompiledElementFormula> m_formulas;
 };
 

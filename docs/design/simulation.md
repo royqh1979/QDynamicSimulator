@@ -27,6 +27,8 @@
 | 表达式宏 | 编译期静态展开，含默认参数、内部变量和输出参数 | 每个调用实例展开为普通变量和公式；直接/间接自递归在编译期拒绝，状态函数复用普通状态协议 |
 | INTEG/INTEGR、FORCST/FORECAST、TREND | 显式/内部积分状态已实现 | IntegratedStateNode/Plan、标量/数组、分阶段依赖和 Euler/RK4；INTEG 必须作为整个右端公式 |
 | DELAY N/SMOOTH N、一阶/三阶别名及 DELAYP | N 阶物料延迟/信息平滑及三阶管线输出已实现 | Plan 级联 Level、可变 delayTime、离散/连续输出和 Euler/RK4；见 [N 阶延迟设计](delay-functions.md)。其它状态函数待办 |
+| DELAY CONVEYOR | 连续物料延迟与泄漏已实现 | 独立 ConveyorStateNode/Plan、初始 profile、连续 Level、output/sample 分离和 Euler/RK4 |
+| QUEUE FIFO、AGE AVERAGE/OLDEST/IN RANGE | 离散队列与年龄查询已实现 | 独立 QueueStateNode/Plan、初始 profile 归一化、最老先出和完整 DT 提交；开放 `:NA:` 边界、数组和宏展开 |
 | STEP/PULSE/PULSE TRAIN/RAMP | 纯时间函数已实现 | 使用冻结测试输入时间/DT，支持数组广播和 Euler/RK4；见 [纯时间输入函数设计](time-functions.md) |
 | RANDOM/NORMAL/LOGNORMAL/POISSON/EXPRND | 已实现 | Run 内随机流、固定种子、非零 Stream ID、标量/数组和 Euler/RK4；见 [随机函数设计](random-functions.md) |
 | LOOKUP | 独立/内联 LookupDefinition 已实现 | 支持 continuous/extrapolate/discrete、标量/数组和 QDS/XMILE；其它 Lookup 函数另行实现 |
