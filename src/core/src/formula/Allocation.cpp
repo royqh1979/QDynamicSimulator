@@ -208,6 +208,14 @@ double profileAllocation(double request, const double *profile, double priority)
     }
 }
 
+double allocationAt(const QVector<double> &requests, const QVector<double> &profiles, double priority)
+{
+    double result = 0.0;
+    for (int index = 0; index < requests.size(); ++index)
+        result += profileAllocation(requests[index], profiles.constData() + index * 4, priority);
+    return result;
+}
+
 std::optional<QVector<double>> allocateAvailableOne(const QVector<double> &requests,
     const QVector<double> &profiles, double available)
 {
@@ -233,16 +241,10 @@ std::optional<QVector<double>> allocateAvailableOne(const QVector<double> &reque
         return requests;
     if (available == 0.0)
         return QVector<double>(requests.size(), 0.0);
-    const auto allocationAt = [&](double priority) {
-        double result = 0.0;
-        for (int index = 0; index < requests.size(); ++index)
-            result += profileAllocation(requests[index], profiles.constData() + index * 4, priority);
-        return result;
-    };
     bool bracketed = false;
     for (int iteration = 0; iteration < 64; ++iteration) {
-        const bool lowEnough = allocationAt(low) >= available;
-        const bool highEnough = allocationAt(high) <= available;
+        const bool lowEnough = allocationAt(requests, profiles, low) >= available;
+        const bool highEnough = allocationAt(requests, profiles, high) <= available;
         if (lowEnough && highEnough) {
             bracketed = true;
             break;
@@ -257,7 +259,7 @@ std::optional<QVector<double>> allocateAvailableOne(const QVector<double> &reque
         return std::nullopt;
     for (int iteration = 0; iteration < 80; ++iteration) {
         const double middle = (low + high) / 2.0;
-        if (allocationAt(middle) > available)
+        if (allocationAt(requests, profiles, middle) > available)
             low = middle;
         else
             high = middle;

@@ -243,6 +243,10 @@ public:
     SimulationRun run(const Cancellation &cancelled = {});
 
 private:
+    SimulationRun stopWithIssue(SimulationRun run, SimulationRunStatus status, EntityId id,
+        QString message, QString code, SourceSpan span, double currentTime) const;
+    SimulationRun failEvaluation(SimulationRun run, const ModelIssue &issue, double evaluationTime) const;
+
     const SimulationPlan &m_plan;
 };
 

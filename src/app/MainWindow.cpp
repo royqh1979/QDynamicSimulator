@@ -218,6 +218,47 @@ void MainWindow::dropEvent(QDropEvent *event)
     event->acceptProposedAction();
 }
 
+QAction *MainWindow::addToolAction(QActionGroup *toolGroup, QMenu *editMenu, QToolBar *editToolBar,
+    const QString &text, DiagramScene::Tool tool, const char *iconName)
+{
+    QAction *action = new QAction(actionIcon(iconName), text, this);
+    action->setCheckable(true);
+    toolGroup->addAction(action);
+    editMenu->addAction(action);
+    editToolBar->addAction(action);
+    connect(action, &QAction::triggered, this, [this, tool]() {
+        setTool(tool);
+    });
+    return action;
+}
+
+void MainWindow::addAlignAction(QMenu *editMenu, const QString &text, Qt::Alignment alignment, const char *iconName)
+{
+    QAction *action = new QAction(actionIcon(iconName), text, this);
+    connect(action, &QAction::triggered, this, [this, alignment]() {
+        m_scene->alignSelected(alignment);
+    });
+    editMenu->addAction(action);
+}
+
+void MainWindow::addViewAction(QMenu *viewMenu, const QString &text, const QKeySequence &shortcut,
+    void (DiagramView::*method)(), const char *iconName)
+{
+    QAction *action = new QAction(actionIcon(iconName), text, this);
+    action->setShortcut(shortcut);
+    connect(action, &QAction::triggered, m_view, method);
+    viewMenu->addAction(action);
+}
+
+void MainWindow::addRouteMode(QMenu *routeMenu, const QString &text, qds::core::RouteMode mode, const char *iconName)
+{
+    QAction *action = new QAction(actionIcon(iconName), text, this);
+    connect(action, &QAction::triggered, this, [this, mode]() {
+        m_scene->setSelectedRouteMode(mode);
+    });
+    routeMenu->addAction(action);
+}
+
 void MainWindow::createActions()
 {
     QMenu *fileMenu = menuBar()->addMenu(tr("&File"));
@@ -287,33 +328,20 @@ void MainWindow::createActions()
     editToolBar->addSeparator();
     QActionGroup *toolGroup = new QActionGroup(this);
 
-    auto addToolAction = [this, toolGroup, editMenu, editToolBar](
-                             const QString &text, DiagramScene::Tool tool, const char *iconName) {
-        QAction *action = new QAction(actionIcon(iconName), text, this);
-        action->setCheckable(true);
-        toolGroup->addAction(action);
-        editMenu->addAction(action);
-        editToolBar->addAction(action);
-        connect(action, &QAction::triggered, this, [this, tool]() {
-            setTool(tool);
-        });
-        return action;
-    };
-
-    m_selectAction = addToolAction(tr("Select"), DiagramScene::Tool::Select, "select");
+    m_selectAction = addToolAction(toolGroup, editMenu, editToolBar, tr("Select"), DiagramScene::Tool::Select, "select");
     m_selectAction->setChecked(true);
     m_selectAction->setShortcut(QKeySequence(Qt::Key_Escape));
-    QAction *stockAction = addToolAction(tr("Stock"), DiagramScene::Tool::AddStock, "stock");
+    QAction *stockAction = addToolAction(toolGroup, editMenu, editToolBar, tr("Stock"), DiagramScene::Tool::AddStock, "stock");
     stockAction->setShortcut(QKeySequence(Qt::Key_1));
-    QAction *flowAction = addToolAction(tr("Flow"), DiagramScene::Tool::AddFlow, "flow");
+    QAction *flowAction = addToolAction(toolGroup, editMenu, editToolBar, tr("Flow"), DiagramScene::Tool::AddFlow, "flow");
     flowAction->setShortcut(QKeySequence(Qt::Key_2));
-    QAction *variableAction = addToolAction(tr("Variable"), DiagramScene::Tool::AddVariable, "variable");
+    QAction *variableAction = addToolAction(toolGroup, editMenu, editToolBar, tr("Variable"), DiagramScene::Tool::AddVariable, "variable");
     variableAction->setShortcut(QKeySequence(Qt::Key_3));
-    QAction *cloudAction = addToolAction(tr("Cloud"), DiagramScene::Tool::AddCloud, "cloud");
+    QAction *cloudAction = addToolAction(toolGroup, editMenu, editToolBar, tr("Cloud"), DiagramScene::Tool::AddCloud, "cloud");
     cloudAction->setShortcut(QKeySequence(Qt::Key_7));
-    QAction *annotationAction = addToolAction(tr("Comment"), DiagramScene::Tool::AddComment, "annotation");
+    QAction *annotationAction = addToolAction(toolGroup, editMenu, editToolBar, tr("Comment"), DiagramScene::Tool::AddComment, "annotation");
     annotationAction->setShortcut(QKeySequence(Qt::Key_8));
-    QAction *connectAction = addToolAction(tr("Arrow"), DiagramScene::Tool::Connect, "connect");
+    QAction *connectAction = addToolAction(toolGroup, editMenu, editToolBar, tr("Arrow"), DiagramScene::Tool::Connect, "connect");
     connectAction->setShortcut(QKeySequence(Qt::Key_4));
 
     editToolBar->addSeparator();
@@ -367,19 +395,12 @@ void MainWindow::createActions()
     });
     editMenu->addAction(duplicateAction);
 
-    auto addAlignAction = [this, editMenu](const QString &text, Qt::Alignment alignment, const char *iconName) {
-        QAction *action = new QAction(actionIcon(iconName), text, this);
-        connect(action, &QAction::triggered, this, [this, alignment]() {
-            m_scene->alignSelected(alignment);
-        });
-        editMenu->addAction(action);
-    };
-    addAlignAction(tr("Align left"), Qt::AlignLeft, "align-left");
-    addAlignAction(tr("Align horizontal centers"), Qt::AlignHCenter, "align-hcenter");
-    addAlignAction(tr("Align right"), Qt::AlignRight, "align-right");
-    addAlignAction(tr("Align top"), Qt::AlignTop, "align-top");
-    addAlignAction(tr("Align vertical centers"), Qt::AlignVCenter, "align-vcenter");
-    addAlignAction(tr("Align bottom"), Qt::AlignBottom, "align-bottom");
+    addAlignAction(editMenu, tr("Align left"), Qt::AlignLeft, "align-left");
+    addAlignAction(editMenu, tr("Align horizontal centers"), Qt::AlignHCenter, "align-hcenter");
+    addAlignAction(editMenu, tr("Align right"), Qt::AlignRight, "align-right");
+    addAlignAction(editMenu, tr("Align top"), Qt::AlignTop, "align-top");
+    addAlignAction(editMenu, tr("Align vertical centers"), Qt::AlignVCenter, "align-vcenter");
+    addAlignAction(editMenu, tr("Align bottom"), Qt::AlignBottom, "align-bottom");
 
     QAction *distributeHorizontal = new QAction(actionIcon("distribute-horizontal"), tr("Distribute horizontally"), this);
     connect(distributeHorizontal, &QAction::triggered, this, [this]() {
@@ -443,18 +464,11 @@ void MainWindow::createActions()
     updateSimulationControls();
 
     QMenu *viewMenu = menuBar()->addMenu(tr("&View"));
-    auto addViewAction = [this, viewMenu](const QString &text, const QKeySequence &shortcut,
-                                          void (DiagramView::*method)(), const char *iconName) {
-        QAction *action = new QAction(actionIcon(iconName), text, this);
-        action->setShortcut(shortcut);
-        connect(action, &QAction::triggered, m_view, method);
-        viewMenu->addAction(action);
-    };
-    addViewAction(tr("Zoom in"), QKeySequence::ZoomIn, &DiagramView::zoomIn, "zoom-in");
-    addViewAction(tr("Zoom out"), QKeySequence::ZoomOut, &DiagramView::zoomOut, "zoom-out");
-    addViewAction(tr("Actual size"), QKeySequence(Qt::CTRL | Qt::Key_0), &DiagramView::resetZoom, "zoom-actual");
-    addViewAction(tr("Fit all"), QKeySequence(Qt::Key_F), &DiagramView::fitAll, "fit-all");
-    addViewAction(tr("Fit selection"), QKeySequence(Qt::SHIFT | Qt::Key_F), &DiagramView::fitSelection, "fit-selection");
+    addViewAction(viewMenu, tr("Zoom in"), QKeySequence::ZoomIn, &DiagramView::zoomIn, "zoom-in");
+    addViewAction(viewMenu, tr("Zoom out"), QKeySequence::ZoomOut, &DiagramView::zoomOut, "zoom-out");
+    addViewAction(viewMenu, tr("Actual size"), QKeySequence(Qt::CTRL | Qt::Key_0), &DiagramView::resetZoom, "zoom-actual");
+    addViewAction(viewMenu, tr("Fit all"), QKeySequence(Qt::Key_F), &DiagramView::fitAll, "fit-all");
+    addViewAction(viewMenu, tr("Fit selection"), QKeySequence(Qt::SHIFT | Qt::Key_F), &DiagramView::fitSelection, "fit-selection");
 
     QAction *gridAction = new QAction(actionIcon("grid"), tr("Show grid"), this);
     gridAction->setCheckable(true);
@@ -468,16 +482,9 @@ void MainWindow::createActions()
     viewMenu->addAction(snapAction);
 
     QMenu *routeMenu = menuBar()->addMenu(tr("&Routing"));
-    auto addRouteMode = [this, routeMenu](const QString &text, qds::core::RouteMode mode, const char *iconName) {
-        QAction *action = new QAction(actionIcon(iconName), text, this);
-        connect(action, &QAction::triggered, this, [this, mode]() {
-            m_scene->setSelectedRouteMode(mode);
-        });
-        routeMenu->addAction(action);
-    };
-    addRouteMode(tr("Straight"), qds::core::RouteMode::Straight, "route-straight");
-    addRouteMode(tr("Orthogonal"), qds::core::RouteMode::Orthogonal, "route-orthogonal");
-    addRouteMode(tr("Bezier"), qds::core::RouteMode::Bezier, "route-bezier");
+    addRouteMode(routeMenu, tr("Straight"), qds::core::RouteMode::Straight, "route-straight");
+    addRouteMode(routeMenu, tr("Orthogonal"), qds::core::RouteMode::Orthogonal, "route-orthogonal");
+    addRouteMode(routeMenu, tr("Bezier"), qds::core::RouteMode::Bezier, "route-bezier");
     QAction *resetRoute = new QAction(actionIcon("route-reset"), tr("Reset automatic route"), this);
     connect(resetRoute, &QAction::triggered, m_scene, &DiagramScene::resetSelectedRoute);
     routeMenu->addAction(resetRoute);

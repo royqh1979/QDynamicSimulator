@@ -230,24 +230,26 @@ private:
         return false;
     }
 
+    bool visitAcyclicCandidate(EntityId id, const QSet<EntityId> &candidates, QHash<EntityId, int> &state) const
+    {
+        if (state.value(id) == 2)
+            return true;
+        if (state.value(id) == 1)
+            return false;
+        state[id] = 1;
+        for (const EntityId dependency : m_dependencies.value(id)) {
+            if (candidates.contains(dependency) && !visitAcyclicCandidate(dependency, candidates, state))
+                return false;
+        }
+        state[id] = 2;
+        return true;
+    }
+
     bool acyclicCandidates(const QSet<EntityId> &candidates) const
     {
         QHash<EntityId, int> state;
-        const std::function<bool(EntityId)> visit = [&](EntityId id) {
-            if (state.value(id) == 2)
-                return true;
-            if (state.value(id) == 1)
-                return false;
-            state[id] = 1;
-            for (const EntityId dependency : m_dependencies.value(id)) {
-                if (candidates.contains(dependency) && !visit(dependency))
-                    return false;
-            }
-            state[id] = 2;
-            return true;
-        };
         for (const EntityId id : candidates) {
-            if (!visit(id))
+            if (!visitAcyclicCandidate(id, candidates, state))
                 return false;
         }
         return true;

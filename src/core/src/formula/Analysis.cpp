@@ -236,36 +236,39 @@ void commitTarget(AnalysisBuilder &result, EntityId owner, const ResolutionTarge
         result.addMacroCall(owner, call);
 }
 
+void visitDependencyCycle(EntityId id, const Document &document, AnalysisBuilder &result,
+    QHash<EntityId, int> &state, QSet<EntityId> &reported)
+{
+    const auto *model = dynamic_cast<const ModelElement *>(document.find(id));
+    if (model && !model->dimensions().isEmpty()) {
+        state[id] = 2;
+        return;
+    }
+    state[id] = 1;
+    const auto &edges = result.dependencies().edges();
+    const auto found = edges.constFind(id);
+    if (found != edges.constEnd()) {
+        for (EntityId next : found.value()) {
+            if (state[next] == 1) {
+                if (!reported.contains(next)) {
+                    reported.insert(next);
+                    result.addIssue(next, IssueSeverity::Error, "Algebraic dependency cycle", "algebraic-cycle", {});
+                }
+            } else if (state[next] == 0) {
+                visitDependencyCycle(next, document, result, state, reported);
+            }
+        }
+    }
+    state[id] = 2;
+}
+
 void reportCycles(const Document &document, AnalysisBuilder &result)
 {
     QHash<EntityId, int> state;
     QSet<EntityId> reported;
-    std::function<void(EntityId)> visit = [&](EntityId id) {
-        const auto *model = dynamic_cast<const ModelElement *>(document.find(id));
-        if (model && !model->dimensions().isEmpty()) {
-            state[id] = 2;
-            return;
-        }
-        state[id] = 1;
-        const auto &edges = result.dependencies().edges();
-        const auto found = edges.constFind(id);
-        if (found != edges.constEnd()) {
-            for (EntityId next : found.value()) {
-                if (state[next] == 1) {
-                    if (!reported.contains(next)) {
-                        reported.insert(next);
-                        result.addIssue(next, IssueSeverity::Error, "Algebraic dependency cycle", "algebraic-cycle", {});
-                    }
-                } else if (state[next] == 0) {
-                    visit(next);
-                }
-            }
-        }
-        state[id] = 2;
-    };
     for (const ModelElement &element : document.model().elements()) {
         if (state[element.id()] == 0)
-            visit(element.id());
+            visitDependencyCycle(element.id(), document, result, state, reported);
     }
 }
 

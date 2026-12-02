@@ -796,6 +796,20 @@ RoutedItem *DiagramScene::selectedRoutedItem() const
     return !m_areaSelecting && selection.size() == 1 ? dynamic_cast<RoutedItem *>(selection.front()) : nullptr;
 }
 
+void DiagramScene::updateControlHandle(int handleIndex, EntityId id, int pointIndex,
+    ControlPointHandle::Role role, const QPointF &position)
+{
+    if (handleIndex == m_controlHandles.size()) {
+        auto *handle = new ControlPointHandle(id, pointIndex, role, position);
+        addItem(handle);
+        m_controlHandles.append(handle);
+        connect(handle, &ControlPointHandle::moved, this, &DiagramScene::previewControlPoint);
+        connect(handle, &ControlPointHandle::finished, this, &DiagramScene::finishControlPoint);
+        connect(handle, &ControlPointHandle::removeRequested, this, &DiagramScene::removeControlPoint);
+    }
+    m_controlHandles[handleIndex]->assign(id, pointIndex, role, position);
+}
+
 void DiagramScene::syncControlPoints()
 {
     if (m_bulkClear)
@@ -808,31 +822,19 @@ void DiagramScene::syncControlPoints()
     const Route route = selected && m_controller ? m_controller->document().diagram().route(selected->id()) : Route();
     int required = 0;
 
-    auto updateHandle = [this](int handleIndex, EntityId id, int pointIndex,
-                              ControlPointHandle::Role role, const QPointF &position) {
-        if (handleIndex == m_controlHandles.size()) {
-            auto *handle = new ControlPointHandle(id, pointIndex, role, position);
-            addItem(handle);
-            m_controlHandles.append(handle);
-            connect(handle, &ControlPointHandle::moved, this, &DiagramScene::previewControlPoint);
-            connect(handle, &ControlPointHandle::finished, this, &DiagramScene::finishControlPoint);
-            connect(handle, &ControlPointHandle::removeRequested, this, &DiagramScene::removeControlPoint);
-        }
-        m_controlHandles[handleIndex]->assign(id, pointIndex, role, position);
-    };
 
     if (selected) {
         const QPainterPath path = selected->geometryPath();
         if (selected->from() && !path.isEmpty())
-            updateHandle(required++, selected->id(), -1, ControlPointHandle::Role::Source, path.pointAtPercent(0.0));
+            updateControlHandle(required++, selected->id(), -1, ControlPointHandle::Role::Source, path.pointAtPercent(0.0));
         if (selected->to() && !path.isEmpty())
-            updateHandle(required++, selected->id(), -2, ControlPointHandle::Role::Target, path.pointAtPercent(1.0));
+            updateControlHandle(required++, selected->id(), -2, ControlPointHandle::Role::Target, path.pointAtPercent(1.0));
         if (route.mode != RouteMode::Straight && !selected->previewing()) {
             for (std::size_t index = 0; index < route.controlPoints.size(); ++index) {
                 const RoutePoint &point = route.controlPoints[index];
                 if (point.automatic && route.mode != RouteMode::Bezier)
                     continue;
-                updateHandle(required++, selected->id(), static_cast<int>(index),
+                updateControlHandle(required++, selected->id(), static_cast<int>(index),
                              ControlPointHandle::Role::ControlPoint, selected->scenePoint(point));
             }
         }

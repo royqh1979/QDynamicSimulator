@@ -7,6 +7,7 @@
 #include <QMainWindow>
 
 class QAction;
+class QActionGroup;
 class QCloseEvent;
 class QComboBox;
 class QDockWidget;
@@ -15,6 +16,7 @@ class QLineEdit;
 class QListWidget;
 class QMenu;
 class QTimer;
+class QToolBar;
 class DiagramView;
 class DocumentController;
 class PropertyPanel;
@@ -45,6 +47,12 @@ protected:
 
 private:
     void createActions();
+    QAction *addToolAction(QActionGroup *toolGroup, QMenu *editMenu, QToolBar *editToolBar,
+        const QString &text, DiagramScene::Tool tool, const char *iconName);
+    void addAlignAction(QMenu *editMenu, const QString &text, Qt::Alignment alignment, const char *iconName);
+    void addViewAction(QMenu *viewMenu, const QString &text, const QKeySequence &shortcut,
+        void (DiagramView::*method)(), const char *iconName);
+    void addRouteMode(QMenu *routeMenu, const QString &text, qds::core::RouteMode mode, const char *iconName);
     void createPropertyPanel();
     void restoreWindowLayout();
     void saveWindowLayout();

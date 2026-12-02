@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- 生产代码中的非 callback 辅助 lambda 全部改为普通函数或成员函数，显式传递仿真执行依赖；保留算法和 Qt callback，完整回归与同场景 profile 未见性能回退。
 - 新增 SHIFT IF TRUE：按最右维移动 Stock/INTEG cohort，支持 accum、起始下标、多维和不同输出维序；完整 DT 提交并保护历史 COW，宏首参数以可写别名跨嵌套展开，越界和重复写目标明确诊断，无 SHIFT 模型不执行空提交。
 - 新增 DELAY BATCH：单批次互斥、初始在制/backlog、时变批量与处理时间、零处理时间和物料守恒脉冲，支持 Euler/RK4、数组、宏、反馈依赖和 QDS 持久化。
 - 新增 DELAY CONVEYOR：初始 profile 归一化、连续 Level 延迟、可变 ctime 和全 Level 泄漏，output/sample 分离并支持 Euler/RK4、数组、宏和 QDS 持久化。

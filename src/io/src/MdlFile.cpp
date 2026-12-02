@@ -676,6 +676,21 @@ bool parseInteg(const QString &expression, QString &net, QString &initial)
     return !net.isEmpty() && !initial.isEmpty();
 }
 
+bool appendNetTerm(QVector<NetTerm> &result, int sign, const QString &term)
+{
+    const QString trimmed = term.trimmed();
+    if (trimmed.isEmpty())
+        return false;
+    QString base;
+    QVector<QString> subscripts;
+    if (!parseSubscript(trimmed, base, subscripts, nullptr) || base.isEmpty())
+        return false;
+    if (!identifierStart(base.front()) && base.front() != '"')
+        return false;
+    result.push_back({normalizeIdentifier(base), sign});
+    return true;
+}
+
 QVector<NetTerm> netTerms(const QString &expression)
 {
     QVector<NetTerm> result;
@@ -683,19 +698,6 @@ QVector<NetTerm> netTerms(const QString &expression)
     QChar quote;
     int brackets = 0;
     int begin = 0;
-    const auto appendTerm = [&result, &sign](const QString &term) {
-        const QString trimmed = term.trimmed();
-        if (trimmed.isEmpty())
-            return false;
-        QString base;
-        QVector<QString> subscripts;
-        if (!parseSubscript(trimmed, base, subscripts, nullptr) || base.isEmpty())
-            return false;
-        if (!identifierStart(base.front()) && base.front() != '"')
-            return false;
-        result.push_back({normalizeIdentifier(base), sign});
-        return true;
-    };
     for (int index = 0; index <= expression.size(); ++index) {
         const QChar c = index < expression.size() ? expression.at(index) : QChar();
         if (index < expression.size() && c == '\\') {
@@ -724,7 +726,7 @@ QVector<NetTerm> netTerms(const QString &expression)
                     return {};
                 sign = c == '-' ? -sign : sign;
             } else {
-                if (!appendTerm(term))
+                if (!appendNetTerm(result, sign, term))
                     return {};
                 sign = c == '-' ? -1 : 1;
             }
@@ -831,6 +833,13 @@ bool parseLookupRecord(const QString &record, VariableDef &definition, bool &rec
     return true;
 }
 
+bool definitionNameUsed(const QVector<VariableDef> &definitions, const QString &candidate)
+{
+    return std::any_of(definitions.begin(), definitions.end(), [&candidate](const VariableDef &entry) {
+        return normalizeIdentifier(entry.baseName) == normalizeIdentifier(candidate);
+    });
+}
+
 bool convertWithLookup(VariableDef &definition, QVector<VariableDef> &definitions, QString *errorMessage)
 {
     QString &equation = definition.data.equation;
@@ -848,12 +857,7 @@ bool convertWithLookup(VariableDef &definition, QVector<VariableDef> &definition
 
     QString name = QStringLiteral("#inline lookup ") + definition.baseName;
     int suffix = 2;
-    const auto used = [&definitions](const QString &candidate) {
-        return std::any_of(definitions.begin(), definitions.end(), [&candidate](const VariableDef &entry) {
-            return normalizeIdentifier(entry.baseName) == normalizeIdentifier(candidate);
-        });
-    };
-    while (used(name))
+    while (definitionNameUsed(definitions, name))
         name = QStringLiteral("#inline lookup %1 %2").arg(definition.baseName).arg(suffix++);
 
     VariableDef table;

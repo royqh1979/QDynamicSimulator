@@ -42,9 +42,10 @@
 - `translations/` 保存 Qt Linguist TS 源文件，构建通过 `qt5_create_translation` 生成并内嵌 QM；中文翻译只修改 TS，不在 C++ 源码中直接写入中文界面文本。
 - 不提交密钥、凭据或本机专有配置；执行外部工具和不可信代码前必须进行参数与转义检查。
 
-### Lambda / 槽寿命
+### 函数辅助逻辑与 Lambda
 
-- `connect()`、`QTimer::singleShot()` 等以 lambda 作槽时必须传入合适的 QObject context，且连接寿命不得超过其捕获对象寿命。
+- `src/` 生产代码中的非 callback 辅助逻辑必须使用普通函数或合适的成员函数，不得使用局部 lambda 或 `std::function` 代替；依赖显式传参，不得用 `[&]` 隐藏调用环境。现有非 callback lambda 按职责重构并完成测试与同场景 profile，不做无验证的机械替换。测试、profile 和其他脚手架小程序不受此限制。
+- Lambda 仅用于真正的算法回调、Qt 信号槽等 callback 场景。`connect()`、`QTimer::singleShot()` 等以 lambda 作槽时必须传入合适的 QObject context，且连接寿命不得超过其捕获对象寿命。
 - 不得用 `&` 引用捕获局部变量供长命连接使用；需要写回局部变量时，使用与局部变量同生命周期的局部 QObject context，或在返回前显式 disconnect。
 - 按值捕获的裸指针必须明显比 context 长寿，优先捕获值类型或 shared_ptr。
 - Document::find 等接口返回的 raw pointer 只能在调用栈上即时使用；不得保存为成员、放入长期容器、供异步任务/长命 lambda 持有，Document 发生修改、移动、清空或删除后必须重新获取。唯一例外是 `docs/design/call-resolution.md` 定义的 Plan 绑定：Plan 拥有 ExpandedModel 和执行 AST，Lookup const 指针只能指向同一 Plan 内的不可变定义；Request 共享持有 Plan，绑定不进入历史 Run。

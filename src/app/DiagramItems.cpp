@@ -16,6 +16,11 @@
 
 namespace {
 
+bool samePoint(const QPointF &left, const QPointF &right)
+{
+    return QLineF(left, right).length() < 1e-9;
+}
+
 QString viewObjectText(const qds::core::ViewElement &object)
 {
     if (const auto *comment = dynamic_cast<const qds::core::Comment *>(&object))
@@ -658,9 +663,6 @@ qds::core::RoutePoint RoutedItem::routePointFromScene(const QPointF &position) c
 
 QVector<QPointF> RoutedItem::points(bool visible) const
 {
-    const auto samePoint = [](const QPointF &left, const QPointF &right) {
-        return QLineF(left, right).length() < 1e-9;
-    };
     QVector<QPointF> controls;
     for (const qds::core::RoutePoint &point : m_previewEndpoint == 0 ? m_route.controlPoints : QVector<qds::core::RoutePoint> {}) {
         const QPointF candidate = scenePoint(point);

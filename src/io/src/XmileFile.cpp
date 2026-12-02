@@ -268,6 +268,14 @@ QString quotedIdentifier(const QString &name)
     return '"' + value + '"';
 }
 
+void writePoint(QXmlStreamWriter &writer, const core::Vec2 &point)
+{
+    writer.writeStartElement(QStringLiteral("pt"));
+    writer.writeAttribute(QStringLiteral("x"), QString::number(point.x, 'g', 15));
+    writer.writeAttribute(QStringLiteral("y"), QString::number(point.y, 'g', 15));
+    writer.writeEndElement();
+}
+
 QString variableTag(core::ElementKind kind)
 {
     switch (kind) {
@@ -586,14 +594,8 @@ QByteArray writeXml(const core::Document &document, QString *errorMessage)
         if (element.kind() == core::ElementKind::Flow) {
             const auto &flow = static_cast<const core::Flow &>(element);
             writer.writeStartElement(QStringLiteral("pts"));
-            const auto writePoint = [&writer](const core::Vec2 &point) {
-                writer.writeStartElement(QStringLiteral("pt"));
-                writer.writeAttribute(QStringLiteral("x"), QString::number(point.x, 'g', 15));
-                writer.writeAttribute(QStringLiteral("y"), QString::number(point.y, 'g', 15));
-                writer.writeEndElement();
-            };
-            writePoint(document.diagram().position(flow.endpoints().from));
-            writePoint(document.diagram().position(flow.endpoints().to));
+            writePoint(writer, document.diagram().position(flow.endpoints().from));
+            writePoint(writer, document.diagram().position(flow.endpoints().to));
             writer.writeEndElement();
         }
         if (element.kind() == core::ElementKind::Comment)
@@ -620,14 +622,8 @@ QByteArray writeXml(const core::Document &document, QString *errorMessage)
         writer.writeTextElement(QStringLiteral("from"), elementName(*from));
         writer.writeTextElement(QStringLiteral("to"), elementName(*to));
         writer.writeStartElement(QStringLiteral("pts"));
-        const auto writePoint = [&writer](const core::Vec2 &point) {
-            writer.writeStartElement(QStringLiteral("pt"));
-            writer.writeAttribute(QStringLiteral("x"), QString::number(point.x, 'g', 15));
-            writer.writeAttribute(QStringLiteral("y"), QString::number(point.y, 'g', 15));
-            writer.writeEndElement();
-        };
-        writePoint(fromPosition);
-        writePoint(toPosition);
+        writePoint(writer, fromPosition);
+        writePoint(writer, toPosition);
         writer.writeEndElement();
         writer.writeEndElement();
     }

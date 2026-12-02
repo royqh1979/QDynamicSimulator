@@ -8,6 +8,11 @@ using qds::core::RunVariableInfo;
 
 namespace {
 
+QVariant number(const std::optional<double> &value)
+{
+    return value ? QString::number(*value, 'g', 15) : QVariant();
+}
+
 std::optional<double> initialValue(const SimulationRun &run, const QString &nameKey)
 {
     const auto variable = std::find_if(run.variables().begin(), run.variables().end(), [&nameKey](const RunVariableInfo &candidate) {
@@ -87,9 +92,6 @@ QVariant RunsCompareModel::data(const QModelIndex &index, int role) const
         return row.displayName;
     if (index.column() == 1)
         return row.unit;
-    const auto number = [](const std::optional<double> &value) -> QVariant {
-        return value ? QString::number(*value, 'g', 15) : QVariant();
-    };
     if (index.column() == 2)
         return number(row.olderValue);
     if (index.column() == 3)

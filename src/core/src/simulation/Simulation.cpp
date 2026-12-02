@@ -512,54 +512,96 @@ QVector<EntityId> dependencies(const SimulationDependencyMap &analysis, EntityId
     return sortedIds(analysis.value(id));
 }
 
+void visitTopologicalOrder(EntityId id, const ExpandedModel &model, const QSet<EntityId> &integratedStates,
+    const SimulationDependencyMap &analysis, bool initialization, SimulationCompileResult &result,
+    QHash<EntityId, int> &state, QVector<EntityId> &order)
+{
+    if (state.value(id) == 2 || state.value(id) == 1)
+        return;
+    state[id] = 1;
+    for (EntityId dependency : dependencies(analysis, id)) {
+        const ExpandedVariable *element = model.find(dependency);
+        if (element && element->kind() == ElementKind::Lookup) {
+            state[dependency] = 2;
+            continue;
+        }
+        const bool currentState = element && (element->kind() == ElementKind::Stock
+            || integratedStates.contains(dependency));
+        if (!initialization && currentState)
+            continue;
+        if (state.value(dependency) == 1) {
+            addIssue(result, id, initialization ? "Simultaneous initial equations" : "Simultaneous equations",
+                initialization ? "simultaneous-initial-equations" : "simultaneous-equations");
+            continue;
+        }
+        visitTopologicalOrder(dependency, model, integratedStates, analysis, initialization, result, state, order);
+    }
+    state[id] = 2;
+    order.push_back(id);
+}
+
 QVector<EntityId> topologicalOrder(const QVector<EntityId> &roots, const ExpandedModel &model,
     const QSet<EntityId> &integratedStates, const SimulationDependencyMap &analysis, bool initialization,
     SimulationCompileResult &result)
 {
     QVector<EntityId> order;
     QHash<EntityId, int> state;
-    std::function<void(EntityId)> visit = [&](EntityId id) {
-        if (state.value(id) == 2)
-            return;
-        if (state.value(id) == 1)
-            return;
-        state[id] = 1;
-        for (EntityId dependency : dependencies(analysis, id)) {
-            const ExpandedVariable *element = model.find(dependency);
-            if (element && element->kind() == ElementKind::Lookup) {
-                state[dependency] = 2;
-                continue;
-            }
-            const bool currentState = element && (element->kind() == ElementKind::Stock
-                || integratedStates.contains(dependency));
-            if (!initialization && currentState)
-                continue;
-            if (state.value(dependency) == 1) {
-                addIssue(result, id,
-                    initialization ? "Simultaneous initial equations" : "Simultaneous equations",
-                    initialization ? "simultaneous-initial-equations" : "simultaneous-equations");
-                continue;
-            }
-            visit(dependency);
-        }
-        state[id] = 2;
-        order.push_back(id);
-    };
     for (EntityId id : roots)
-        visit(id);
+        visitTopologicalOrder(id, model, integratedStates, analysis, initialization, result, state, order);
     return order;
+}
+
+struct EvaluationTaskNode {
+    EntityId owner = 0;
+    int sampling = -1;
+};
+
+void visitEvaluationTask(int index, const QVector<EvaluationTaskNode> &nodes,
+    const QVector<DelaySamplingAnalysis> &sampling, const SimulationDependencyAnalysis &analysis,
+    bool initialization, const ExpandedModel &model, const QSet<EntityId> &integratedStates,
+    const QHash<EntityId, int> &evaluateNodes, QHash<int, int> &state,
+    SimulationCompileResult &result, QVector<EvaluationTaskNode> &ordered)
+{
+    if (state.value(index) == 2 || state.value(index) == 1)
+        return;
+    state[index] = 1;
+    const EvaluationTaskNode &node = nodes[index];
+    QSet<EntityId> dependencies;
+    if (node.sampling < 0)
+        dependencies = initialization ? analysis.initialization.value(node.owner) : analysis.evaluation.value(node.owner);
+    else if (initialization)
+        dependencies = sampling[node.sampling].initializationDependencies;
+    else
+        dependencies = sampling[node.sampling].dependencies;
+    for (EntityId dependency : sortedIds(dependencies)) {
+        const ExpandedVariable *element = model.find(dependency);
+        if (element && element->kind() == ElementKind::Lookup)
+            continue;
+        const bool currentState = !initialization && element
+            && (element->kind() == ElementKind::Stock || integratedStates.contains(dependency));
+        if (currentState)
+            continue;
+        const auto dependencyNode = evaluateNodes.constFind(dependency);
+        if (dependencyNode == evaluateNodes.constEnd())
+            continue;
+        if (state.value(dependencyNode.value()) == 1) {
+            addIssue(result, node.owner, initialization ? "Simultaneous initial equations" : "Simultaneous equations",
+                initialization ? "simultaneous-initial-equations" : "simultaneous-equations");
+            continue;
+        }
+        visitEvaluationTask(dependencyNode.value(), nodes, sampling, analysis, initialization, model,
+            integratedStates, evaluateNodes, state, result, ordered);
+    }
+    state[index] = 2;
+    ordered.push_back(node);
 }
 
 QVector<SimulationTask> advancedEvaluationOrder(const QVector<EntityId> &roots, const ExpandedModel &model,
     const QSet<EntityId> &integratedStates, const SimulationDependencyAnalysis &analysis,
     const QHash<EntityId, StateSlot> &stateSlots, SimulationCompileResult &result, bool initialization)
 {
-    struct TaskNode {
-        EntityId owner = 0;
-        int sampling = -1;
-    };
     const QVector<DelaySamplingAnalysis> &sampling = initialization ? analysis.delayInitialization : analysis.delaySampling;
-    QVector<TaskNode> nodes;
+    QVector<EvaluationTaskNode> nodes;
     nodes.reserve(roots.size() + sampling.size());
     QHash<EntityId, int> evaluateNodes;
     for (EntityId id : roots) {
@@ -569,51 +611,15 @@ QVector<SimulationTask> advancedEvaluationOrder(const QVector<EntityId> &roots, 
     for (int index = 0; index < sampling.size(); ++index)
         nodes.push_back({sampling[index].owner, index});
 
-    QVector<TaskNode> ordered;
+    QVector<EvaluationTaskNode> ordered;
     QHash<int, int> state;
-    const auto visitDependency = [&](EntityId id, const auto &visit, EntityId owner) {
-        const ExpandedVariable *element = model.find(id);
-        if (element && element->kind() == ElementKind::Lookup)
-            return;
-        const bool currentState = !initialization && element
-            && (element->kind() == ElementKind::Stock || integratedStates.contains(id));
-        if (currentState)
-            return;
-        const auto node = evaluateNodes.constFind(id);
-        if (node == evaluateNodes.constEnd())
-            return;
-        if (state.value(node.value()) == 1) {
-            addIssue(result, owner, initialization ? "Simultaneous initial equations" : "Simultaneous equations",
-                initialization ? "simultaneous-initial-equations" : "simultaneous-equations");
-            return;
-        }
-        visit(node.value());
-    };
-    std::function<void(int)> visit = [&](int index) {
-        if (state.value(index) == 2)
-            return;
-        if (state.value(index) == 1)
-            return;
-        state[index] = 1;
-        const TaskNode &node = nodes[index];
-        QSet<EntityId> dependencies;
-        if (node.sampling < 0)
-            dependencies = initialization ? analysis.initialization.value(node.owner) : analysis.evaluation.value(node.owner);
-        else if (initialization)
-            dependencies = sampling[node.sampling].initializationDependencies;
-        else
-            dependencies = sampling[node.sampling].dependencies;
-        for (EntityId dependency : sortedIds(dependencies))
-            visitDependency(dependency, visit, node.owner);
-        state[index] = 2;
-        ordered.push_back(node);
-    };
     for (int index = 0; index < nodes.size(); ++index)
-        visit(index);
+        visitEvaluationTask(index, nodes, sampling, analysis, initialization, model,
+            integratedStates, evaluateNodes, state, result, ordered);
 
     QVector<SimulationTask> tasks;
     tasks.reserve(ordered.size());
-    for (const TaskNode &node : ordered) {
+    for (const EvaluationTaskNode &node : ordered) {
         if (node.sampling < 0)
             tasks.push_back({SimulationTaskKind::EvaluateVariable, stateSlots.value(node.owner), 0});
         else {
@@ -984,6 +990,41 @@ void advanceDelayOutputs(const QVector<DelayPlan> &plans, DelayState &state)
     }
 }
 
+std::optional<ModelIssue> accumulateFlowRate(const StockFlows &binding, const FlowRatePlan &alignment,
+    const VariableState &state, QVector<Value> &rates)
+{
+    const Value &flow = state.value(alignment.flow);
+    Value &rate = rates[binding.stockSlot];
+    const double sign = alignment.subtract ? -1.0 : 1.0;
+    if (!alignment.compatible) {
+        return ModelIssue {binding.stock, IssueSeverity::Error,
+            std::get_if<double>(&rate) ? "Array flow is incompatible with scalar stock"
+                : "Flow dimensions are incompatible with stock", "incompatible-stock-flow", {}};
+    }
+    if (auto *scalar = std::get_if<double>(&rate)) {
+        const auto *flowScalar = std::get_if<double>(&flow);
+        if (!flowScalar)
+            return ModelIssue {binding.stock, IssueSeverity::Error,
+                "Array flow is incompatible with scalar stock", "incompatible-stock-flow", {}};
+        *scalar += sign * *flowScalar;
+        return std::nullopt;
+    }
+    ArrayValue &rateArray = std::get<ArrayValue>(rate);
+    if (const auto *flowScalar = std::get_if<double>(&flow)) {
+        for (double &item : rateArray.values())
+            item += sign * *flowScalar;
+        return std::nullopt;
+    }
+    const ArrayValue &flowArray = std::get<ArrayValue>(flow);
+    if (alignment.valueMapping.size() != rateArray.values().size()
+        || rateArray.values().size() != flowArray.values().size())
+        return ModelIssue {binding.stock, IssueSeverity::Error,
+            "Flow dimensions are incompatible with stock", "incompatible-stock-flow", {}};
+    for (int flat = 0; flat < rateArray.values().size(); ++flat)
+        rateArray.values()[flat] += sign * flowArray.values()[alignment.valueMapping[flat]];
+    return std::nullopt;
+}
+
 NetRateResult netRates(const QVector<StockFlows> &bindings, const VariableState &state)
 {
     NetRateResult result;
@@ -997,46 +1038,500 @@ NetRateResult netRates(const QVector<StockFlows> &bindings, const VariableState 
                 QVector<double>(stockArray->values().size(), 0.0)};
         else
             result.values[binding.stockSlot] = 0.0;
-        const auto accumulate = [&](const FlowRatePlan &alignment) -> std::optional<ModelIssue> {
-            const Value &flow = state.value(alignment.flow);
-            Value &rate = result.values[binding.stockSlot];
-            const double sign = alignment.subtract ? -1.0 : 1.0;
-            if (!alignment.compatible) {
-                return ModelIssue {binding.stock, IssueSeverity::Error,
-                    std::get_if<double>(&rate) ? "Array flow is incompatible with scalar stock"
-                        : "Flow dimensions are incompatible with stock", "incompatible-stock-flow", {}};
-            }
-            if (auto *scalar = std::get_if<double>(&rate)) {
-                const auto *flowScalar = std::get_if<double>(&flow);
-                if (!flowScalar)
-                    return ModelIssue {binding.stock, IssueSeverity::Error,
-                        "Array flow is incompatible with scalar stock", "incompatible-stock-flow", {}};
-                *scalar += sign * *flowScalar;
-                return std::nullopt;
-            }
-            ArrayValue &rateArray = std::get<ArrayValue>(rate);
-            if (const auto *flowScalar = std::get_if<double>(&flow)) {
-                for (double &item : rateArray.values())
-                    item += sign * *flowScalar;
-                return std::nullopt;
-            }
-            const ArrayValue &flowArray = std::get<ArrayValue>(flow);
-            if (alignment.valueMapping.size() != rateArray.values().size()
-                || rateArray.values().size() != flowArray.values().size())
-                return ModelIssue {binding.stock, IssueSeverity::Error,
-                    "Flow dimensions are incompatible with stock", "incompatible-stock-flow", {}};
-            for (int flat = 0; flat < rateArray.values().size(); ++flat)
-                rateArray.values()[flat] += sign * flowArray.values()[alignment.valueMapping[flat]];
-            return std::nullopt;
-        };
         for (const FlowRatePlan &flow : binding.flows) {
-            if (const auto issue = accumulate(flow)) {
+            if (const auto issue = accumulateFlowRate(binding, flow, state, result.values)) {
                 result.issue = *issue;
                 return result;
             }
         }
     }
     return result;
+}
+
+QVector<StateSlot> boundStateSlots(const QVector<EntityId> &order, const QHash<EntityId, StateSlot> &stateSlots)
+{
+    QVector<StateSlot> bound;
+    bound.reserve(order.size());
+    for (const EntityId id : order)
+        bound.push_back(stateSlots.value(id));
+    return bound;
+}
+
+void appendFlowRatePlan(StockFlows &binding, EntityId flow, bool subtract,
+    const QHash<EntityId, StateSlot> &stateSlots, const QHash<EntityId, ArrayLayout> &arrayLayouts)
+{
+    FlowRatePlan rate;
+    rate.flow = stateSlots.value(flow);
+    rate.subtract = subtract;
+    const auto stockLayout = arrayLayouts.constFind(binding.stock);
+    const auto flowLayout = arrayLayouts.constFind(flow);
+    const bool stockArray = stockLayout != arrayLayouts.constEnd();
+    const bool flowArray = flowLayout != arrayLayouts.constEnd();
+    if (stockArray && flowArray) {
+        rate.compatible = ArrayStorage::compatibleDimensions(stockLayout->dimensions(), stockLayout->shape(),
+            flowLayout->dimensions(), flowLayout->shape());
+        if (rate.compatible)
+            rate.valueMapping = ArrayStorage::reorderMapping(flowLayout->dimensions(), flowLayout->shape(),
+                stockLayout->dimensions(), stockLayout->shape());
+    } else if (!stockArray && flowArray) {
+        rate.compatible = false;
+    }
+    binding.flows.push_back(std::move(rate));
+}
+
+struct SimulationFormulaRuntime {
+    const ExpandedModel &model;
+    const std::unordered_map<EntityId, CompiledElementFormula> &formulas;
+    const QVector<EntityId> &outputOrder;
+    const QHash<EntityId, ArrayLayout> &arrayLayouts;
+    const QSet<EntityId> &assignmentTargets;
+    EvaluationContext &evaluation;
+};
+
+struct SimulationExecutionContext {
+    const ExpandedModel &document;
+    EvaluationContext &evaluation;
+    VariableState *target;
+    DelayState *delays;
+};
+
+void selectSimulationState(SimulationExecutionContext &resolved, VariableState &target, DelayState &delays,
+    IntegratedStateState &integrated, QueueRunState &queues, ConveyorRunState &conveyors)
+{
+    EvaluationContext &context = resolved.evaluation;
+    resolved.target = &target;
+    resolved.delays = &delays;
+    context.stateBase = target.base;
+    context.integratedStateValues = &integrated.values;
+    context.integratedStateInputs = &integrated.inputs;
+    context.integratedStateAverageTimes = &integrated.averageTimes;
+    context.integratedStateInitialized = &integrated.initialized;
+    context.delayLevels = &delays.levels;
+    context.delayInputs = &delays.inputs;
+    context.delayTimes = &delays.times;
+    context.delayCurrentTimes = &delays.currentTimes;
+    context.delayOutputs = &delays.outputs;
+    context.delayOrders = &delays.orders;
+    context.delayInitialized = &delays.initialized;
+    context.delayTouched = &delays.touched;
+    context.delayOutputValid = &delays.outputValid;
+    context.conveyorLevels = &conveyors.levels;
+    context.conveyorInputs = &conveyors.inputs;
+    context.conveyorTimes = &conveyors.times;
+    context.conveyorLeaks = &conveyors.leaks;
+    context.conveyorOrders = &conveyors.orders;
+    context.conveyorInitialized = &conveyors.initialized;
+    context.conveyorTouched = &conveyors.touched;
+    context.queueContents = &queues.contents;
+    context.queueTotals = &queues.totals;
+    context.delayBatchStates = &queues.batches;
+    context.queueInitialized = &queues.initialized;
+}
+
+void copyVariableState(const VariableState &source, VariableState &target)
+{
+    target.arena->copyGlobals(source.base, target.base);
+#ifdef QT_DEBUG
+    target.initialized = source.initialized;
+#endif
+}
+
+std::optional<ModelIssue> evaluateVariable(const SimulationFormulaRuntime &runtime,
+    StateSlot stateSlot, VariableState &target)
+{
+    const EntityId id = runtime.outputOrder[stateSlot];
+    const ExpandedVariable *element = runtime.model.find(id);
+    if (!element)
+        return ModelIssue {id, IssueSeverity::Error, "Simulation variable no longer exists", "missing-simulation-variable", {}};
+    const auto compiled = runtime.formulas.find(id);
+    if (compiled == runtime.formulas.end())
+        return ModelIssue {id, IssueSeverity::Error, "Simulation formula is not compiled", "missing-simulation-formula", {}};
+    const FormulaNode *formula = compiled->second.formula.root();
+    EvaluationContext &context = runtime.evaluation;
+    context.scope = {};
+    const auto layout = runtime.arrayLayouts.constFind(id);
+    if (layout != runtime.arrayLayouts.constEnd())
+        context.scope = {layout->dimensions(), {}, element->nameKey()};
+    if (layout != runtime.arrayLayouts.constEnd() && !compiled->second.elements.empty()) {
+        ArrayValue output {layout->dimensions(), layout->shape(), QVector<double>(layout->count())};
+        for (const CompiledArrayElementFormula &entry : compiled->second.elements) {
+            const auto flat = layout->flatIndex(entry.indices);
+            if (!flat)
+                return ModelIssue {id, IssueSeverity::Error, "Array element index is invalid", "invalid-array-element-index", {}};
+            context.scope = {layout->dimensions(), entry.indices, element->nameKey(), *flat};
+            const EvaluationResult evaluated = evaluateFormula(entry.formula.root(), context);
+            ModelIssue issue;
+            const auto value = evaluatedScalar(evaluated, layout->dimensions(), entry.indices, id, issue);
+            if (!value)
+                return issue;
+            output.values()[*flat] = *value;
+        }
+        if (element->lookup()) {
+            for (double &value : output.values())
+                value = element->lookup()->evaluate(value);
+        }
+        target.value(stateSlot) = std::move(output);
+    } else {
+        const EvaluationResult evaluated = evaluateFormula(formula, context);
+        if (!evaluated.value)
+            return ModelIssue {id, IssueSeverity::Error, evaluated.error, "simulation-evaluation", evaluated.errorSpan};
+        if (!runtime.assignmentTargets.contains(id)) {
+            target.value(stateSlot) = std::move(*evaluated.value);
+        } else if (layout == runtime.arrayLayouts.constEnd()) {
+            const auto *scalar = std::get_if<double>(&*evaluated.value);
+            if (!scalar)
+                return ModelIssue {id, IssueSeverity::Error, "Simulation formula did not produce a scalar", "non-scalar-simulation-value", {}};
+            double value = *scalar;
+            if (element->lookup())
+                value = element->lookup()->evaluate(value);
+            target.value(stateSlot) = value;
+        } else if (const auto *scalar = std::get_if<double>(&*evaluated.value)) {
+            ArrayValue output {layout->dimensions(), layout->shape(), QVector<double>(layout->count(), *scalar)};
+            if (element->lookup()) {
+                for (double &value : output.values())
+                    value = element->lookup()->evaluate(value);
+            }
+            target.value(stateSlot) = std::move(output);
+        } else {
+            const ArrayValue &input = std::get<ArrayValue>(*evaluated.value);
+            if (!ArrayStorage::broadcastableDimensions(input.dimensions(), input.shape(),
+                    layout->dimensions(), layout->shape()))
+                return ModelIssue {id, IssueSeverity::Error, "Array value has incompatible dimensions",
+                    "incompatible-array-value", {}};
+            if (ArrayStorage::sameLayout(input.dimensions(), input.shape(), layout->dimensions(), layout->shape()))
+                target.value(stateSlot) = input;
+            else
+                target.value(stateSlot) = ArrayValue {layout->dimensions(), layout->shape(),
+                    ArrayStorage::reorderedValues(input.values(), input.dimensions(), input.shape(),
+                        layout->dimensions(), layout->shape())};
+            if (element->lookup()) {
+                for (double &value : std::get<ArrayValue>(target.value(stateSlot)).values())
+                    value = element->lookup()->evaluate(value);
+            }
+        }
+    }
+    if (!finiteValue(target.value(stateSlot)))
+        return ModelIssue {id, IssueSeverity::Error, "Simulation formula produced a non-finite value", "non-finite-simulation-value", {}};
+#ifdef QT_DEBUG
+    target.initialized[stateSlot] = true;
+#endif
+    return std::nullopt;
+}
+
+std::optional<ModelIssue> evaluateScheduled(const SimulationFormulaRuntime &runtime,
+    SimulationExecutionContext &resolved, QVector<DelayPlan> &delayPlans,
+    QVector<ConveyorStatePlan> &conveyorPlans, const QVector<SimulationTask> &tasks,
+    double time, double dt, VariableState &target, DelayState &delays, IntegratedStateState &integrated,
+    QueueRunState &queues, ConveyorRunState &conveyors, double &evaluationTime)
+{
+    QDS_DELAY_PROFILE(qds_delay_profile::Phase::Scheduled);
+    EvaluationContext &context = runtime.evaluation;
+    evaluationTime = time;
+    context.time = time;
+    context.dt = dt;
+    selectSimulationState(resolved, target, delays, integrated, queues, conveyors);
+    delays.touched.fill(false);
+    conveyors.touched.fill(false);
+    for (ConveyorStatePlan &plan : conveyorPlans)
+        plan.timeArgumentValid = false;
+    for (DelayPlan &plan : delayPlans)
+        plan.timeArgumentValid = false;
+    for (const SimulationTask &task : tasks) {
+        if (task.kind == SimulationTaskKind::EvaluateVariable) {
+            context.combinedDelayState = -1;
+            if (const auto issue = evaluateVariable(runtime, task.variable, target))
+                return issue;
+            continue;
+        }
+        if (task.kind == SimulationTaskKind::EvaluateAndSampleDelay) {
+            context.combinedDelayState = static_cast<int>(task.delay);
+            if (const auto issue = evaluateVariable(runtime, task.variable, target))
+                return issue;
+            continue;
+        }
+        if (task.kind == SimulationTaskKind::SampleConveyorInput) {
+            if (task.delay >= conveyorPlans.size())
+                return ModelIssue {0, IssueSeverity::Error, "Invalid conveyor sampling task", "simulation-evaluation", {}};
+            ConveyorStatePlan &plan = conveyorPlans[task.delay];
+            const EntityId id = plan.owner;
+            const ExpandedVariable *element = runtime.model.find(id);
+            if (!element || !plan.call)
+                return ModelIssue {id, IssueSeverity::Error, "Conveyor sampling task is not bound", "simulation-evaluation", {}};
+            context.scope = {};
+            const auto layout = runtime.arrayLayouts.constFind(id);
+            if (layout != runtime.arrayLayouts.constEnd())
+                context.scope = {layout->dimensions(), {}, element->nameKey()};
+            context.combinedDelayState = -1;
+            context.delaySampling = true;
+            const EvaluationResult evaluated = evaluateFormula(plan.call, context);
+            context.delaySampling = false;
+            if (!evaluated.value)
+                return ModelIssue {id, IssueSeverity::Error, evaluated.error, "simulation-evaluation", evaluated.errorSpan};
+            if (!finiteValue(*evaluated.value))
+                return ModelIssue {id, IssueSeverity::Error, "Conveyor sampling produced a non-finite value",
+                    "non-finite-simulation-value", {}};
+            continue;
+        }
+        if (task.delay >= delayPlans.size())
+            return ModelIssue {0, IssueSeverity::Error, "Invalid delay sampling task", "simulation-evaluation", {}};
+        DelayPlan &plan = delayPlans[task.delay];
+        const EntityId id = plan.owner;
+        const ExpandedVariable *element = runtime.model.find(id);
+        if (!element || !plan.call)
+            return ModelIssue {id, IssueSeverity::Error, "Delay sampling task is not bound", "simulation-evaluation", {}};
+        context.scope = {};
+        const auto layout = runtime.arrayLayouts.constFind(id);
+        if (layout != runtime.arrayLayouts.constEnd())
+            context.scope = {layout->dimensions(), {}, element->nameKey()};
+        context.combinedDelayState = -1;
+        context.delaySampling = true;
+        const EvaluationResult evaluated = evaluateFormula(plan.call, context);
+        context.delaySampling = false;
+        if (!evaluated.value)
+            return ModelIssue {id, IssueSeverity::Error, evaluated.error, "simulation-evaluation", evaluated.errorSpan};
+        if (!finiteValue(*evaluated.value))
+            return ModelIssue {id, IssueSeverity::Error, "Delay sampling produced a non-finite value",
+                "non-finite-simulation-value", {}};
+    }
+    return std::nullopt;
+}
+
+template <typename Action>
+std::optional<ModelIssue> forEachCachedValueInFormula(const CompiledFormula &formula, CachedValueKind kind,
+    const ExpandedVariable *element, const Action &action)
+{
+    const auto &calls = kind == CachedValueKind::Previous ? formula.previousCalls() : formula.initialCalls();
+    for (const CachedValueNode *call : calls) {
+        if (const auto issue = action(call, element))
+            return *issue;
+    }
+    return std::nullopt;
+}
+
+template <typename Action>
+std::optional<ModelIssue> forEachCachedValueCall(const SimulationFormulaRuntime &runtime,
+    const QVector<StateSlot> &order, CachedValueKind kind, const Action &action)
+{
+    EvaluationContext &context = runtime.evaluation;
+    for (const StateSlot stateSlot : order) {
+        const EntityId id = runtime.outputOrder[stateSlot];
+        const auto compiled = runtime.formulas.find(id);
+        if (compiled == runtime.formulas.end())
+            continue;
+        const auto *element = runtime.model.find(id);
+        if (!element)
+            continue;
+        const auto &calls = kind == CachedValueKind::Previous
+            ? compiled->second.formula.previousCalls() : compiled->second.formula.initialCalls();
+        if (calls.isEmpty() && std::all_of(compiled->second.elements.begin(), compiled->second.elements.end(),
+                [](const CompiledArrayElementFormula &entry) { return entry.formula.previousCalls().isEmpty()
+                    && entry.formula.initialCalls().isEmpty(); }))
+            continue;
+        context.scope = {};
+        if (const auto issue = forEachCachedValueInFormula(compiled->second.formula, kind, element, action))
+            return *issue;
+        const auto layout = runtime.arrayLayouts.constFind(id);
+        for (const CompiledArrayElementFormula &entry : compiled->second.elements) {
+            if (layout == runtime.arrayLayouts.constEnd())
+                return ModelIssue {id, IssueSeverity::Error, "Array shape is invalid or too large",
+                    "invalid-simulation-array-shape", {}};
+            const auto flat = layout->flatIndex(entry.indices);
+            if (!flat)
+                return ModelIssue {id, IssueSeverity::Error, "Array element index is invalid",
+                    "invalid-array-element-index", {}};
+            context.scope = {layout->dimensions(), entry.indices, element->nameKey(), *flat};
+            if (const auto issue = forEachCachedValueInFormula(entry.formula, kind, element, action))
+                return *issue;
+        }
+    }
+    return std::nullopt;
+}
+
+std::optional<ModelIssue> initializeRemainingInitialCalls(const SimulationFormulaRuntime &runtime,
+    const QVector<StateSlot> &order)
+{
+    return forEachCachedValueCall(runtime, order, CachedValueKind::Initial,
+        [&runtime](const CachedValueNode *call, const ExpandedVariable *element) -> std::optional<ModelIssue> {
+            const EvaluationResult initialized = evaluateFormula(call, runtime.evaluation);
+            if (!initialized.value) {
+                return ModelIssue {element->id(), IssueSeverity::Error, initialized.error,
+                    "simulation-evaluation", initialized.errorSpan};
+            }
+            return std::nullopt;
+        });
+}
+
+std::optional<ModelIssue> advancePreviousValues(const SimulationFormulaRuntime &runtime,
+    const QVector<StateSlot> &order)
+{
+    return forEachCachedValueCall(runtime, order, CachedValueKind::Previous,
+        [&runtime](const CachedValueNode *call, const ExpandedVariable *element) -> std::optional<ModelIssue> {
+            EvaluationContext &context = runtime.evaluation;
+            const EvaluationResult input = evaluateFormula(call->argument(0), context);
+            if (!input.value)
+                return ModelIssue {element->id(), IssueSeverity::Error, input.error, "simulation-evaluation", input.errorSpan};
+            CachedValuePlan &plan = (*context.cachedValuePlans)[call->state()];
+            if (!ensureCachedValueShape(plan, *input.value, *context.cachedValuePlans,
+                    *context.cachedValues, *context.cachedValueInitialized))
+                return ModelIssue {element->id(), IssueSeverity::Error, "PREVIOUS array shape is invalid or changed",
+                    "simulation-evaluation", {}};
+            for (std::size_t flat = 0; flat < plan.count; ++flat) {
+                ModelIssue issue;
+                const auto value = evaluatedScalar(input, plan.dimensions, ArrayStorage::coordinates(flat, plan.shape),
+                    element->id(), issue);
+                if (!value)
+                    return issue;
+                const std::size_t slot = plan.base + flat;
+                (*context.cachedValues)[slot] = *value;
+                (*context.cachedValueInitialized)[slot] = true;
+            }
+            return std::nullopt;
+        });
+}
+
+std::optional<ModelIssue> advanceQueues(const SimulationFormulaRuntime &runtime,
+    QVector<QueueStatePlan> &queuePlans, QueueRunState &queues, double actualDt)
+{
+    EvaluationContext &context = runtime.evaluation;
+    for (const QueueStatePlan &plan : queuePlans) {
+        if (!plan.call)
+            continue;
+        if (plan.call->queueStateKind() == QueueStateKind::DelayBatch) {
+            const EvaluationResult input = evaluateFormula(plan.call->argument(0), context);
+            if (!input.value)
+                return ModelIssue {plan.owner, IssueSeverity::Error, input.error, "simulation-evaluation", input.errorSpan};
+            const auto layout = runtime.arrayLayouts.constFind(plan.owner);
+            for (std::size_t flat = 0; flat < plan.count; ++flat) {
+                ModelIssue issue;
+                const auto indices = layout == runtime.arrayLayouts.constEnd()
+                    ? QVector<std::size_t> {} : ArrayStorage::coordinates(flat, layout->shape());
+                const auto dimensions = layout == runtime.arrayLayouts.constEnd()
+                    ? QVector<QString> {} : layout->dimensions();
+                const auto inputValue = evaluatedScalar(input, dimensions, indices, plan.owner, issue);
+                if (!inputValue)
+                    return issue;
+                if (!queues.initialized.at(plan.base + flat) || !std::isfinite(*inputValue))
+                    return ModelIssue {plan.owner, IssueSeverity::Error, "Invalid DELAY BATCH input",
+                        "simulation-evaluation", {}};
+                DelayBatchState &state = queues.batches[plan.base + flat];
+                state.backlog += *inputValue * actualDt;
+                if (!std::isfinite(state.backlog))
+                    return ModelIssue {plan.owner, IssueSeverity::Error, "DELAY BATCH produced a non-finite backlog",
+                        "non-finite-simulation-value", {}};
+            }
+            continue;
+        }
+        if (plan.call->queueStateKind() != QueueStateKind::Fifo)
+            continue;
+        const EvaluationResult inflow = evaluateFormula(plan.call->argument(0), context);
+        if (!inflow.value)
+            return ModelIssue {plan.owner, IssueSeverity::Error, inflow.error, "simulation-evaluation", inflow.errorSpan};
+        const EvaluationResult outflow = evaluateFormula(plan.call->argument(1), context);
+        if (!outflow.value)
+            return ModelIssue {plan.owner, IssueSeverity::Error, outflow.error, "simulation-evaluation", outflow.errorSpan};
+        const auto layout = runtime.arrayLayouts.constFind(plan.owner);
+        for (std::size_t flat = 0; flat < plan.count; ++flat) {
+            ModelIssue issue;
+            const auto indices = layout == runtime.arrayLayouts.constEnd()
+                ? QVector<std::size_t> {} : ArrayStorage::coordinates(flat, layout->shape());
+            const auto input = evaluatedScalar(inflow, layout == runtime.arrayLayouts.constEnd()
+                ? QVector<QString> {} : layout->dimensions(), indices, plan.owner, issue);
+            if (!input)
+                return issue;
+            const auto output = evaluatedScalar(outflow, layout == runtime.arrayLayouts.constEnd()
+                ? QVector<QString> {} : layout->dimensions(), indices, plan.owner, issue);
+            if (!output)
+                return issue;
+            if (!input || !output || !std::isfinite(*input) || !std::isfinite(*output)
+                || !queues.initialized.at(plan.base + flat))
+                return ModelIssue {plan.owner, IssueSeverity::Error, "Invalid queue flow parameters",
+                    "simulation-evaluation", {}};
+            const double inputRate = std::max(0.0, *input) + std::max(0.0, -*output);
+            const double outputRate = std::max(0.0, *output) + std::max(0.0, -*input);
+            queues.totals[plan.base + flat] += (inputRate - outputRate) * actualDt;
+            QVector<double> &contents = queues.contents[plan.base + flat];
+            double remaining = outputRate;
+            for (int index = 0; index < contents.size() && remaining > 0.0; ++index) {
+                const double amount = std::min(contents[index], remaining);
+                contents[index] -= amount;
+                remaining -= amount;
+            }
+            for (int index = 0; index + 1 < contents.size(); ++index)
+                contents[index] = contents[index + 1];
+            if (!contents.isEmpty())
+                contents.back() = inputRate;
+        }
+    }
+    return std::nullopt;
+}
+
+IntegratedRateResult integratedRates(const SimulationFormulaRuntime &runtime,
+    const QVector<IntegratedStatePlan> &integratedStatePlans)
+{
+    IntegratedRateResult result;
+    EvaluationContext &context = runtime.evaluation;
+    const std::size_t count = integratedStatePlans.isEmpty() ? 0
+        : integratedStatePlans.back().base + integratedStatePlans.back().count;
+    result.values.fill(0.0, count);
+    QVector<std::size_t> indices;
+    for (const IntegratedStatePlan &plan : integratedStatePlans) {
+        const auto *element = runtime.model.find(plan.owner);
+        if (!element) {
+            result.issue = ModelIssue {plan.owner, IssueSeverity::Error,
+                "Integrated state variable no longer exists", "missing-simulation-variable", {}};
+            return result;
+        }
+        const auto layout = runtime.arrayLayouts.constFind(plan.owner);
+        if (indices.size() != plan.dimensions.size())
+            indices.fill(0, plan.dimensions.size());
+        for (std::size_t logicalFlat = 0; logicalFlat < plan.count; ++logicalFlat) {
+            const std::size_t flat = layout == runtime.arrayLayouts.constEnd()
+                ? logicalFlat : layout->flatIndex(logicalFlat);
+            const std::size_t slot = plan.base + flat;
+            context.scope = {plan.dimensions, indices, element->nameKey(), flat};
+            double rate = 0.0;
+            if (plan.call->integratedStateKind() == IntegratedStateKind::Integral) {
+                const EvaluationResult evaluated = evaluateFormula(plan.call->argument(0), context);
+                ModelIssue issue;
+                const auto value = evaluatedScalar(evaluated, plan.dimensions, indices, plan.owner, issue);
+                if (!value) {
+                    result.issue = issue;
+                    return result;
+                }
+                rate = *value;
+            } else {
+                rate = (context.integratedStateInputs->at(slot) - context.integratedStateValues->at(slot))
+                    / context.integratedStateAverageTimes->at(slot);
+            }
+            result.values[slot] = rate;
+            advanceIndices(indices, plan.shape);
+        }
+    }
+    return result;
+}
+
+template <typename RateFor>
+void advanceIntegrated(const QVector<IntegratedStatePlan> &integratedStatePlans,
+    IntegratedStateState &state, VariableState &targets, double factor, const RateFor &rateFor)
+{
+    for (const IntegratedStatePlan &plan : integratedStatePlans) {
+        ArrayValue arrayOutput;
+        if (plan.call->integratedStateKind() == IntegratedStateKind::Integral && plan.count > 1)
+            arrayOutput = std::get<ArrayValue>(targets.value(plan.ownerSlot));
+        for (std::size_t element = 0; element < plan.count; ++element) {
+            const std::size_t slot = plan.base + element;
+            const Value rate = rateFor(slot, state.values[slot]);
+            state.values[slot] = std::get<double>(integratedValue(state.values[slot], rate, factor));
+            if (plan.call->integratedStateKind() == IntegratedStateKind::Integral) {
+                if (plan.count == 1)
+                    targets.value(plan.ownerSlot) = state.values[slot];
+                else
+                    arrayOutput.values()[element] = state.values[slot];
+            }
+        }
+        if (plan.call->integratedStateKind() == IntegratedStateKind::Integral && plan.count > 1)
+            targets.value(plan.ownerSlot) = std::move(arrayOutput);
+    }
 }
 
 std::optional<ModelIssue> advanceArrayShifts(const QVector<ArrayShiftPlan> &plans,
@@ -1935,15 +2430,8 @@ SimulationCompileResult compileSimulation(const Document &document, quint64 simu
         if (hasExpandedReference)
             plan.m_sourceReferences.insert(element.id(), sourceAnalysis.references(element.id()));
     }
-    const auto bindOrder = [&plan](const QVector<EntityId> &order) {
-        QVector<StateSlot> bound;
-        bound.reserve(order.size());
-        for (const EntityId id : order)
-            bound.push_back(plan.m_stateSlots.value(id));
-        return bound;
-    };
-    plan.m_initializationOrder = bindOrder(topologicalOrder(initializationRoots, model, binder.integralOwners(),
-        dependencies.initialization, true, result));
+    plan.m_initializationOrder = boundStateSlots(topologicalOrder(initializationRoots, model, binder.integralOwners(),
+        dependencies.initialization, true, result), plan.m_stateSlots);
     const QVector<EntityId> stockInitialization = topologicalOrder(stocks, model, binder.integralOwners(),
         dependencies.initialization, true, result);
     for (EntityId id : stockInitialization) {
@@ -1978,8 +2466,8 @@ SimulationCompileResult compileSimulation(const Document &document, quint64 simu
                 plan.m_evaluationOrder.push_back(task.variable);
         }
     } else {
-        plan.m_evaluationOrder = bindOrder(topologicalOrder(runtimeRoots, model, binder.integralOwners(),
-            dependencies.scheduling, false, result));
+        plan.m_evaluationOrder = boundStateSlots(topologicalOrder(runtimeRoots, model, binder.integralOwners(),
+            dependencies.scheduling, false, result), plan.m_stateSlots);
         for (StateSlot slot : plan.m_evaluationOrder)
             plan.m_evaluationTasks.push_back({SimulationTaskKind::EvaluateVariable, slot, 0});
     }
@@ -2000,29 +2488,10 @@ SimulationCompileResult compileSimulation(const Document &document, quint64 simu
         }
         std::sort(inflows.begin(), inflows.end());
         std::sort(outflows.begin(), outflows.end());
-        const auto appendFlow = [&](EntityId flow, bool subtract) {
-            FlowRatePlan rate;
-            rate.flow = plan.m_stateSlots.value(flow);
-            rate.subtract = subtract;
-            const auto stockLayout = plan.m_arrayLayouts.constFind(stock);
-            const auto flowLayout = plan.m_arrayLayouts.constFind(flow);
-            const bool stockArray = stockLayout != plan.m_arrayLayouts.constEnd();
-            const bool flowArray = flowLayout != plan.m_arrayLayouts.constEnd();
-            if (stockArray && flowArray) {
-                rate.compatible = ArrayStorage::compatibleDimensions(stockLayout->dimensions(), stockLayout->shape(),
-                    flowLayout->dimensions(), flowLayout->shape());
-                if (rate.compatible)
-                    rate.valueMapping = ArrayStorage::reorderMapping(flowLayout->dimensions(), flowLayout->shape(),
-                        stockLayout->dimensions(), stockLayout->shape());
-            } else if (!stockArray && flowArray) {
-                rate.compatible = false;
-            }
-            binding.flows.push_back(std::move(rate));
-        };
         for (EntityId flow : inflows)
-            appendFlow(flow, false);
+            appendFlowRatePlan(binding, flow, false, plan.m_stateSlots, plan.m_arrayLayouts);
         for (EntityId flow : outflows)
-            appendFlow(flow, true);
+            appendFlowRatePlan(binding, flow, true, plan.m_stateSlots, plan.m_arrayLayouts);
         plan.m_stockFlows.push_back(std::move(binding));
     }
     if (result.issues.empty())
@@ -2109,6 +2578,24 @@ QVector<ArrayValue> SimulationRun::arraySeries(EntityId id) const
 SimulationRunner::SimulationRunner(const SimulationPlan &plan)
     : m_plan(plan)
 {
+}
+
+SimulationRun SimulationRunner::stopWithIssue(SimulationRun run, SimulationRunStatus status, EntityId id,
+    QString message, QString code, SourceSpan span, double currentTime) const
+{
+    run.m_status = status;
+    run.m_endTime = currentTime;
+    run.m_issues.push_back({id, status == SimulationRunStatus::Cancelled ? IssueSeverity::Warning : IssueSeverity::Error,
+        std::move(message), std::move(code), span});
+    return run;
+}
+
+SimulationRun SimulationRunner::failEvaluation(SimulationRun run, const ModelIssue &issue, double evaluationTime) const
+{
+    run.m_status = SimulationRunStatus::Failed;
+    run.m_endTime = evaluationTime;
+    run.m_issues.push_back(issue);
+    return run;
 }
 
 SimulationRun SimulationRunner::run(const Cancellation &cancelled)
@@ -2201,26 +2688,14 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
     }
     double currentTime = m_plan.settings().startTime();
     double evaluationTime = currentTime;
-    const auto stopWithIssue = [&](SimulationRunStatus status, EntityId id, QString message, QString code,
-                                SourceSpan span = {}) {
-        run.m_status = status;
-        run.m_endTime = currentTime;
-        run.m_issues.push_back({id, status == SimulationRunStatus::Cancelled ? IssueSeverity::Warning : IssueSeverity::Error,
-            std::move(message), std::move(code), span});
-        return run;
-    };
     context.randomStreams.setDefaultSeed(m_plan.m_noiseSeed);
     context.startTime = m_plan.settings().startTime();
     context.stopTime = m_plan.settings().stopTime();
     context.inputTime = currentTime;
     context.inputDt = m_plan.settings().dt();
-    struct ExecutionContext {
-        const ExpandedModel &document;
-        EvaluationContext &evaluation;
-        VariableState *target;
-        DelayState *delays;
-    };
-    ExecutionContext resolved {m_plan.m_model, context, &values, &delayState};
+    SimulationExecutionContext resolved {m_plan.m_model, context, &values, &delayState};
+    SimulationFormulaRuntime formulaRuntime {m_plan.m_model, m_plan.m_formulas, m_plan.m_outputOrder,
+        m_plan.m_arrayLayouts, m_plan.m_assignmentTargets, context};
     context.delayPlans = &delayPlans;
     context.delayLevels = &resolved.delays->levels;
     context.delayInputs = &resolved.delays->inputs;
@@ -2274,431 +2749,22 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
 #endif
         return &resolved.target->value(slot);
     };
-    const auto selectState = [&](VariableState &target, DelayState &delays,
-                               IntegratedStateState &integrated, QueueRunState &queues, ConveyorRunState &conveyors) {
-        resolved.target = &target;
-        resolved.delays = &delays;
-        context.stateBase = target.base;
-        context.integratedStateValues = &integrated.values;
-        context.integratedStateInputs = &integrated.inputs;
-        context.integratedStateAverageTimes = &integrated.averageTimes;
-        context.integratedStateInitialized = &integrated.initialized;
-        context.delayLevels = &delays.levels;
-        context.delayInputs = &delays.inputs;
-        context.delayTimes = &delays.times;
-        context.delayCurrentTimes = &delays.currentTimes;
-        context.delayOutputs = &delays.outputs;
-        context.delayOrders = &delays.orders;
-        context.delayInitialized = &delays.initialized;
-        context.delayTouched = &delays.touched;
-        context.delayOutputValid = &delays.outputValid;
-        context.conveyorLevels = &conveyors.levels;
-        context.conveyorInputs = &conveyors.inputs;
-        context.conveyorTimes = &conveyors.times;
-        context.conveyorLeaks = &conveyors.leaks;
-        context.conveyorOrders = &conveyors.orders;
-        context.conveyorInitialized = &conveyors.initialized;
-        context.conveyorTouched = &conveyors.touched;
-        context.queueContents = &queues.contents;
-        context.queueTotals = &queues.totals;
-        context.delayBatchStates = &queues.batches;
-        context.queueInitialized = &queues.initialized;
-    };
-    const auto copyState = [](const VariableState &source, VariableState &target) {
-        target.arena->copyGlobals(source.base, target.base);
-#ifdef QT_DEBUG
-        target.initialized = source.initialized;
-#endif
-    };
-    const auto evaluateVariable = [&](StateSlot stateSlot, VariableState &target) -> std::optional<ModelIssue> {
-            const EntityId id = m_plan.m_outputOrder[stateSlot];
-            const ExpandedVariable *element = m_plan.m_model.find(id);
-            if (!element)
-                return ModelIssue {id, IssueSeverity::Error, "Simulation variable no longer exists", "missing-simulation-variable", {}};
-            const auto compiled = m_plan.m_formulas.find(id);
-            if (compiled == m_plan.m_formulas.end())
-                return ModelIssue {id, IssueSeverity::Error, "Simulation formula is not compiled", "missing-simulation-formula", {}};
-            const FormulaNode *formula = compiled->second.formula.root();
-            context.scope = {};
-            const auto layout = m_plan.m_arrayLayouts.constFind(id);
-            if (layout != m_plan.m_arrayLayouts.constEnd())
-                context.scope = {layout->dimensions(), {}, element->nameKey()};
-            if (layout != m_plan.m_arrayLayouts.constEnd() && !compiled->second.elements.empty()) {
-                ArrayValue output {layout->dimensions(), layout->shape(), QVector<double>(layout->count())};
-                for (const CompiledArrayElementFormula &entry : compiled->second.elements) {
-                    const auto flat = layout->flatIndex(entry.indices);
-                    if (!flat)
-                        return ModelIssue {id, IssueSeverity::Error, "Array element index is invalid", "invalid-array-element-index", {}};
-                    context.scope = {layout->dimensions(), entry.indices, element->nameKey(), *flat};
-                    const EvaluationResult evaluated = evaluateFormula(entry.formula.root(), context);
-                    ModelIssue issue;
-                    const auto value = evaluatedScalar(evaluated, layout->dimensions(), entry.indices, id, issue);
-                    if (!value)
-                        return issue;
-                    output.values()[*flat] = *value;
-                }
-                if (element->lookup()) {
-                    for (double &value : output.values())
-                        value = element->lookup()->evaluate(value);
-                }
-                target.value(stateSlot) = std::move(output);
-            } else {
-                const EvaluationResult evaluated = evaluateFormula(formula, context);
-                if (!evaluated.value)
-                    return ModelIssue {id, IssueSeverity::Error, evaluated.error, "simulation-evaluation", evaluated.errorSpan};
-                if (!m_plan.m_assignmentTargets.contains(id)) {
-                    target.value(stateSlot) = std::move(*evaluated.value);
-                } else if (layout == m_plan.m_arrayLayouts.constEnd()) {
-                    const auto *scalar = std::get_if<double>(&*evaluated.value);
-                    if (!scalar)
-                        return ModelIssue {id, IssueSeverity::Error, "Simulation formula did not produce a scalar", "non-scalar-simulation-value", {}};
-                    double value = *scalar;
-                    if (element->lookup())
-                        value = element->lookup()->evaluate(value);
-                    target.value(stateSlot) = value;
-                } else if (const auto *scalar = std::get_if<double>(&*evaluated.value)) {
-                    ArrayValue output {layout->dimensions(), layout->shape(), QVector<double>(layout->count(), *scalar)};
-                    if (element->lookup()) {
-                        for (double &value : output.values())
-                            value = element->lookup()->evaluate(value);
-                    }
-                    target.value(stateSlot) = std::move(output);
-                } else {
-                    const ArrayValue &input = std::get<ArrayValue>(*evaluated.value);
-                    if (!ArrayStorage::broadcastableDimensions(input.dimensions(), input.shape(),
-                            layout->dimensions(), layout->shape()))
-                        return ModelIssue {id, IssueSeverity::Error, "Array value has incompatible dimensions",
-                            "incompatible-array-value", {}};
-                    if (ArrayStorage::sameLayout(input.dimensions(), input.shape(), layout->dimensions(), layout->shape()))
-                        target.value(stateSlot) = input;
-                    else
-                        target.value(stateSlot) = ArrayValue {layout->dimensions(), layout->shape(),
-                            ArrayStorage::reorderedValues(input.values(), input.dimensions(), input.shape(),
-                                layout->dimensions(), layout->shape())};
-                    if (element->lookup()) {
-                        for (double &value : std::get<ArrayValue>(target.value(stateSlot)).values())
-                            value = element->lookup()->evaluate(value);
-                    }
-                }
-            }
-            if (!finiteValue(target.value(stateSlot)))
-                return ModelIssue {id, IssueSeverity::Error, "Simulation formula produced a non-finite value", "non-finite-simulation-value", {}};
-#ifdef QT_DEBUG
-            target.initialized[stateSlot] = true;
-#endif
-        return std::nullopt;
-    };
-    const auto evaluateScheduled = [&](const QVector<SimulationTask> &tasks, double time, double dt,
-                                       VariableState &target, DelayState &delays, IntegratedStateState &integrated,
-                                       QueueRunState &queues, ConveyorRunState &conveyors) -> std::optional<ModelIssue> {
-        QDS_DELAY_PROFILE(qds_delay_profile::Phase::Scheduled);
-        evaluationTime = time;
-        context.time = time;
-        context.dt = dt;
-        selectState(target, delays, integrated, queues, conveyors);
-        delays.touched.fill(false);
-        conveyors.touched.fill(false);
-        for (ConveyorStatePlan &plan : conveyorPlans)
-            plan.timeArgumentValid = false;
-        for (DelayPlan &plan : delayPlans)
-            plan.timeArgumentValid = false;
-        const auto evaluateCombinedTask = [&](const SimulationTask &task) -> std::optional<ModelIssue> {
-            context.combinedDelayState = static_cast<int>(task.delay);
-            return evaluateVariable(task.variable, target);
-        };
-        for (const SimulationTask &task : tasks) {
-            if (task.kind == SimulationTaskKind::EvaluateVariable) {
-                context.combinedDelayState = -1;
-                if (const auto issue = evaluateVariable(task.variable, target))
-                    return issue;
-                continue;
-            }
-            if (task.kind == SimulationTaskKind::EvaluateAndSampleDelay) {
-                if (const auto issue = evaluateCombinedTask(task))
-                    return issue;
-                continue;
-            }
-            if (task.kind == SimulationTaskKind::SampleConveyorInput) {
-                if (task.delay >= conveyorPlans.size())
-                    return ModelIssue {0, IssueSeverity::Error, "Invalid conveyor sampling task", "simulation-evaluation", {}};
-                ConveyorStatePlan &plan = conveyorPlans[task.delay];
-                const EntityId id = plan.owner;
-                const ExpandedVariable *element = m_plan.m_model.find(id);
-                if (!element || !plan.call)
-                    return ModelIssue {id, IssueSeverity::Error, "Conveyor sampling task is not bound", "simulation-evaluation", {}};
-                context.scope = {};
-                const auto layout = m_plan.m_arrayLayouts.constFind(id);
-                if (layout != m_plan.m_arrayLayouts.constEnd())
-                    context.scope = {layout->dimensions(), {}, element->nameKey()};
-                context.combinedDelayState = -1;
-                context.delaySampling = true;
-                const EvaluationResult evaluated = evaluateFormula(plan.call, context);
-                context.delaySampling = false;
-                if (!evaluated.value)
-                    return ModelIssue {id, IssueSeverity::Error, evaluated.error, "simulation-evaluation", evaluated.errorSpan};
-                if (!finiteValue(*evaluated.value))
-                    return ModelIssue {id, IssueSeverity::Error, "Conveyor sampling produced a non-finite value",
-                        "non-finite-simulation-value", {}};
-                continue;
-            }
-            if (task.delay >= delayPlans.size())
-                return ModelIssue {0, IssueSeverity::Error, "Invalid delay sampling task", "simulation-evaluation", {}};
-            DelayPlan &plan = delayPlans[task.delay];
-            const EntityId id = plan.owner;
-            const ExpandedVariable *element = m_plan.m_model.find(id);
-            if (!element || !plan.call)
-                return ModelIssue {id, IssueSeverity::Error, "Delay sampling task is not bound", "simulation-evaluation", {}};
-            context.scope = {};
-            const auto layout = m_plan.m_arrayLayouts.constFind(id);
-            if (layout != m_plan.m_arrayLayouts.constEnd())
-                context.scope = {layout->dimensions(), {}, element->nameKey()};
-            context.combinedDelayState = -1;
-            context.delaySampling = true;
-            const EvaluationResult evaluated = evaluateFormula(plan.call, context);
-            context.delaySampling = false;
-            if (!evaluated.value)
-                return ModelIssue {id, IssueSeverity::Error, evaluated.error, "simulation-evaluation", evaluated.errorSpan};
-            if (!finiteValue(*evaluated.value))
-                return ModelIssue {id, IssueSeverity::Error, "Delay sampling produced a non-finite value",
-                    "non-finite-simulation-value", {}};
-        }
-        return std::nullopt;
-    };
-    const auto forEachCachedValueCall = [&](const QVector<StateSlot> &order, CachedValueKind kind,
-        const auto &action) -> std::optional<ModelIssue> {
-        for (const StateSlot stateSlot : order) {
-            const EntityId id = m_plan.m_outputOrder[stateSlot];
-            const auto compiled = m_plan.m_formulas.find(id);
-            if (compiled == m_plan.m_formulas.end())
-                continue;
-            const auto *element = m_plan.m_model.find(id);
-            if (!element)
-                continue;
-            const auto &calls = kind == CachedValueKind::Previous
-                ? compiled->second.formula.previousCalls() : compiled->second.formula.initialCalls();
-            if (calls.isEmpty() && std::all_of(compiled->second.elements.begin(), compiled->second.elements.end(),
-                    [](const CompiledArrayElementFormula &entry) { return entry.formula.previousCalls().isEmpty()
-                        && entry.formula.initialCalls().isEmpty(); }))
-                continue;
-            const auto invoke = [&](const CompiledFormula &formula) -> std::optional<ModelIssue> {
-                const auto &formulaCalls = kind == CachedValueKind::Previous
-                    ? formula.previousCalls() : formula.initialCalls();
-                for (const CachedValueNode *call : formulaCalls) {
-                    if (const auto issue = action(call, element))
-                        return *issue;
-                }
-                return std::nullopt;
-            };
-            context.scope = {};
-            if (const auto issue = invoke(compiled->second.formula))
-                return *issue;
-            const auto layout = m_plan.m_arrayLayouts.constFind(id);
-            for (const CompiledArrayElementFormula &entry : compiled->second.elements) {
-                if (layout == m_plan.m_arrayLayouts.constEnd())
-                    return ModelIssue {id, IssueSeverity::Error, "Array shape is invalid or too large",
-                        "invalid-simulation-array-shape", {}};
-                const auto flat = layout->flatIndex(entry.indices);
-                if (!flat)
-                    return ModelIssue {id, IssueSeverity::Error, "Array element index is invalid",
-                        "invalid-array-element-index", {}};
-                context.scope = {layout->dimensions(), entry.indices, element->nameKey(), *flat};
-                if (const auto issue = invoke(entry.formula))
-                    return *issue;
-            }
-        }
-        return std::nullopt;
-    };
-    const auto initializeRemainingInitialCalls = [&]() -> std::optional<ModelIssue> {
-        return forEachCachedValueCall(m_plan.m_initializationOrder, CachedValueKind::Initial,
-            [&context](const CachedValueNode *call, const ExpandedVariable *element) -> std::optional<ModelIssue> {
-                const EvaluationResult initialized = evaluateFormula(call, context);
-                if (!initialized.value) {
-                    return ModelIssue {element->id(), IssueSeverity::Error, initialized.error,
-                        "simulation-evaluation", initialized.errorSpan};
-                }
-                return std::nullopt;
-            });
-    };
-    const auto advancePreviousValues = [&]() -> std::optional<ModelIssue> {
-        return forEachCachedValueCall(m_plan.m_evaluationOrder, CachedValueKind::Previous,
-            [&context](const CachedValueNode *call, const ExpandedVariable *element) -> std::optional<ModelIssue> {
-                const EvaluationResult input = evaluateFormula(call->argument(0), context);
-                if (!input.value)
-                    return ModelIssue {element->id(), IssueSeverity::Error, input.error, "simulation-evaluation", input.errorSpan};
-                CachedValuePlan &plan = (*context.cachedValuePlans)[call->state()];
-                if (!ensureCachedValueShape(plan, *input.value, *context.cachedValuePlans,
-                        *context.cachedValues, *context.cachedValueInitialized))
-                    return ModelIssue {element->id(), IssueSeverity::Error, "PREVIOUS array shape is invalid or changed",
-                        "simulation-evaluation", {}};
-                for (std::size_t flat = 0; flat < plan.count; ++flat) {
-                    ModelIssue issue;
-                    const auto value = evaluatedScalar(input, plan.dimensions, ArrayStorage::coordinates(flat, plan.shape),
-                        element->id(), issue);
-                    if (!value)
-                        return issue;
-                    const std::size_t slot = plan.base + flat;
-                    (*context.cachedValues)[slot] = *value;
-                    (*context.cachedValueInitialized)[slot] = true;
-                }
-                return std::nullopt;
-            });
-    };
-    const auto advanceQueues = [&](QueueRunState &queues, double actualDt) -> std::optional<ModelIssue> {
-        for (const QueueStatePlan &plan : queuePlans) {
-            if (!plan.call)
-                continue;
-            if (plan.call->queueStateKind() == QueueStateKind::DelayBatch) {
-                const EvaluationResult input = evaluateFormula(plan.call->argument(0), context);
-                if (!input.value)
-                    return ModelIssue {plan.owner, IssueSeverity::Error, input.error, "simulation-evaluation", input.errorSpan};
-                const auto layout = m_plan.m_arrayLayouts.constFind(plan.owner);
-                for (std::size_t flat = 0; flat < plan.count; ++flat) {
-                    ModelIssue issue;
-                    const auto indices = layout == m_plan.m_arrayLayouts.constEnd()
-                        ? QVector<std::size_t> {} : ArrayStorage::coordinates(flat, layout->shape());
-                    const auto dimensions = layout == m_plan.m_arrayLayouts.constEnd()
-                        ? QVector<QString> {} : layout->dimensions();
-                    const auto inputValue = evaluatedScalar(input, dimensions, indices, plan.owner, issue);
-                    if (!inputValue)
-                        return issue;
-                    if (!queues.initialized.at(plan.base + flat) || !std::isfinite(*inputValue))
-                        return ModelIssue {plan.owner, IssueSeverity::Error, "Invalid DELAY BATCH input",
-                            "simulation-evaluation", {}};
-                    DelayBatchState &state = queues.batches[plan.base + flat];
-                    state.backlog += *inputValue * actualDt;
-                    if (!std::isfinite(state.backlog))
-                        return ModelIssue {plan.owner, IssueSeverity::Error, "DELAY BATCH produced a non-finite backlog",
-                            "non-finite-simulation-value", {}};
-                }
-                continue;
-            }
-            if (plan.call->queueStateKind() != QueueStateKind::Fifo)
-                continue;
-            const EvaluationResult inflow = evaluateFormula(plan.call->argument(0), context);
-            if (!inflow.value)
-                return ModelIssue {plan.owner, IssueSeverity::Error, inflow.error, "simulation-evaluation", inflow.errorSpan};
-            const EvaluationResult outflow = evaluateFormula(plan.call->argument(1), context);
-            if (!outflow.value)
-                return ModelIssue {plan.owner, IssueSeverity::Error, outflow.error, "simulation-evaluation", outflow.errorSpan};
-            const auto layout = m_plan.m_arrayLayouts.constFind(plan.owner);
-            for (std::size_t flat = 0; flat < plan.count; ++flat) {
-                ModelIssue issue;
-                const auto indices = layout == m_plan.m_arrayLayouts.constEnd()
-                    ? QVector<std::size_t> {} : ArrayStorage::coordinates(flat, layout->shape());
-                const auto input = evaluatedScalar(inflow, layout == m_plan.m_arrayLayouts.constEnd()
-                    ? QVector<QString> {} : layout->dimensions(), indices, plan.owner, issue);
-                if (!input)
-                    return issue;
-                const auto output = evaluatedScalar(outflow, layout == m_plan.m_arrayLayouts.constEnd()
-                    ? QVector<QString> {} : layout->dimensions(), indices, plan.owner, issue);
-                if (!output)
-                    return issue;
-                if (!input || !output || !std::isfinite(*input) || !std::isfinite(*output)
-                    || !queues.initialized.at(plan.base + flat))
-                    return ModelIssue {plan.owner, IssueSeverity::Error, "Invalid queue flow parameters",
-                        "simulation-evaluation", {}};
-                const double inputRate = std::max(0.0, *input) + std::max(0.0, -*output);
-                const double outputRate = std::max(0.0, *output) + std::max(0.0, -*input);
-                queues.totals[plan.base + flat] += (inputRate - outputRate) * actualDt;
-                QVector<double> &contents = queues.contents[plan.base + flat];
-                double remaining = outputRate;
-                for (int index = 0; index < contents.size() && remaining > 0.0; ++index) {
-                    const double amount = std::min(contents[index], remaining);
-                    contents[index] -= amount;
-                    remaining -= amount;
-                }
-                for (int index = 0; index + 1 < contents.size(); ++index)
-                    contents[index] = contents[index + 1];
-                if (!contents.isEmpty())
-                    contents.back() = inputRate;
-            }
-        }
-        return std::nullopt;
-    };
-    const auto integratedRates = [&]() -> IntegratedRateResult {
-        IntegratedRateResult result;
-        const std::size_t count = integratedStatePlans.isEmpty() ? 0
-            : integratedStatePlans.back().base + integratedStatePlans.back().count;
-        result.values.fill(0.0, count);
-        QVector<std::size_t> indices;
-        for (const IntegratedStatePlan &plan : integratedStatePlans) {
-            const auto *element = m_plan.m_model.find(plan.owner);
-            if (!element) {
-                result.issue = ModelIssue {plan.owner, IssueSeverity::Error,
-                    "Integrated state variable no longer exists", "missing-simulation-variable", {}};
-                return result;
-            }
-            const auto layout = m_plan.m_arrayLayouts.constFind(plan.owner);
-            if (indices.size() != plan.dimensions.size())
-                indices.fill(0, plan.dimensions.size());
-            for (std::size_t logicalFlat = 0; logicalFlat < plan.count; ++logicalFlat) {
-                const std::size_t flat = layout == m_plan.m_arrayLayouts.constEnd()
-                    ? logicalFlat : layout->flatIndex(logicalFlat);
-                const std::size_t slot = plan.base + flat;
-                context.scope = {plan.dimensions, indices, element->nameKey(), flat};
-                double rate = 0.0;
-                if (plan.call->integratedStateKind() == IntegratedStateKind::Integral) {
-                    const EvaluationResult evaluated = evaluateFormula(plan.call->argument(0), context);
-                    ModelIssue issue;
-                    const auto value = evaluatedScalar(evaluated, plan.dimensions, indices, plan.owner, issue);
-                    if (!value) {
-                        result.issue = issue;
-                        return result;
-                    }
-                    rate = *value;
-                } else {
-                    rate = (context.integratedStateInputs->at(slot) - context.integratedStateValues->at(slot))
-                        / context.integratedStateAverageTimes->at(slot);
-                }
-                result.values[slot] = rate;
-                advanceIndices(indices, plan.shape);
-            }
-        }
-        return result;
-    };
-    const auto advanceIntegrated = [&](IntegratedStateState &state, VariableState &targets,
-                                    double factor, const auto &rateFor) {
-        for (const IntegratedStatePlan &plan : integratedStatePlans) {
-            ArrayValue arrayOutput;
-            if (plan.call->integratedStateKind() == IntegratedStateKind::Integral && plan.count > 1)
-                arrayOutput = std::get<ArrayValue>(targets.value(plan.ownerSlot));
-            for (std::size_t element = 0; element < plan.count; ++element) {
-                const std::size_t slot = plan.base + element;
-                const Value rate = rateFor(slot, state.values[slot]);
-                state.values[slot] = std::get<double>(integratedValue(state.values[slot], rate, factor));
-                if (plan.call->integratedStateKind() == IntegratedStateKind::Integral) {
-                    if (plan.count == 1)
-                        targets.value(plan.ownerSlot) = state.values[slot];
-                    else
-                        arrayOutput.values()[element] = state.values[slot];
-                }
-            }
-            if (plan.call->integratedStateKind() == IntegratedStateKind::Integral && plan.count > 1)
-                targets.value(plan.ownerSlot) = std::move(arrayOutput);
-        }
-    };
-    const auto failEvaluation = [&](const ModelIssue &issue) {
-        run.m_status = SimulationRunStatus::Failed;
-        run.m_endTime = evaluationTime;
-        run.m_issues.push_back(issue);
-        return run;
-    };
-
     if (cancelled && cancelled())
-        return stopWithIssue(SimulationRunStatus::Cancelled, 0, "Simulation cancelled", "simulation-cancelled");
+        return stopWithIssue(std::move(run), SimulationRunStatus::Cancelled, 0, "Simulation cancelled", "simulation-cancelled", {}, currentTime);
 #ifdef QDS_PROFILE_SIMULATION_TIMING
     setupTimer.reset();
     {
         SimulationProfileTimer initializationTimer(SimulationProfilePhase::Initialization);
 #endif
     context.initialization = true;
-    std::optional<ModelIssue> initializationIssue = evaluateScheduled(
-        m_plan.m_initializationTasks, currentTime, m_plan.settings().dt(), values, delayState, integratedState, queueState, conveyorState);
+    std::optional<ModelIssue> initializationIssue = evaluateScheduled(formulaRuntime, resolved, delayPlans, conveyorPlans,
+        m_plan.m_initializationTasks, currentTime, m_plan.settings().dt(), values, delayState, integratedState,
+        queueState, conveyorState, evaluationTime);
     if (!initializationIssue)
-        initializationIssue = initializeRemainingInitialCalls();
+        initializationIssue = initializeRemainingInitialCalls(formulaRuntime, m_plan.m_initializationOrder);
     context.initialization = false;
     if (initializationIssue)
-        return failEvaluation(*initializationIssue);
+        return failEvaluation(std::move(run), *initializationIssue, evaluationTime);
 #ifdef QDS_PROFILE_SIMULATION_TIMING
     }
 #endif
@@ -2715,7 +2781,7 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
         * std::max(1.0, std::abs(m_plan.settings().stopTime())) * 16.0;
     while (true) {
         if (cancelled && cancelled())
-            return stopWithIssue(SimulationRunStatus::Cancelled, 0, "Simulation cancelled", "simulation-cancelled");
+            return stopWithIssue(std::move(run), SimulationRunStatus::Cancelled, 0, "Simulation cancelled", "simulation-cancelled", {}, currentTime);
         if (m_plan.settings().stopTime() - currentTime <= timeTolerance)
             currentTime = m_plan.settings().stopTime();
         const double remaining = m_plan.settings().stopTime() - currentTime;
@@ -2723,24 +2789,24 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
         context.inputTime = currentTime;
         context.inputDt = dt;
         context.discreteBoundary = stepIndex != 0;
-        const std::optional<ModelIssue> evaluationIssue = evaluateScheduled(
-            m_plan.m_evaluationTasks, currentTime, dt, values, delayState, integratedState, queueState, conveyorState);
+        const std::optional<ModelIssue> evaluationIssue = evaluateScheduled(formulaRuntime, resolved, delayPlans, conveyorPlans,
+            m_plan.m_evaluationTasks, currentTime, dt, values, delayState, integratedState, queueState, conveyorState, evaluationTime);
         context.discreteBoundary = false;
         if (evaluationIssue)
-            return failEvaluation(*evaluationIssue);
+            return failEvaluation(std::move(run), *evaluationIssue, evaluationTime);
     #ifdef QDS_PROFILE_SIMULATION_TIMING
         std::optional<SimulationProfileTimer> ratesTimer;
         ratesTimer.emplace(SimulationProfilePhase::Rates);
 #endif
         DelayRateResult delayK1 = delayRates(delayPlans, delayState, DelayRateStage::ActualStep);
         if (delayK1.issue)
-            return failEvaluation(*delayK1.issue);
+            return failEvaluation(std::move(run), *delayK1.issue, evaluationTime);
         const ConveyorRateResult conveyorK1 = conveyorRates(conveyorPlans, conveyorState);
         if (conveyorK1.issue)
-            return failEvaluation(*conveyorK1.issue);
-        const IntegratedRateResult integratedK1 = integratedRates();
+            return failEvaluation(std::move(run), *conveyorK1.issue, evaluationTime);
+        const IntegratedRateResult integratedK1 = integratedRates(formulaRuntime, integratedStatePlans);
         if (integratedK1.issue)
-            return failEvaluation(*integratedK1.issue);
+            return failEvaluation(std::move(run), *integratedK1.issue, evaluationTime);
 #ifdef QDS_PROFILE_SIMULATION_TIMING
         ratesTimer.reset();
 #endif
@@ -2774,7 +2840,7 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
         QDS_ADVANCE_PROFILE_TIMER();
         VariableState nextValues {values.arena, values.arena->globalBase(1)};
         if (hasIntegratedValues)
-            copyState(values, nextValues);
+            copyVariableState(values, nextValues);
         else
             nextValues.base = values.base;
         DelayState nextDelays = delayState;
@@ -2785,11 +2851,11 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
         if (m_plan.settings().integrationMethod() == IntegrationMethod::Euler) {
             const NetRateResult rates = netRates(m_plan.m_stockFlows, values);
             if (rates.issue)
-                return failEvaluation(*rates.issue);
+                return failEvaluation(std::move(run), *rates.issue, evaluationTime);
             for (const StockFlows &binding : m_plan.m_stockFlows)
                 nextValues.value(binding.stockSlot) = integratedValue(values.value(binding.stockSlot), rates.values[binding.stockSlot], dt);
             advanceConveyors(conveyorPlans, nextConveyors, conveyorK1.values, dt);
-            advanceIntegrated(nextIntegrated, nextValues, dt,
+            advanceIntegrated(integratedStatePlans, nextIntegrated, nextValues, dt,
                 [&integratedK1](std::size_t slot, const Value &) { return integratedK1.values[slot]; });
             for (const DelayPlan &plan : delayPlans) {
                 if (!hasDifferentialState(plan.kind))
@@ -2805,90 +2871,90 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
         } else {
             const NetRateResult k1 = netRates(m_plan.m_stockFlows, values);
             if (k1.issue)
-                return failEvaluation(*k1.issue);
+                return failEvaluation(std::move(run), *k1.issue, evaluationTime);
             VariableState stage {values.arena, values.arena->globalBase(2)};
-            copyState(values, stage);
+            copyVariableState(values, stage);
             DelayState stageDelays = delayState;
             IntegratedStateState stageIntegrated = integratedState;
             QueueRunState stageQueues = nextQueues;
             ConveyorRunState stageConveyors = nextConveyors;
             for (const StockFlows &binding : m_plan.m_stockFlows)
                 stage.value(binding.stockSlot) = integratedValue(values.value(binding.stockSlot), k1.values[binding.stockSlot], dt / 2.0);
-            advanceIntegrated(stageIntegrated, stage, dt / 2.0,
+            advanceIntegrated(integratedStatePlans, stageIntegrated, stage, dt / 2.0,
                 [&integratedK1](std::size_t slot, const Value &) { return integratedK1.values[slot]; });
             advanceContinuousDelayStages(delayPlans, stageDelays, delayK1.values, dt / 2.0);
-                if (const auto issue = evaluateScheduled(m_plan.m_evaluationTasks, currentTime + dt / 2.0, dt, stage, stageDelays,
-                    stageIntegrated, stageQueues, stageConveyors))
-                return failEvaluation(*issue);
+                if (const auto issue = evaluateScheduled(formulaRuntime, resolved, delayPlans, conveyorPlans, m_plan.m_evaluationTasks,
+                    currentTime + dt / 2.0, dt, stage, stageDelays, stageIntegrated, stageQueues, stageConveyors, evaluationTime))
+                return failEvaluation(std::move(run), *issue, evaluationTime);
                     DelayRateResult delayK2 = delayRates(delayPlans, stageDelays, DelayRateStage::Intermediate);
             if (delayK2.issue)
-                return failEvaluation(*delayK2.issue);
+                return failEvaluation(std::move(run), *delayK2.issue, evaluationTime);
             const ConveyorRateResult conveyorRateK2 = conveyorRates(conveyorPlans, stageConveyors);
             if (conveyorRateK2.issue)
-                return failEvaluation(*conveyorRateK2.issue);
-            const IntegratedRateResult integratedK2 = integratedRates();
+                return failEvaluation(std::move(run), *conveyorRateK2.issue, evaluationTime);
+            const IntegratedRateResult integratedK2 = integratedRates(formulaRuntime, integratedStatePlans);
             if (integratedK2.issue)
-                return failEvaluation(*integratedK2.issue);
+                return failEvaluation(std::move(run), *integratedK2.issue, evaluationTime);
             const NetRateResult k2 = netRates(m_plan.m_stockFlows, stage);
             if (k2.issue)
-                return failEvaluation(*k2.issue);
+                return failEvaluation(std::move(run), *k2.issue, evaluationTime);
 
-            copyState(values, stage);
+            copyVariableState(values, stage);
             stageDelays = delayState;
             stageIntegrated = integratedState;
             for (const StockFlows &binding : m_plan.m_stockFlows)
                 stage.value(binding.stockSlot) = integratedValue(values.value(binding.stockSlot), k2.values[binding.stockSlot], dt / 2.0);
-            advanceIntegrated(stageIntegrated, stage, dt / 2.0,
+            advanceIntegrated(integratedStatePlans, stageIntegrated, stage, dt / 2.0,
                 [&integratedK2](std::size_t slot, const Value &) { return integratedK2.values[slot]; });
             advanceContinuousDelayStages(delayPlans, stageDelays, delayK2.values, dt / 2.0);
             advanceConveyors(conveyorPlans, stageConveyors, conveyorRateK2.values, dt / 2.0);
-                if (const auto issue = evaluateScheduled(m_plan.m_evaluationTasks, currentTime + dt / 2.0, dt, stage, stageDelays,
-                    stageIntegrated, stageQueues, stageConveyors))
-                return failEvaluation(*issue);
+                if (const auto issue = evaluateScheduled(formulaRuntime, resolved, delayPlans, conveyorPlans, m_plan.m_evaluationTasks,
+                    currentTime + dt / 2.0, dt, stage, stageDelays, stageIntegrated, stageQueues, stageConveyors, evaluationTime))
+                return failEvaluation(std::move(run), *issue, evaluationTime);
                     DelayRateResult delayK3 = delayRates(delayPlans, stageDelays, DelayRateStage::Intermediate);
             if (delayK3.issue)
-                return failEvaluation(*delayK3.issue);
+                return failEvaluation(std::move(run), *delayK3.issue, evaluationTime);
             const ConveyorRateResult conveyorRateK3 = conveyorRates(conveyorPlans, stageConveyors);
             if (conveyorRateK3.issue)
-                return failEvaluation(*conveyorRateK3.issue);
-            const IntegratedRateResult integratedK3 = integratedRates();
+                return failEvaluation(std::move(run), *conveyorRateK3.issue, evaluationTime);
+            const IntegratedRateResult integratedK3 = integratedRates(formulaRuntime, integratedStatePlans);
             if (integratedK3.issue)
-                return failEvaluation(*integratedK3.issue);
+                return failEvaluation(std::move(run), *integratedK3.issue, evaluationTime);
             const NetRateResult k3 = netRates(m_plan.m_stockFlows, stage);
             if (k3.issue)
-                return failEvaluation(*k3.issue);
+                return failEvaluation(std::move(run), *k3.issue, evaluationTime);
 
-            copyState(values, stage);
+            copyVariableState(values, stage);
             stageDelays = delayState;
             stageIntegrated = integratedState;
             for (const StockFlows &binding : m_plan.m_stockFlows)
                 stage.value(binding.stockSlot) = integratedValue(values.value(binding.stockSlot), k3.values[binding.stockSlot], dt);
-            advanceIntegrated(stageIntegrated, stage, dt,
+            advanceIntegrated(integratedStatePlans, stageIntegrated, stage, dt,
                 [&integratedK3](std::size_t slot, const Value &) { return integratedK3.values[slot]; });
             advanceContinuousDelayStages(delayPlans, stageDelays, delayK3.values, dt);
             advanceConveyors(conveyorPlans, stageConveyors, conveyorRateK3.values, dt);
-                if (const auto issue = evaluateScheduled(m_plan.m_evaluationTasks, currentTime + dt, dt, stage, stageDelays,
-                    stageIntegrated, stageQueues, stageConveyors))
-                return failEvaluation(*issue);
+                if (const auto issue = evaluateScheduled(formulaRuntime, resolved, delayPlans, conveyorPlans, m_plan.m_evaluationTasks,
+                    currentTime + dt, dt, stage, stageDelays, stageIntegrated, stageQueues, stageConveyors, evaluationTime))
+                return failEvaluation(std::move(run), *issue, evaluationTime);
                     DelayRateResult delayK4 = delayRates(delayPlans, stageDelays, DelayRateStage::Intermediate);
             if (delayK4.issue)
-                return failEvaluation(*delayK4.issue);
+                return failEvaluation(std::move(run), *delayK4.issue, evaluationTime);
             const ConveyorRateResult conveyorRateK4 = conveyorRates(conveyorPlans, stageConveyors);
             if (conveyorRateK4.issue)
-                return failEvaluation(*conveyorRateK4.issue);
-            const IntegratedRateResult integratedK4 = integratedRates();
+                return failEvaluation(std::move(run), *conveyorRateK4.issue, evaluationTime);
+            const IntegratedRateResult integratedK4 = integratedRates(formulaRuntime, integratedStatePlans);
             if (integratedK4.issue)
-                return failEvaluation(*integratedK4.issue);
+                return failEvaluation(std::move(run), *integratedK4.issue, evaluationTime);
             const NetRateResult k4 = netRates(m_plan.m_stockFlows, stage);
             if (k4.issue)
-                return failEvaluation(*k4.issue);
+                return failEvaluation(std::move(run), *k4.issue, evaluationTime);
 
             for (const StockFlows &binding : m_plan.m_stockFlows) {
                 const Value rate = weightedRate(values.value(binding.stockSlot), k1.values[binding.stockSlot],
                     k2.values[binding.stockSlot], k3.values[binding.stockSlot], k4.values[binding.stockSlot], dt);
                 nextValues.value(binding.stockSlot) = integratedValue(values.value(binding.stockSlot), rate, 1.0);
             }
-            advanceIntegrated(nextIntegrated, nextValues, 1.0,
+            advanceIntegrated(integratedStatePlans, nextIntegrated, nextValues, 1.0,
                 [&](std::size_t slot, const Value &current) {
                     return weightedRate(current, integratedK1.values[slot], integratedK2.values[slot],
                         integratedK3.values[slot], integratedK4.values[slot], dt);
@@ -2923,41 +2989,41 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
         QDS_ADVANCE_PROFILE_PHASE(qds_advance_profile::Phase::Validate);
         for (const StockFlows &binding : m_plan.m_stockFlows) {
             if (!finiteValue(nextValues.value(binding.stockSlot)))
-                return stopWithIssue(SimulationRunStatus::Failed, binding.stock,
-                    "Stock integration produced a non-finite value", "non-finite-simulation-value");
+                return stopWithIssue(std::move(run), SimulationRunStatus::Failed, binding.stock,
+                    "Stock integration produced a non-finite value", "non-finite-simulation-value", {}, currentTime);
         }
         for (const double level : nextDelays.levels) {
             if (!std::isfinite(level))
-                return stopWithIssue(SimulationRunStatus::Failed, 0,
-                    "Delay integration produced a non-finite value", "non-finite-simulation-value");
+                return stopWithIssue(std::move(run), SimulationRunStatus::Failed, 0,
+                    "Delay integration produced a non-finite value", "non-finite-simulation-value", {}, currentTime);
         }
         for (const double value : nextIntegrated.values) {
             if (!std::isfinite(value))
-                return stopWithIssue(SimulationRunStatus::Failed, 0,
-                    "Integrated state produced a non-finite value", "non-finite-simulation-value");
+                return stopWithIssue(std::move(run), SimulationRunStatus::Failed, 0,
+                    "Integrated state produced a non-finite value", "non-finite-simulation-value", {}, currentTime);
         }
         for (const double level : nextConveyors.levels) {
             if (!std::isfinite(level))
-                return stopWithIssue(SimulationRunStatus::Failed, 0,
-                    "Conveyor integration produced a non-finite value", "non-finite-simulation-value");
+                return stopWithIssue(std::move(run), SimulationRunStatus::Failed, 0,
+                    "Conveyor integration produced a non-finite value", "non-finite-simulation-value", {}, currentTime);
         }
         QDS_ADVANCE_PROFILE_PHASE(qds_advance_profile::Phase::Publish);
         advanceDelayOutputs(delayPlans, nextDelays);
         evaluationTime = currentTime;
         context.time = currentTime;
         context.dt = dt;
-        selectState(values, delayState, integratedState, nextQueues, nextConveyors);
+        selectSimulationState(resolved, values, delayState, integratedState, nextQueues, nextConveyors);
         QDS_ADVANCE_PROFILE_PHASE(qds_advance_profile::Phase::Previous);
-        if (const auto issue = advancePreviousValues())
-            return failEvaluation(*issue);
+        if (const auto issue = advancePreviousValues(formulaRuntime, m_plan.m_evaluationOrder))
+            return failEvaluation(std::move(run), *issue, evaluationTime);
         QDS_ADVANCE_PROFILE_PHASE(qds_advance_profile::Phase::Queues);
-        if (const auto issue = advanceQueues(nextQueues, dt))
-            return failEvaluation(*issue);
+        if (const auto issue = advanceQueues(formulaRuntime, queuePlans, nextQueues, dt))
+            return failEvaluation(std::move(run), *issue, evaluationTime);
         QDS_ADVANCE_PROFILE_PHASE(qds_advance_profile::Phase::ArrayShift);
         if (!arrayShiftPlans.isEmpty()) {
             if (const auto issue = advanceArrayShifts(arrayShiftPlans, integratedStatePlans,
                     m_plan.m_model, context, nextValues, nextIntegrated, arrayShiftOutputs))
-                return failEvaluation(*issue);
+                return failEvaluation(std::move(run), *issue, evaluationTime);
         }
         QDS_ADVANCE_PROFILE_PHASE(qds_advance_profile::Phase::Commit);
         if (hasIntegratedValues) {
@@ -2986,7 +3052,7 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
         if (m_plan.settings().stopTime() - currentTime <= timeTolerance)
             currentTime = m_plan.settings().stopTime();
         if (dt <= 0.0 || currentTime == previousTime) {
-            return stopWithIssue(SimulationRunStatus::Failed, 0, "Simulation time did not advance", "simulation-time-stalled");
+            return stopWithIssue(std::move(run), SimulationRunStatus::Failed, 0, "Simulation time did not advance", "simulation-time-stalled", {}, currentTime);
         }
     }
     run.m_status = SimulationRunStatus::Completed;
