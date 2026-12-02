@@ -35,6 +35,7 @@ private slots:
     void allocateAvailable();
     void allocPMarketP();
     void demandAtPrice();
+    void supplyAtPrice();
     void arrayLiterals();
     void conditionsAndErrors();
 
@@ -260,6 +261,11 @@ void TestArrayEvaluation::arrayFunctions()
     expectArray(evaluate("GAMMA_LN(A)"), {"location", "n"}, {3, 2},
         {std::lgamma(1.0), std::lgamma(2.0), std::lgamma(3.0), std::lgamma(4.0), std::lgamma(5.0), std::lgamma(6.0)});
     expectArray(evaluate("QUANTUM(A, 2)"), {"location", "n"}, {3, 2}, {0.0, 2.0, 2.0, 4.0, 4.0, 6.0});
+    expectArray(evaluate("POWER(A, 2)"), {"location", "n"}, {3, 2}, {1.0, 4.0, 9.0, 16.0, 25.0, 36.0});
+    expectArray(evaluate("MODULO(A, 3)"), {"location", "n"}, {3, 2}, {1.0, 2.0, 0.0, 1.0, 2.0, 0.0});
+    expectArray(evaluate("MODULO(-A, 3)"), {"location", "n"}, {3, 2}, {-1.0, -2.0, 0.0, -1.0, -2.0, 0.0});
+    expectArray(evaluate("MODULO(A, 0)"), {"location", "n"}, {3, 2}, {0.0, 0.0, 0.0, 0.0, 0.0, 0.0});
+    expectArray(evaluate("MODULO(A, -3)"), {"location", "n"}, {3, 2}, {0.0, 0.0, 0.0, 0.0, 0.0, 0.0});
     expectArray(evaluate("INTEGER(A / 2)"), {"location", "n"}, {3, 2}, {0.0, 1.0, 1.0, 2.0, 2.0, 3.0});
     expectScalar(evaluate("PROD(A)"), 720.0);
     expectScalar(evaluate("VMAX(A)"), 6.0);
@@ -470,6 +476,30 @@ void TestArrayEvaluation::demandAtPrice()
     QVERIFY(!evaluate("DEMAND_AT_PRICE(A, B, 1)").value);
     setArray("a", {"location"}, {3}, {500, -300, 750});
     QVERIFY(!evaluate("DEMAND_AT_PRICE(A, B, 1)").value);
+}
+
+void TestArrayEvaluation::supplyAtPrice()
+{
+    context.scope.dimensions = {"location"};
+    if (!document.findDimension("Profile"))
+        document.defineDimension("Profile", 4);
+    setArray("a", {"location"}, {3}, {500, 300, 750});
+    const QVector<double> multipliers {1.0, 0.25, 0.125, 0.5, 0.5, 0.0625};
+    for (int type = 0; type <= 5; ++type) {
+        const double extra = type == 5 ? 2.0 : 0.0;
+        const double price = type == 5 ? 1.0 : (type == 3 || type == 4 ? 2.0 : 1.5);
+        QVector<double> values;
+        for (int index = 0; index < 3; ++index)
+            values << type << (type == 5 ? 4.0 : 2.0) << 2.0 << extra;
+        setArray("b", {"location", "profile"}, {3, 4}, values);
+        expectArray(evaluate(QStringLiteral("SUPPLY_AT_PRICE(A, B, %1)").arg(price)), {"location"}, {3},
+            {500 * multipliers[type], 300 * multipliers[type], 750 * multipliers[type]});
+    }
+    setArray("b", {"location", "profile"}, {3, 4}, {6, 2, 1, 0, 0, 2, 1, 0, 0, 2, 1, 0});
+    QVERIFY(!evaluate("SUPPLY_AT_PRICE(A, B, 1)").value);
+    setArray("a", {"location"}, {3}, {500, -300, 750});
+    QVERIFY(!evaluate("SUPPLY_AT_PRICE(A, B, 1)").value);
+    context.scope.dimensions = {"location", "n"};
 }
 
 void TestArrayEvaluation::arrayLiterals()

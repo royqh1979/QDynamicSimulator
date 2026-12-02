@@ -425,6 +425,8 @@ QString normalizeExpression(const QString &expression, const QVector<Symbol> &sy
             };
             static const Symbol delayFixed {QStringLiteral("DELAY FIXED"), QStringLiteral("delay_fixed")};
             static const Symbol timeStep {QStringLiteral("TIME STEP"), QStringLiteral("dt")};
+            static const Symbol initialTime {QStringLiteral("INITIAL TIME"), QStringLiteral("starttime")};
+            static const Symbol finalTime {QStringLiteral("FINAL TIME"), QStringLiteral("stoptime")};
             static const Symbol delayN {QStringLiteral("DELAY N"), QStringLiteral("delayn")};
             static const Symbol smoothN {QStringLiteral("SMOOTH N"), QStringLiteral("smthn")};
             static const Symbol sampleIfTrue {QStringLiteral("SAMPLE IF TRUE"), QStringLiteral("sample_if_true")};
@@ -476,6 +478,16 @@ QString normalizeExpression(const QString &expression, const QVector<Symbol> &sy
                 index = end;
                 continue;
             }
+            if (matchSymbolAt(expression, index, initialTime.displayName, end)) {
+                result += initialTime.nameKey;
+                index = end;
+                continue;
+            }
+            if (matchSymbolAt(expression, index, finalTime.displayName, end)) {
+                result += finalTime.nameKey;
+                index = end;
+                continue;
+            }
             if (matchSymbolAt(expression, index, delayFixed.displayName, end, true)) {
                 result += delayFixed.nameKey;
                 index = end;
@@ -506,7 +518,7 @@ QString normalizeExpression(const QString &expression, const QVector<Symbol> &sy
                 }
             }
             if (matched) {
-                result += quoteIdentifier(matched->displayName);
+                result += quoteIdentifier(matched->nameKey.contains('.') ? matched->nameKey : matched->displayName);
                 index = matchedEnd;
                 continue;
             }
@@ -1509,7 +1521,7 @@ bool MdlFile::importText(const QString &text, Document &document, QString *error
         globalSymbols.push_back({dimension.displayName, dimension.nameKey});
         for (const DimensionElement &element : dimension.elements) {
             if (!element.nameKey.isEmpty())
-                globalSymbols.push_back({element.displayName, element.nameKey});
+                globalSymbols.push_back({element.displayName, dimension.nameKey + '.' + element.nameKey});
         }
     }
     for (const MacroDefinitionData &macro : macros)

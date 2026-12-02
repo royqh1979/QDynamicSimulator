@@ -118,6 +118,16 @@ void TestEvaluation::arithmeticAndLogic_data()
     QTest::newRow("parentheses") << "(1 + 2) * 3" << 9.0;
     QTest::newRow("right associative power") << "2 ^ 3 ^ 2" << 512.0;
     QTest::newRow("unary power precedence") << "-2 ^ 2" << -4.0;
+    QTest::newRow("power integer") << "POWER(-2, 2)" << 4.0;
+    QTest::newRow("power negative base integer") << "POWER(-2.3, 3)" << -12.167;
+    QTest::newRow("power fractional") << "POWER(2, 0.8)" << 1.7411011265922482;
+    QTest::newRow("power operator fractional") << "2 ^ 0.8" << 1.7411011265922482;
+    QTest::newRow("power negative exponent") << "POWER(2.5, -3.3)" << 0.04861809874767194;
+    QTest::newRow("modulo function") << "MODULO(9, 5)" << 4.0;
+    QTest::newRow("modulo function fractional") << "MODULO(76.5, 70)" << 6.5;
+    QTest::newRow("modulo negative dividend") << "MODULO(-5, 3)" << -2.0;
+    QTest::newRow("modulo negative divisor") << "MODULO(5, -3)" << 0.0;
+    QTest::newRow("modulo zero divisor") << "MODULO(5, 0)" << 0.0;
     QTest::newRow("positive") << "+3" << 3.0;
     QTest::newRow("division") << "7 / 2" << 3.5;
     QTest::newRow("positive modulo") << "5 MOD 3" << 2.0;

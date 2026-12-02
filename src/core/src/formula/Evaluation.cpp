@@ -411,6 +411,20 @@ double integratedRatio(double numerator, double denominator)
     return denominator == 0.0 ? 0.0 : numerator / denominator;
 }
 
+double vensimPower(double base, double exponent)
+{
+    if (std::trunc(exponent) == exponent)
+        return std::pow(base, exponent);
+    return std::exp(exponent * std::log(base));
+}
+
+double vensimModulo(double value, double modulus)
+{
+    if (modulus <= 0.0)
+        return 0.0;
+    return value - modulus * std::trunc(value / modulus);
+}
+
 std::size_t delayCapacity(const DelayPlan &plan)
 {
     return plan.initializeOrder || plan.kind == DelayKind::Fixed
@@ -956,7 +970,7 @@ private:
             return right;
         return elementwise(*left.value, *right.value, node, [&node](double lhs, double rhs) {
             switch (node.op()) {
-            case BinaryOperator::Power: return std::pow(lhs, rhs);
+            case BinaryOperator::Power: return vensimPower(lhs, rhs);
             case BinaryOperator::Multiply: return lhs * rhs;
             case BinaryOperator::Divide: return lhs / rhs;
             case BinaryOperator::Modulo: {
@@ -3381,7 +3395,8 @@ private:
                 value = vectorMapSource(node.argument(position), vectorBase);
             else if (position == 0 && id == FunctionId::VectorLookup)
                 value = vectorLookupSource(node.argument(position));
-            else if (position == 1 && (id == FunctionId::AllocateAvailable || id == FunctionId::DemandAtPrice)
+            else if (position == 1 && (id == FunctionId::AllocateAvailable || id == FunctionId::DemandAtPrice
+                || id == FunctionId::SupplyAtPrice)
                 && node.argument(position)->kind() == FormulaNodeKind::Subscript)
                 value = subscript(*static_cast<const SubscriptNode *>(node.argument(position)), true);
             else if (position < 2 && id == FunctionId::MarketP
@@ -3415,6 +3430,8 @@ private:
             return evaluateMarketP(node, arguments, m_context);
         if (id == FunctionId::DemandAtPrice)
             return evaluateDemandAtPrice(node, arguments, m_context);
+        if (id == FunctionId::SupplyAtPrice)
+            return evaluateSupplyAtPrice(node, arguments, m_context);
         if (arrayReduction)
             return reduce(node, arguments[0], id);
         if (id == FunctionId::Xidz || id == FunctionId::Zidz) {
@@ -3444,6 +3461,10 @@ private:
             return elementwise(arguments[0], arguments.size() == 1 ? arguments[0] : arguments[1], node,
                 [maximum](double left, double right) { return maximum ? std::max(left, right) : std::min(left, right); });
         }
+        if (id == FunctionId::Power)
+            return elementwise(arguments[0], arguments[1], node, vensimPower);
+        if (id == FunctionId::Modulo)
+            return elementwise(arguments[0], arguments[1], node, vensimModulo);
         if (id == FunctionId::Quantum) {
             return elementwise(arguments[0], arguments[1], node, [](double value, double quantum) {
                 return quantum > 0.0 ? quantum * std::trunc(value / quantum) : value;

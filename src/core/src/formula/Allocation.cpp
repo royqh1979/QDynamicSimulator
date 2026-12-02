@@ -345,6 +345,30 @@ std::optional<double> demandAtPrice(double quantity, const double *profile, doub
     return std::isfinite(result) ? std::optional<double>(result) : std::nullopt;
 }
 
+std::optional<double> supplyAtPrice(double quantity, const double *profile, double price)
+{
+    if (!std::isfinite(quantity) || quantity < 0.0 || !std::isfinite(price)
+        || !std::isfinite(profile[0]) || std::floor(profile[0]) != profile[0]
+        || profile[0] < 0.0 || profile[0] > 5.0)
+        return std::nullopt;
+    const int type = static_cast<int>(profile[0]);
+    if (type == 0)
+        return quantity;
+    if (type >= 1 && type <= 4) {
+        if (!std::isfinite(profile[1]) || !std::isfinite(profile[2]) || profile[2] <= 0.0)
+            return std::nullopt;
+        return quantity - profileAllocation(quantity, profile, price);
+    }
+    if (!std::isfinite(profile[1]) || profile[1] == 0.0 || !std::isfinite(profile[2]) || profile[2] <= 0.0
+        || !std::isfinite(profile[3]))
+        return std::nullopt;
+    if (profile[3] <= 0.0)
+        return quantity;
+    const double base = price < profile[2] ? price / profile[1] : profile[2] / profile[1];
+    const double result = quantity * std::pow(base, profile[3]);
+    return std::isfinite(result) ? std::optional<double>(result) : std::nullopt;
+}
+
 } // namespace
 
 EvaluationResult evaluateAllocateByPriority(const FormulaNode &node, const QVector<Value> &arguments,
@@ -559,9 +583,12 @@ EvaluationResult evaluateMarketP(const FormulaNode &node, const QVector<Value> &
     return {Value(ArrayValue {batchDimensions, batchShape, std::move(output)}), {}, {}};
 }
 
-EvaluationResult evaluateDemandAtPrice(const FormulaNode &node, const QVector<Value> &arguments,
-    const EvaluationContext &context)
+using PriceQuantity = std::optional<double> (*)(double, const double *, double);
+
+EvaluationResult evaluateAtPrice(const FormulaNode &node, const QVector<Value> &arguments,
+    const EvaluationContext &context, PriceQuantity quantityAtPrice, bool supply)
 {
+    const char *functionName = supply ? "SUPPLY AT PRICE" : "DEMAND AT PRICE";
     const ArrayValue *requests = std::get_if<ArrayValue>(&arguments[0]);
     const ArrayValue *profiles = std::get_if<ArrayValue>(&arguments[1]);
     if (!requests || !profiles || !validArray(*requests) || !validArray(*profiles)
@@ -569,13 +596,13 @@ EvaluationResult evaluateDemandAtPrice(const FormulaNode &node, const QVector<Va
         || requests->dimensions().back() != profiles->dimensions()[profiles->dimensions().size() - 2]
         || requests->shape().back() != profiles->shape()[profiles->shape().size() - 2]
         || profiles->shape().back() != 4)
-        return failure(node, "DEMAND AT PRICE requires requests and four-value priority profiles");
+        return failure(node, QStringLiteral("%1 requires requests and four-value priority profiles").arg(functionName));
     QVector<QString> batchDimensions;
     QVector<std::size_t> batchShape;
     if (!appendBatchAxes(arguments[2], 0, batchDimensions, batchShape)
         || !appendBatchAxes(arguments[0], 1, batchDimensions, batchShape)
         || !appendBatchAxes(arguments[1], 2, batchDimensions, batchShape))
-        return failure(node, "DEMAND AT PRICE batch dimensions are incompatible");
+        return failure(node, QStringLiteral("%1 batch dimensions are incompatible").arg(functionName));
     QVector<QString> outputDimensions = batchDimensions;
     outputDimensions.push_back(requests->dimensions().back());
     QVector<std::size_t> outputShape = batchShape;
@@ -586,7 +613,7 @@ EvaluationResult evaluateDemandAtPrice(const FormulaNode &node, const QVector<Va
     const auto profileView = bindView(arguments[1], profileDimensions, context);
     const auto priceView = bindView(arguments[2], batchDimensions, context);
     if (!requestView || !profileView || !priceView)
-        return failure(node, "DEMAND AT PRICE array dimensions are incompatible");
+        return failure(node, QStringLiteral("%1 array dimensions are incompatible").arg(functionName));
     const std::size_t size = requests->shape().back();
     const std::size_t batches = ArrayStorage::elementCount(batchShape);
     QVector<double> output(ArrayStorage::elementCount(outputShape), 0.0);
@@ -603,13 +630,25 @@ EvaluationResult evaluateDemandAtPrice(const FormulaNode &node, const QVector<Va
                 coordinates.back() = item;
                 profile[item] = profileView->at(coordinates);
             }
-            const auto result = demandAtPrice(quantity, profile, priceView->at(batchCoordinates));
+            const auto result = quantityAtPrice(quantity, profile, priceView->at(batchCoordinates));
             if (!result)
-                return failure(node, "Invalid DEMAND AT PRICE quantity, profile, or price");
+                return failure(node, QStringLiteral("Invalid %1 quantity, profile, or price").arg(functionName));
             output[batch * size + index] = *result;
         }
     }
     return {Value(ArrayValue {outputDimensions, outputShape, std::move(output)}), {}, {}};
+}
+
+EvaluationResult evaluateDemandAtPrice(const FormulaNode &node, const QVector<Value> &arguments,
+    const EvaluationContext &context)
+{
+    return evaluateAtPrice(node, arguments, context, demandAtPrice, false);
+}
+
+EvaluationResult evaluateSupplyAtPrice(const FormulaNode &node, const QVector<Value> &arguments,
+    const EvaluationContext &context)
+{
+    return evaluateAtPrice(node, arguments, context, supplyAtPrice, true);
 }
 
 } // namespace qds::core
