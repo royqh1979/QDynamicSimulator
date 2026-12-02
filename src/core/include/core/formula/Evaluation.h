@@ -145,6 +145,8 @@ struct IntegratedStatePlan {
     bool shapeLocked = false;
 };
 
+class DelayNode;
+
 struct DelayPlan {
     static constexpr int maximumOrder = 64;
 
@@ -158,6 +160,11 @@ struct DelayPlan {
     QVector<QString> dimensions;
     QVector<std::size_t> shape;
     bool shapeLocked = false;
+    Value timeArgument = 0.0;
+    bool timeArgumentValid = false;
+    EntityId owner = 0;
+    StateSlot ownerSlot = 0;
+    const DelayNode *call = nullptr;
 };
 
 struct EvaluationScope {
@@ -184,6 +191,8 @@ struct EvaluationContext {
     double startTime = 0.0;
     double stopTime = 0.0;
     bool initialization = false;
+    bool delaySampling = false;
+    int combinedDelayState = -1;
     VariableReader readVariable;
     StateReader readState;
     StateSlotWriter writeStateSlot;

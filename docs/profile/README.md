@@ -38,6 +38,7 @@ python tests/profile/check_random_samples.py random-samples.csv
 - [Delay 分场景热点分析](delay-hotspots.md)。
 - [随机函数、统计分布与独立 SciPy 校验](random-functions.md)。
 - [延迟、平滑、Fixed 与数组状态性能](delay-functions.md)。
+- [Delay 输出/采样拆分性能回退分析](delay-task-split.md)。
 - [数组堆句柄与元素访问性能](array-values.md)。
 - [逻辑行主序与已移除 Canonical 对照](array-storage.md)。
 - [ExecutionStack 固定存储性能](execution-stack.md)。
@@ -68,6 +69,7 @@ python tests/profile/check_random_samples.py random-samples.csv
 - [ALLOC P / MARKETP](alloc-p-marketp.md)。
 - [DEMAND AT PRICE](demand-at-price.md)。
 - [ACTIVE INITIAL](active-initial.md)。
+- [依赖阶段与循环处理](dependency-phases.md)。
 
 `profile-delay` 和 `profile-integrated-state` 的前三个参数依次为运行次数、步数和数组元素数；后者可用第四个可选参数按场景名过滤，并在定义 `QDS_PROFILE_SIMULATION_TIMING` 时输出各执行阶段的 RDTSC 计数。输出编译/运行分阶段 CSV、状态数、checksum 和 C++ 分配计数。`profile-array` 的两个参数依次为求值迭代数和数组大小，分别覆盖身份读取、嵌套宏、广播、普通数组二元、单元素下标及逻辑行主序的异序二元；异序场景同时校验完整输出和分配数。`profile-array-operations` 使用相同参数，进一步测量 ArrayData 创建、句柄/variant 复制、可变访问和完整结果发布。
 

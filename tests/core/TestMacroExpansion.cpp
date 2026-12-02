@@ -296,9 +296,10 @@ void TestMacroExpansion::conditionalAndSharedArgumentsAreRetained()
     conditional.setEquation(conditionalOutput, "Choice(1 / 0, 0)");
     conditional.setSimulationSettings({0.0, 0.0, 1.0, 1.0});
     const SimulationCompileResult conditionalCompiled = compileSimulation(conditional);
-    QVERIFY(conditionalCompiled.plan);
-    const SimulationRun conditionalRun = SimulationRunner(*conditionalCompiled.plan).run();
-    QCOMPARE(conditionalRun.status(), SimulationRunStatus::Failed);
+    QVERIFY(!conditionalCompiled.plan);
+    QVERIFY(std::any_of(conditionalCompiled.issues.begin(), conditionalCompiled.issues.end(), [](const ModelIssue &issue) {
+        return issue.code == "unsupported-conditional-dependencies";
+    }));
 }
 
 void TestMacroExpansion::defaultArgumentsUsePreviousParameterScope()

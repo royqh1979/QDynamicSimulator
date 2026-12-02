@@ -206,7 +206,7 @@ DependencyGraph 的边统一为 **dependency → dependent**，表示必须先�
 
 ## 8. 标量求值与共享函数注册表
 
-内置函数集中在 `Function.h/.cpp` 注册，Analysis、SimulationCompiler、Optimizer 和 Evaluator 都通过 `findFunctionSignature()` 查询同一份参数个数、FunctionId、FunctionStateKind、simulationSupported 和 inlineSafe。无参数内置函数也由签名派生，不再维护独立名称集合或 FunctionCategory。别名可共享 FunctionId，但各自保留 nameKey 与 arity。注册表只描述固定语义和能力，不保存求值状态；编译和运行期不再通过 nameKey 字符串链识别具体操作。inlineSafe 只表示函数结果可参与单用纯表达式内联，调用次数、惰性位置和输出写回仍由 Optimizer 按 AST 上下文判断。
+内置函数集中在 `Function.h/.cpp` 注册，Analysis、SimulationBinder、DependencyAnalyzer、Optimizer 和 Evaluator 都通过 `findFunctionSignature()` 查询同一份参数个数、FunctionId、FunctionStateKind、simulationSupported、inlineSafe 和 FunctionDependencySpec。无参数内置函数也由签名派生，不再维护独立名称集合或 FunctionCategory。别名可共享 FunctionId，但各自保留 nameKey 与 arity。注册表只描述固定语义和能力，不保存求值状态；编译和运行期不再通过 nameKey 字符串链识别具体操作。inlineSafe 只表示函数结果可参与单用纯表达式内联，调用次数、惰性位置和输出写回仍由 Optimizer 按 AST 上下文判断。FunctionDependencySpec 描述输出类别、参数读取阶段和是否要求拆分调度，见 [状态函数依赖审计与静态执行图设计](stateful-dependencies.md)。
 
 `Evaluation.h/.cpp` 提供不依赖 Document 或 Qt UI 的同步标量求值，可使用 QtCore 容器：
 
@@ -241,7 +241,7 @@ EvaluationResult evaluateFormula(const FormulaNode *node, const EvaluationContex
 
 数学函数使用 C++ 标准库的 double 语义；除零和定义域错误不替换为零，允许按 IEEE 754 产生 Inf/NaN。MAX/MIN 的单参数形式对标量返回参数本身，双参数形式返回较大/较小值。
 
-INTEG/INTEGR 和预测函数仍返回明确的未支持错误；它们需要其它历史状态语义，不能因已登记函数签名而视为可求值。INITIAL/REINITIAL、SAMPLE IF TRUE 和 PREVIOUS 由 SimulationCompiler 绑定状态槽后在仿真中求值，通用原始 AST 求值不伪造这些状态，见 [状态函数分类与节点设计](stateful-functions.md)。Lookup 已由独立阶段实现，见 [Lookup 模型与求解器设计](lookup.md)；STEP/PULSE/PULSE TRAIN/RAMP 见 [纯时间输入函数设计](time-functions.md)；RANDOM/NORMAL/LOGNORMAL/POISSON/EXPRND 见 [随机函数设计](random-functions.md)；DELAY N/SMOOTH N 及一阶/三阶别名见 [N 阶延迟设计](delay-functions.md)。数组函数、下标和转置已由后续数组阶段实现。仿真运行器复用 EvaluationContext 提供时间、变量存储和 Run 内随机流，不在 Evaluator 内隐藏全局状态；具体边界见 [仿真引擎设计](simulation.md)。
+INTEG/INTEGR 和预测函数仍返回明确的未支持错误；它们需要其它历史状态语义，不能因已登记函数签名而视为可求值。INITIAL/REINITIAL、SAMPLE IF TRUE 和 PREVIOUS 由 SimulationBinder 绑定状态槽后在仿真中求值，通用原始 AST 求值不伪造这些状态，见 [状态函数分类与节点设计](stateful-functions.md)。Lookup 已由独立阶段实现，见 [Lookup 模型与求解器设计](lookup.md)；STEP/PULSE/PULSE TRAIN/RAMP 见 [纯时间输入函数设计](time-functions.md)；RANDOM/NORMAL/LOGNORMAL/POISSON/EXPRND 见 [随机函数设计](random-functions.md)；DELAY N/SMOOTH N 及一阶/三阶别名见 [N 阶延迟设计](delay-functions.md)。数组函数、下标和转置已由后续数组阶段实现。仿真运行器复用 EvaluationContext 提供时间、变量存储和 Run 内随机流，不在 Evaluator 内隐藏全局状态；具体边界见 [仿真引擎设计](simulation.md)。
 
 ## 9. 数组模型、语法与分析
 
@@ -367,7 +367,7 @@ Document 以值对象保存 MacroDefinition；宏、参数、输出和局部定�
 
 ### 11.3 展开后的统一执行
 
-展开后的参数、主返回、内部变量和输出都是 ExpandedModel 的普通变量，参与同一个初始化/运行期依赖 DAG：
+展开后的参数、主返回、内部变量和输出都是 ExpandedModel 的普通变量，参与同一套初始化/运行期分阶段依赖与固定任务图；状态输出和输入采样的边界见 [状态函数依赖审计与静态执行图设计](stateful-dependencies.md)：
 
 1. 每个实参生成独立参数变量，保证表达式只求值一次；形参多次引用只读取对应 StateSlot。ExpandedVariable 不保存 caller 维度、evaluationDimensions、assignmentDimensions 或 owner；普通/展开公式整体求值后直接保存自身标量/数组 Value，原始目标布局由 Document 直接进入 Plan。
 2. 默认参数可以引用已经展开的前序参数；只有实际缺失的实参使用默认表达式。

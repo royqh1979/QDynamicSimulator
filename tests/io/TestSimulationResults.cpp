@@ -197,6 +197,7 @@ private slots:
     void allocPMarketPModel();
     void demandAtPriceModel();
     void activeInitialModel();
+    void activeInitialCircularModel();
     void delaysModel();
     void smoothModel();
     void delayXmileModel();
@@ -352,6 +353,12 @@ void TestSimulationResults::demandAtPriceModel()
 void TestSimulationResults::activeInitialModel()
 {
     verifyMdlReferenceModel(QStringLiteral(QDS_ACTIVE_INITIAL_MDL_PATH), QStringLiteral(QDS_ACTIVE_INITIAL_OUTPUT_PATH));
+}
+
+void TestSimulationResults::activeInitialCircularModel()
+{
+    verifyMdlReferenceModel(QStringLiteral(QDS_ACTIVE_INITIAL_CIRCULAR_MDL_PATH),
+        QStringLiteral(QDS_ACTIVE_INITIAL_CIRCULAR_OUTPUT_PATH));
 }
 
 void TestSimulationResults::delaysModel()

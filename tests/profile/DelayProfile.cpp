@@ -1,6 +1,8 @@
 #include <core/Document.h>
 #include <core/simulation/Simulation.h>
 
+#include "DelayTimer.h"
+
 #include <QElapsedTimer>
 #include <QTextStream>
 
@@ -22,6 +24,7 @@ struct Scenario {
     IntegrationMethod method = IntegrationMethod::Euler;
     bool array = false;
     int order = 8;
+    bool circular = false;
 };
 
 } // namespace
@@ -82,8 +85,13 @@ Document delayDocument(const Scenario &scenario, int steps, int arraySize, int &
         document.setDimensions(input, {"N"});
         document.setDimensions(output, {"N"});
     }
-    document.setEquation(input, scenario.array ? "N" : "1");
-    document.setEquation(output, scenario.equation);
+    if (scenario.circular) {
+        document.setEquation(input, "active_initial(output + TIME * SIN(TIME), 1)");
+        document.setEquation(output, "SMOOTH(input, 0.5)");
+    } else {
+        document.setEquation(input, scenario.array ? "N" : "1");
+        document.setEquation(output, scenario.equation);
+    }
     const double dt = 0.01;
     const double stop = steps * dt;
     document.setSimulationSettings({0.0, stop, dt, stop, scenario.method});
@@ -134,7 +142,9 @@ int main(int argc, char **argv)
         {"fixed_vensim", "delay_fixed(input, 0.5, 0)", IntegrationMethod::Euler, false, 50},
         {"continuous_delay3_rk4", "delay3(input, 8, 0)", IntegrationMethod::RungeKutta4, false, 3},
         {"material_n_array", "delayn(input, 8, 0, 8)", IntegrationMethod::Euler, true, 8},
-        {"information_n_array", "smthn(input, 8, 0, 8)", IntegrationMethod::Euler, true, 8}
+        {"information_n_array", "smthn(input, 8, 0, 8)", IntegrationMethod::Euler, true, 8},
+        {"active_circular", "", IntegrationMethod::Euler, false, 1, true},
+        {"active_circular_rk4", "", IntegrationMethod::RungeKutta4, false, 1, true}
     };
 
     QTextStream out(stdout);
@@ -166,6 +176,9 @@ int main(int argc, char **argv)
         allocationCount.store(0, std::memory_order_relaxed);
         allocationBytes.store(0, std::memory_order_relaxed);
         double checksum = 0.0;
+#ifdef QDS_PROFILE_DELAY_TIMING
+        qds_delay_profile::reset();
+#endif
         timer.restart();
         for (int runIndex = 0; runIndex < runs; ++runIndex) {
             const SimulationRun run = SimulationRunner(*compiled.plan).run();
@@ -181,6 +194,9 @@ int main(int argc, char **argv)
             checksum += final;
         }
         const qint64 runNs = timer.nsecsElapsed();
+#ifdef QDS_PROFILE_DELAY_TIMING
+        qds_delay_profile::print(qPrintable(scenario.name));
+#endif
         printMeasurement(out, scenario, "run", runs, steps, elements, runNs, checksum / runs,
             allocationCount.load(std::memory_order_relaxed), allocationBytes.load(std::memory_order_relaxed));
     }

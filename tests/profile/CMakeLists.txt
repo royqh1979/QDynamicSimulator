@@ -16,6 +16,13 @@ add_executable(profile-simulation
 target_link_libraries(profile-simulation PRIVATE QDS::IO Qt5::Core)
 add_dependencies(all-profile-targets profile-simulation)
 
+add_executable(profile-dependency-analysis
+    DependencyAnalysisProfile.cpp
+)
+target_include_directories(profile-dependency-analysis PRIVATE ${CMAKE_SOURCE_DIR}/src/core/src)
+target_link_libraries(profile-dependency-analysis PRIVATE QDS::Core Qt5::Core)
+add_dependencies(all-profile-targets profile-dependency-analysis)
+
 add_executable(profile-output-parameters
     OutputParameterProfile.cpp
 )

@@ -89,6 +89,18 @@ struct StockFlows {
     QVector<FlowRatePlan> flows;
 };
 
+enum class SimulationTaskKind {
+    EvaluateVariable,
+    SampleDelayInput,
+    EvaluateAndSampleDelay
+};
+
+struct SimulationTask {
+    SimulationTaskKind kind = SimulationTaskKind::EvaluateVariable;
+    StateSlot variable = 0;
+    std::size_t delay = 0;
+};
+
 class SimulationPlan
 {
 public:
@@ -102,11 +114,13 @@ public:
     const ExpandedModel &model() const { return m_model; }
     quint64 simulationRevision() const { return m_simulationRevision; }
     bool isConstantLiteralVariable(EntityId id) const { return m_constantVariables.contains(id); }
+    bool requiresSplitScheduling() const { return m_requiresSplitScheduling; }
+    const QVector<SimulationTask> &evaluationTasks() const { return m_evaluationTasks; }
     QVector<EntityId> references(EntityId dependent) const;
 
 private:
     friend SimulationCompileResult compileSimulation(const Document &document, quint64 simulationRevision);
-    friend class SimulationCompiler;
+    friend class SimulationBinder;
     friend class SimulationRunner;
     SimulationPlan() = default;
 
@@ -115,12 +129,15 @@ private:
     quint64 m_simulationRevision = 0;
     quint32 m_noiseSeed = RandomStreamState::defaultNoiseSeed;
     QVector<StateSlot> m_initializationOrder;
+    QVector<SimulationTask> m_initializationTasks;
     QVector<StateSlot> m_evaluationOrder;
+    QVector<SimulationTask> m_evaluationTasks;
     QVector<EntityId> m_outputOrder;
     QVector<EntityId> m_outputOnly;
     QSet<EntityId> m_assignmentTargets;
     QSet<EntityId> m_constantVariables;
     QHash<EntityId, StateSlot> m_stateSlots;
+    bool m_requiresSplitScheduling = false;
     QHash<EntityId, QSet<EntityId>> m_references;
     QHash<EntityId, QSet<EntityId>> m_sourceReferences;
     QVector<StockFlows> m_stockFlows;

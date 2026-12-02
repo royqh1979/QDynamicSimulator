@@ -165,6 +165,7 @@ private slots:
     void randomFunctionDistributionsAndErrors();
     void initialFunctionState();
     void activeInitialFunction();
+    void conditionalDependencies();
     void sampleIfTrueFunction();
     void previousAndReinitialFunction();
     void integralFunction();
@@ -1772,10 +1773,76 @@ void TestSimulation::activeInitialFunction()
     QCOMPARE(macroRun.status(), SimulationRunStatus::Completed);
     QCOMPARE(macroRun.series("output"), (QVector<double> {0.0, 1.0}));
 
+    Document validDelay;
+    const EntityId delayOutput = validDelay.createVariable(ElementKind::Variable);
+    validDelay.rename(delayOutput, "output");
+    validDelay.setEquation(delayOutput, "ACTIVE_INITIAL(SMOOTH(TIME, 1), 0)");
+    validDelay.setSimulationSettings({0.0, 1.0, 1.0, 1.0});
+    QCOMPARE(runModel(validDelay).status(), SimulationRunStatus::Completed);
+
     Document invalid;
     const EntityId invalidOutput = invalid.createVariable(ElementKind::Variable);
     invalid.setEquation(invalidOutput, "ACTIVE_INITIAL(TIME, 1) + 1");
     QVERIFY(hasIssue(compileSimulation(invalid), "invalid-active-initial-placement"));
+}
+
+void TestSimulation::conditionalDependencies()
+{
+    Document accepted;
+    const EntityId input = accepted.createVariable(ElementKind::Variable);
+    accepted.rename(input, "input");
+    accepted.setEquation(input, "TIME");
+    const EntityId output = accepted.createVariable(ElementKind::Variable);
+    accepted.rename(output, "output");
+    accepted.setEquation(output, "IF 1 THEN ABS(input) ELSE input");
+    accepted.setSimulationSettings({0.0, 1.0, 1.0, 1.0});
+    const SimulationRun run = runModel(accepted);
+    QCOMPARE(run.status(), SimulationRunStatus::Completed);
+    QCOMPARE(run.series("output"), (QVector<double> {0.0, 1.0}));
+
+    Document literal;
+    const EntityId literalInput = literal.createVariable(ElementKind::Variable);
+    literal.rename(literalInput, "input");
+    literal.setEquation(literalInput, "TIME");
+    const EntityId literalOutput = literal.createVariable(ElementKind::Variable);
+    literal.rename(literalOutput, "output");
+    literal.setEquation(literalOutput, "IF 1 THEN input ELSE 0");
+    QVERIFY(hasIssue(compileSimulation(literal), "unsupported-conditional-dependencies"));
+
+    Document different;
+    const EntityId differentInput = different.createVariable(ElementKind::Variable);
+    different.rename(differentInput, "input");
+    different.setEquation(differentInput, "TIME");
+    const EntityId differentOutput = different.createVariable(ElementKind::Variable);
+    different.setEquation(differentOutput, "IF input THEN input ELSE 0");
+    QVERIFY(hasIssue(compileSimulation(different), "unsupported-conditional-dependencies"));
+
+    Document cyclic;
+    const EntityId first = cyclic.createVariable(ElementKind::Variable);
+    cyclic.rename(first, "first");
+    const EntityId second = cyclic.createVariable(ElementKind::Variable);
+    cyclic.rename(second, "second");
+    cyclic.setEquation(first, "IF 1 THEN second ELSE 0");
+    cyclic.setEquation(second, "first + 1");
+    QVERIFY(hasIssue(compileSimulation(cyclic), "unsupported-conditional-dependencies"));
+
+    Document skippedCycle;
+    const EntityId skippedFirst = skippedCycle.createVariable(ElementKind::Variable);
+    skippedCycle.rename(skippedFirst, "first");
+    const EntityId skippedSecond = skippedCycle.createVariable(ElementKind::Variable);
+    skippedCycle.rename(skippedSecond, "second");
+    skippedCycle.setEquation(skippedFirst, "IF 0 THEN second ELSE 0");
+    skippedCycle.setEquation(skippedSecond, "first + 1");
+    QVERIFY(hasIssue(compileSimulation(skippedCycle), "unsupported-conditional-dependencies"));
+
+    Document ordinaryCycle;
+    const EntityId left = ordinaryCycle.createVariable(ElementKind::Variable);
+    ordinaryCycle.rename(left, "left");
+    const EntityId right = ordinaryCycle.createVariable(ElementKind::Variable);
+    ordinaryCycle.rename(right, "right");
+    ordinaryCycle.setEquation(left, "right + 1");
+    ordinaryCycle.setEquation(right, "left + 1");
+    QVERIFY(hasIssue(compileSimulation(ordinaryCycle), "simultaneous-equations"));
 }
 
 void TestSimulation::sampleIfTrueFunction()
@@ -1972,10 +2039,11 @@ void TestSimulation::integralFunction()
     changed.setDimensions(changedOutput, {"N"});
     changed.setEquation(changedOutput, "INTEG(input, 0)");
     changed.setSimulationSettings({0.0, 2.0, 1.0, 1.0});
-    const SimulationRun changedRun = runModel(changed);
-    QCOMPARE(changedRun.status(), SimulationRunStatus::Failed);
-    QVERIFY(!changedRun.issues().isEmpty());
-    QCOMPARE(changedRun.issues().front().code, QStringLiteral("incompatible-array-value"));
+    const SimulationCompileResult changedCompiled = compileSimulation(changed);
+    QVERIFY(!changedCompiled.plan);
+    QVERIFY(std::any_of(changedCompiled.issues.begin(), changedCompiled.issues.end(), [](const ModelIssue &issue) {
+        return issue.code == "unsupported-conditional-dependencies";
+    }));
 }
 
 void TestSimulation::forecastAndTrendFunctions()

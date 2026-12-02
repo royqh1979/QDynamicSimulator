@@ -19,19 +19,22 @@ class BoundReferenceNode final : public ReferenceNode
 {
 public:
     BoundReferenceNode(ReferenceTargetKind targetKind, QString nameKey, StateSlot stateSlot, std::size_t element,
-        SourceSpan span)
+        SourceSpan span, EntityId entityId = 0)
         : ReferenceNode(targetKind, std::move(nameKey), span)
         , m_stateSlot(stateSlot)
         , m_element(element)
+        , m_entityId(entityId)
     {
     }
 
     StateSlot stateSlot() const { return m_stateSlot; }
     std::size_t element() const { return m_element; }
+    EntityId entityId() const { return m_entityId; }
 
 private:
     StateSlot m_stateSlot;
     std::size_t m_element;
+    EntityId m_entityId;
 };
 
 struct BoundOutputTarget {
@@ -186,7 +189,7 @@ public:
     const QVector<const CachedValueNode *> &previousCalls() const { return m_previousCalls; }
 
 private:
-    friend class SimulationCompiler;
+    friend class SimulationBinder;
 
     std::unique_ptr<FormulaNode> m_root;
     QVector<const CachedValueNode *> m_initialCalls;

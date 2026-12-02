@@ -38,6 +38,8 @@ add_library(qds-core STATIC
     src/MacroExpansion.cpp
     src/Model.cpp
     src/SimulationSettings.cpp
+    src/simulation/DependencyAnalysis.cpp
+    src/simulation/DependencyAnalysis.h
     src/simulation/Simulation.cpp
     src/Validation.cpp
 )
