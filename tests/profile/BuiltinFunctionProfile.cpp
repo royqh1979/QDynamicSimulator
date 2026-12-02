@@ -590,9 +590,6 @@ int main(int argc, char **argv)
     if (const int status = profileVector(QStringLiteral("na_equality"),
             analyzeFormula("input = :NA:"), 0.0, 1))
         return status;
-    if (const int status = profileVector(QStringLiteral("na_conditional"),
-            analyzeFormula("IF input > 0 THEN :NA: ELSE input"), missingValue() * arraySize, 2))
-        return status;
     {
         const Formula formula = analyzeFormula("VECTOR_SELECT(input[N!], input[N!], 0, 0, 0)");
         const int readsBefore = inputReads;

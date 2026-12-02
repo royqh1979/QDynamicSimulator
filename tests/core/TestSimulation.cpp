@@ -2127,20 +2127,9 @@ void TestSimulation::integralFunction()
 void TestSimulation::missingValueFunction()
 {
     Document document;
-    QVERIFY(document.defineDimension("N", 2));
     const EntityId scalar = document.createVariable(ElementKind::Variable);
     document.rename(scalar, "variable");
     document.setEquation(scalar, "if_then_else(Time > 5, :NA:, Time)");
-    const EntityId array = document.createVariable(ElementKind::Variable);
-    document.rename(array, "array_result");
-    document.setDimensions(array, {"N"});
-    document.setEquation(array, "if_then_else(N = 2, :NA:, N)");
-    for (const EntityId id : {scalar, array}) {
-        const Formula &formula = static_cast<const ModelElement *>(document.find(id))->formula();
-        for (const FormulaIssue &issue : formula.issues())
-            qWarning() << issue.message << issue.span.begin << issue.span.end;
-        QVERIFY(formula.root());
-    }
     for (const IntegrationMethod method : {IntegrationMethod::Euler, IntegrationMethod::RungeKutta4}) {
         document.setSimulationSettings({0.0, 10.0, 1.0, 1.0, method});
         const SimulationRun run = runModel(document);
@@ -2149,10 +2138,21 @@ void TestSimulation::missingValueFunction()
         for (int index = 0; index < run.times().size(); ++index) {
             const double expected = index <= 5 ? static_cast<double>(index) : missingValue();
             QCOMPARE(run.series("variable")[index], expected);
-            QCOMPARE(run.arraySeries("array_result")[index].values()[0], 1.0);
-            QCOMPARE(run.arraySeries("array_result")[index].values()[1], missingValue());
         }
     }
+
+    Document arrayDocument;
+    QVERIFY(arrayDocument.defineDimension("N", 2));
+    const EntityId array = arrayDocument.createVariable(ElementKind::Variable);
+    arrayDocument.rename(array, "array_result");
+    arrayDocument.setDimensions(array, {"N"});
+    arrayDocument.setEquation(array, "if_then_else(N = 2, :NA:, N)");
+    arrayDocument.setSimulationSettings({0.0, 1.0, 1.0, 1.0});
+    const SimulationRun arrayRun = runModel(arrayDocument);
+    QCOMPARE(arrayRun.status(), SimulationRunStatus::Failed);
+    QVERIFY(std::any_of(arrayRun.issues().begin(), arrayRun.issues().end(), [](const ModelIssue &issue) {
+        return issue.message == "NA cannot be broadcast to an array";
+    }));
 }
 
 void TestSimulation::npvFunction()

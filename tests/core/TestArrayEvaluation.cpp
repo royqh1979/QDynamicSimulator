@@ -538,11 +538,14 @@ void TestArrayEvaluation::conditionsAndErrors()
     QVERIFY(third == fourth);
 
     context.scope = {{"location", "n"}, {}, "result", 0};
-    setArray("a", {"location", "n"}, {3, 2}, {1.0, missingValue(), 3.0, 4.0, 5.0, 6.0});
-    expectArray(evaluate("A = :NA:"), {"location", "n"}, {3, 2}, {0.0, 1.0, 0.0, 0.0, 0.0, 0.0});
-    expectArray(evaluate("IF N = 2 THEN :NA: ELSE A"), {"location", "n"}, {3, 2},
-        {1.0, missingValue(), 3.0, missingValue(), 5.0, missingValue()});
-    QVERIFY(!evaluate("A + 1").value);
+    setArray("a", {"location", "n"}, {3, 2}, {1.0, 2.0, 3.0, 4.0, 5.0, 6.0});
+    expectArray(evaluate("A = :NA:"), {"location", "n"}, {3, 2}, {0.0, 0.0, 0.0, 0.0, 0.0, 0.0});
+    expectArray(evaluate("A + 1"), {"location", "n"}, {3, 2}, {2.0, 3.0, 4.0, 5.0, 6.0, 7.0});
+    QVERIFY(!evaluate("A + :NA:").value);
+    QVERIFY(!evaluate(":NA: + A").value);
+    const EvaluationResult broadcastMissing = evaluate("IF N = 2 THEN :NA: ELSE A");
+    QVERIFY(!broadcastMissing.value);
+    QCOMPARE(broadcastMissing.error, QStringLiteral("NA cannot be broadcast to an array"));
 }
 
 } // namespace

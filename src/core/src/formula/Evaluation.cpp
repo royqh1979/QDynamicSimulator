@@ -22,17 +22,6 @@ namespace qds::core {
 
 constexpr int maximumRandomAttempts = 2000;
 
-bool containsMissingValue(const Value &value)
-{
-    if (const auto *scalar = std::get_if<double>(&value))
-        return isMissingValue(*scalar);
-    for (const double item : std::get<ArrayValue>(value).values()) {
-        if (isMissingValue(item))
-            return true;
-    }
-    return false;
-}
-
 void processDelayBatchBoundary(DelayBatchState &state, double time, double size, double duration)
 {
     state.outputAmount = 0.0;
@@ -850,8 +839,11 @@ private:
             shape.push_back(dimension->elements.size());
         }
         const std::size_t count = elementCount(shape);
-        if (const auto *scalar = std::get_if<double>(&value))
+        if (const auto *scalar = std::get_if<double>(&value)) {
+            if (isMissingValue(*scalar))
+                return failure(&node, "NA cannot be broadcast to an array");
             return success(ArrayValue {dimensions, shape, QVector<double>(count, *scalar)});
+        }
 
         const ArrayValue &input = *arrayOf(value);
         if (!validArray(input) || input.dimensions().size() > dimensions.size()) {
@@ -885,11 +877,15 @@ private:
     }
 
     template <typename Operation>
-    EvaluationResult elementwise(const Value &left, const Value &right, const FormulaNode &node, Operation operation)
+    EvaluationResult elementwise(const Value &left, const Value &right, const FormulaNode &node, Operation operation,
+        bool allowMissing = false)
     {
         if (const auto *lhs = std::get_if<double>(&left)) {
-            if (const auto *rhs = std::get_if<double>(&right))
+            if (const auto *rhs = std::get_if<double>(&right)) {
+                if (!allowMissing && (isMissingValue(*lhs) || isMissingValue(*rhs)))
+                    return failure(&node, "NA is not supported by this operation");
                 return success(operation(*lhs, *rhs));
+            }
         }
         QVector<QString> dimensions = m_context.scope.indices.isEmpty()
             ? m_context.scope.dimensions : QVector<QString> {};
@@ -901,7 +897,8 @@ private:
         }
         const auto *leftScalar = std::get_if<double>(&left);
         const auto *rightScalar = std::get_if<double>(&right);
-        if ((leftScalar && arrayOf(right)) || (rightScalar && arrayOf(left))) {
+        if ((leftScalar && arrayOf(right) && (allowMissing || !isMissingValue(*leftScalar)))
+            || (rightScalar && arrayOf(left) && (allowMissing || !isMissingValue(*rightScalar)))) {
             const Value &arrayValue = leftScalar ? right : left;
             EvaluationResult arrayResult = broadcast(arrayValue, dimensions, node);
             if (!arrayResult.value)
@@ -933,8 +930,11 @@ private:
     template <typename Operation>
     EvaluationResult elementwise(const Value &input, const FormulaNode &node, Operation operation)
     {
-        if (const auto *scalar = std::get_if<double>(&input))
+        if (const auto *scalar = std::get_if<double>(&input)) {
+            if (isMissingValue(*scalar))
+                return failure(&node, "NA is not supported by this operation");
             return success(operation(*scalar));
+        }
         EvaluationResult value = broadcast(input, m_context.scope.dimensions.isEmpty() || !m_context.scope.indices.isEmpty()
                 ? arrayOf(input)->dimensions() : m_context.scope.dimensions, node);
         if (!value.value)
@@ -957,12 +957,9 @@ private:
         case UnaryOperator::Positive:
             return operand;
         case UnaryOperator::Negative:
-            if (containsMissingValue(*operand.value))
-                return failure(&node, "NA is not supported by unary negation");
             return elementwise(*operand.value, node, [](double value) { return -value; });
         case UnaryOperator::Not:
-            if (containsMissingValue(*operand.value))
-                return failure(&node, "NA is not supported by logical NOT");
+            return elementwise(*operand.value, node, [](double value) { return truth(value) ? 0.0 : 1.0; });
             return elementwise(*operand.value, node, [](double value) { return truth(value) ? 0.0 : 1.0; });
         case UnaryOperator::Transpose:
             break;
@@ -976,19 +973,16 @@ private:
         if (!left.value)
             return left;
         const bool equality = node.op() == BinaryOperator::Equal || node.op() == BinaryOperator::NotEqual;
-        if (!equality && containsMissingValue(*left.value))
-            return failure(&node, "NA is not supported by this operator");
-        if (const auto *scalar = std::get_if<double>(&*left.value)) {
-            if (node.op() == BinaryOperator::And && !truth(*scalar))
+        const auto *leftScalar = std::get_if<double>(&*left.value);
+        if (leftScalar) {
+            if (node.op() == BinaryOperator::And && !truth(*leftScalar))
                 return success(0.0);
-            if (node.op() == BinaryOperator::Or && truth(*scalar))
+            if (node.op() == BinaryOperator::Or && truth(*leftScalar))
                 return success(1.0);
         }
         EvaluationResult right = evaluate(node.right());
         if (!right.value)
             return right;
-        if (!equality && containsMissingValue(*right.value))
-            return failure(&node, "NA is not supported by this operator");
         return elementwise(*left.value, *right.value, node, [&node](double lhs, double rhs) {
             switch (node.op()) {
             case BinaryOperator::Power: return vensimPower(lhs, rhs);
@@ -1012,16 +1006,17 @@ private:
             case BinaryOperator::Or: return truth(lhs) || truth(rhs) ? 1.0 : 0.0;
             }
             return std::numeric_limits<double>::quiet_NaN();
-        });
+        }, equality);
     }
 
     EvaluationResult select(const Value &condition, const FormulaNode *thenNode, const FormulaNode *elseNode,
         const FormulaNode &node)
     {
-        if (containsMissingValue(condition))
-            return failure(&node, "NA is not supported as a condition");
-        if (const auto *scalar = std::get_if<double>(&condition))
+        if (const auto *scalar = std::get_if<double>(&condition)) {
+            if (isMissingValue(*scalar))
+                return failure(&node, "NA is not supported as a condition");
             return evaluate(truth(*scalar) ? thenNode : elseNode);
+        }
         EvaluationResult thenValue = evaluate(thenNode);
         if (!thenValue.value)
             return thenValue;
@@ -3528,9 +3523,6 @@ private:
                 value = evaluate(node.argument(position));
             if (!value.value)
                 return value;
-            const bool missingAllowed = position == 2 && (id == FunctionId::Xidz || id == FunctionId::VectorSelect);
-            if (!missingAllowed && containsMissingValue(*value.value))
-                return failure(&node, "NA is not supported by this function argument");
             arguments.push_back(std::move(*value.value));
         }
         if (id == FunctionId::VectorElmMap)

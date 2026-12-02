@@ -71,7 +71,7 @@ isMissingValue(value)
 
 不自行发明一套覆盖所有函数的“NA 代数”：
 
-1. 字面量、赋值、数组元素、IF THEN ELSE 被选分支和 Run 历史必须原样保留 missingValue。
+1. 字面量、标量赋值和 IF THEN ELSE 被选分支必须原样保留 missingValue，Run 历史按原值保存。禁止把标量 NA 广播成数组；在 `broadcast()` 边界明确报错，不生成广播数组，也不对 ArrayValue 做逐元素 NA 预扫描。
 2. `=`/`<>` 必须支持官方示例中的 `data = :NA:`：两个 NA 相等；NA 与普通数值不相等。
 3. 普通仿真函数是否接受、传播或返回 NA，按函数签名和官方协议逐项审计。未审计函数收到 NA 时明确报错，不得把 `-2^109` 当作普通大数产生貌似合理的结果。
 4. Data 方程的“输入不可用”与普通仿真算术分开处理。派生 Data 在输入不完整时按 Data 可用性协议不形成结果，而不是对哨兵做普通算术。
@@ -207,8 +207,9 @@ Data 在模型/视图中映射为 aux。原始序列、Data 类型和取数策�
 ### 阶段 A：NA 基础
 
 - 引入统一 missingValue，迁移 `:NA:` 和 Queue 开放边界。
-- 覆盖标量/数组、等值判断、IF、普通 NaN 区分、QDS/MDL、Run 历史和 SDXorg NA 黄金文件。
-- Profile 基础标量/数组 INTEG，确认哨兵判断没有进入无 NA 热路径或造成稳定回退。
+- 覆盖标量、数组等值、NA 广播拒绝、IF、普通 NaN 区分、QDS/MDL、Run 历史和 SDXorg NA 黄金文件。
+- NA 检查归入 `elementwise` 既有标量快速路径：二元保留原嵌套结构并在标量—标量内层分支判断；标量—数组中的 NA 跳过快速路径并由 broadcast 拒绝。一元入口直接使用已有 double；等值比较显式放行，数组不做 NA 预扫描，不在调用点复制检查逻辑。
+- Profile 基础标量/数组 INTEG 和普通内置函数，确认哨兵判断没有造成稳定回退；同时记录调用次数、分配和 checksum。
 
 ### 阶段 B：DataVariable 与原始序列
 
