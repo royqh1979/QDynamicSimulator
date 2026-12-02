@@ -170,6 +170,29 @@ private:
     std::size_t m_state;
 };
 
+class ArrayShiftNode final : public BoundCallNode
+{
+public:
+    ArrayShiftNode(QString nameKey, std::size_t state, EntityId target, StateSlot targetSlot,
+        std::vector<std::unique_ptr<FormulaNode>> arguments, SourceSpan span)
+        : BoundCallNode(CallTargetKind::Builtin, FunctionStateKind::ArrayShift, std::move(nameKey),
+            std::move(arguments), span)
+        , m_state(state)
+        , m_target(target)
+        , m_targetSlot(targetSlot)
+    {
+    }
+
+    std::size_t state() const { return m_state; }
+    EntityId target() const { return m_target; }
+    StateSlot targetSlot() const { return m_targetSlot; }
+
+private:
+    std::size_t m_state;
+    EntityId m_target;
+    StateSlot m_targetSlot;
+};
+
 class ConveyorStateNode final : public BoundCallNode
 {
 public:

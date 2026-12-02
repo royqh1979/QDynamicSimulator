@@ -1,6 +1,7 @@
 #include <core/MacroExpansion.h>
 
 #include <core/Identifier.h>
+#include <core/formula/Function.h>
 
 #include <QSet>
 
@@ -60,6 +61,7 @@ QString signatureKey(const MacroSignature &signature)
 
 struct ExpansionContext {
     QHash<QString, EntityId> locals;
+    QHash<QString, QString> writableTargets;
 };
 
 class MacroExpander
@@ -217,6 +219,44 @@ private:
         return nullptr;
     }
 
+    QString writableTargetName(const FormulaNode *node, const ExpansionContext &context) const
+    {
+        if (!node || node->kind() != FormulaNodeKind::Reference)
+            return {};
+        const auto *reference = static_cast<const ReferenceNode *>(node);
+        const auto alias = context.writableTargets.constFind(reference->nameKey());
+        if (alias != context.writableTargets.constEnd())
+            return alias.value();
+        if (context.locals.contains(reference->nameKey()))
+            return {};
+        return reference->nameKey();
+    }
+
+    std::unique_ptr<FormulaNode> expandArrayShiftTarget(const FormulaNode *node, const ExpansionContext &context)
+    {
+        if (node && node->kind() == FormulaNodeKind::Reference) {
+            const QString target = writableTargetName(node, context);
+            if (!target.isEmpty())
+                return std::make_unique<ReferenceNode>(target, node->span());
+        }
+        if (node && node->kind() == FormulaNodeKind::Subscript) {
+            const auto *subscript = static_cast<const SubscriptNode *>(node);
+            const QString target = writableTargetName(subscript->target(), context);
+            if (!target.isEmpty()) {
+                std::vector<std::unique_ptr<FormulaNode>> indices;
+                indices.reserve(subscript->indexCount());
+                for (std::size_t position = 0; position < subscript->indexCount(); ++position)
+                    indices.push_back(expandNode(subscript->index(position), context));
+                QVector<bool> reductions;
+                for (std::size_t position = 0; position < subscript->indexCount(); ++position)
+                    reductions.push_back(subscript->isReduction(position));
+                return std::make_unique<SubscriptNode>(std::make_unique<ReferenceNode>(target, subscript->target()->span()),
+                    std::move(indices), node->span(), std::move(reductions));
+            }
+        }
+        return expandNode(node, context);
+    }
+
     std::unique_ptr<FormulaNode> expandCall(const CallNode &node, const ExpansionContext &context)
     {
         const MacroDefinition *macro = m_document.findMacro(node.nameKey(), int(node.argumentCount()),
@@ -226,8 +266,13 @@ private:
             std::vector<std::unique_ptr<FormulaNode>> outputs;
             arguments.reserve(node.argumentCount());
             outputs.reserve(node.outputCount());
-            for (std::size_t position = 0; position < node.argumentCount(); ++position)
-                arguments.push_back(expandNode(node.argument(position), context));
+            const FunctionSignature *signature = findFunctionSignature(node.nameKey());
+            for (std::size_t position = 0; position < node.argumentCount(); ++position) {
+                if (position == 0 && signature && signature->stateKind == FunctionStateKind::ArrayShift)
+                    arguments.push_back(expandArrayShiftTarget(node.argument(position), context));
+                else
+                    arguments.push_back(expandNode(node.argument(position), context));
+            }
             for (std::size_t position = 0; position < node.outputCount(); ++position)
                 outputs.push_back(expandNode(node.output(position), context));
             return std::make_unique<CallNode>(node.nameKey(), std::move(arguments), std::move(outputs), node.span());
@@ -248,6 +293,9 @@ private:
             ExpandedVariable &variable = appendVariable(prefix + parameter.displayName());
             const EntityId id = variable.id();
             if (position < node.argumentCount()) {
+                const QString writableTarget = writableTargetName(node.argument(position), context);
+                if (!writableTarget.isEmpty())
+                    instance.writableTargets.insert(parameter.nameKey(), writableTarget);
                 Formula argument {QString(), expandNode(node.argument(position), context), {}};
                 m_model.find(id)->m_formula = std::move(argument);
             } else {

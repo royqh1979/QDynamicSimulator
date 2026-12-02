@@ -412,6 +412,12 @@ bool checkStatefulPlacement(const Formula &formula, EntityId owner, SimulationCo
             return false;
         }
     }
+    if (hasCallNamed(root, QStringLiteral("shift_if_true"))) {
+        if (!call || call->nameKey() != "shift_if_true") {
+            addIssue(result, owner, "SHIFT IF TRUE must be the whole equation", "invalid-array-shift-placement", root->span());
+            return false;
+        }
+    }
     if (hasCallNamed(root, QStringLiteral("integ")) || hasCallNamed(root, QStringLiteral("integr"))) {
         const FunctionSignature *signature = call ? findFunctionSignature(call->nameKey()) : nullptr;
         if (!signature || signature->id != FunctionId::Integ) {
@@ -1080,7 +1086,9 @@ public:
                     return false;
                 CompiledArrayElementFormula compiledEntry;
                 compiledEntry.indices = entry.indices();
+                m_inElementEquation = true;
                 compiledEntry.formula = compileFormula(entry.formula());
+                m_inElementEquation = false;
                 if (!checkFormula(entry.formula(), compiledEntry.formula, element.id(), result))
                     return false;
                     compiled.elements.push_back(std::move(compiledEntry));
@@ -1090,6 +1098,7 @@ public:
         m_plan.m_delaySlots = m_delaySlots;
         m_plan.m_cachedValueSlots = m_cachedValueSlots;
         m_plan.m_integratedStateSlots = m_integratedStateSlots;
+        m_plan.m_arrayShiftSlots = m_arrayShiftSlots;
         m_plan.m_conveyorSlots = m_conveyorSlots;
         m_plan.m_queueSlots = m_queueSlots;
         return true;
@@ -1128,6 +1137,55 @@ private:
         m_plan.m_integratedStates.back().call = compiled.get();
         if (kind == IntegratedStateKind::Integral)
             m_integralOwners.insert(m_owner);
+        return compiled;
+    }
+
+    std::unique_ptr<ArrayShiftNode> arrayShift(QString nameKey,
+        std::vector<std::unique_ptr<FormulaNode>> arguments, SourceSpan span)
+    {
+        if (arguments.size() != 5 || m_inElementEquation) {
+            addIssue(*m_result, m_owner, "SHIFT IF TRUE requires an apply-to-all equation",
+                "invalid-array-shift-placement", span);
+            return nullptr;
+        }
+        const FormulaNode *selection = arguments[0].get();
+        const FormulaNode *root = selection;
+        if (root && root->kind() == FormulaNodeKind::Subscript)
+            root = static_cast<const SubscriptNode *>(root)->target();
+        const auto *reference = root && root->kind() == FormulaNodeKind::Reference
+            ? static_cast<const BoundReferenceNode *>(root) : nullptr;
+        const EntityId target = reference && reference->targetKind() == ReferenceTargetKind::ModelVariable
+            ? reference->entityId() : EntityId {0};
+        const ExpandedVariable *definition = target ? m_model.findByName(reference->nameKey()) : nullptr;
+        const auto targetLayout = m_plan.m_arrayLayouts.constFind(target);
+        const bool integrated = definition && definition->kind() != ElementKind::Stock
+            && (hasCallNamed(definition->formula().root(), QStringLiteral("integ"))
+                || hasCallNamed(definition->formula().root(), QStringLiteral("integr")));
+        if (!definition || (definition->kind() != ElementKind::Stock && !integrated)
+            || targetLayout == m_plan.m_arrayLayouts.constEnd() || targetLayout->shape().isEmpty()) {
+            addIssue(*m_result, m_owner, "SHIFT IF TRUE requires a Stock or INTEG array target",
+                "invalid-array-shift-target", span);
+            return nullptr;
+        }
+        if (m_arrayShiftTargets.contains(target)) {
+            addIssue(*m_result, m_owner, "Multiple SHIFT IF TRUE calls write the same target",
+                "duplicate-array-shift-target", span);
+            return nullptr;
+        }
+        if (m_arrayCount > std::numeric_limits<std::size_t>::max() - m_arrayShiftSlots) {
+            addIssue(*m_result, m_owner, "Array shift state size overflows storage", "simulation-state-overflow", span);
+            return nullptr;
+        }
+        m_arrayShiftTargets.insert(target);
+        const std::size_t index = m_plan.m_arrayShifts.size();
+        const std::size_t base = m_arrayShiftSlots;
+        m_arrayShiftSlots += m_arrayCount;
+        m_plan.m_arrayShifts.push_back({m_owner, target, nullptr, m_plan.m_stateSlots.value(m_owner),
+            m_plan.m_stateSlots.value(target), integrated, m_arrayCount, base, m_dimensions, m_shape,
+            targetLayout->dimensions(), targetLayout->shape()});
+        auto compiled = std::make_unique<ArrayShiftNode>(std::move(nameKey), index, target,
+            m_plan.m_stateSlots.value(target), std::move(arguments), span);
+        m_plan.m_arrayShifts.back().call = compiled.get();
         return compiled;
     }
 
@@ -1353,6 +1411,11 @@ private:
                     m_previousCalls.push_back(compiled.get());
                 return compiled;
             }
+            if (signature->stateKind == FunctionStateKind::ArrayShift) {
+                if (id == FunctionId::ShiftIfTrue)
+                    return arrayShift(node.nameKey(), std::move(arguments), node.span());
+                return nullptr;
+            }
             if (signature->stateKind == FunctionStateKind::IntegratedState) {
                 switch (id) {
                 case FunctionId::Integ:
@@ -1530,14 +1593,17 @@ private:
     SimulationCompileResult *m_result = nullptr;
     EntityId m_owner = 0;
     QSet<EntityId> m_integralOwners;
+    QSet<EntityId> m_arrayShiftTargets;
     QHash<EntityId, std::size_t> m_queueOwners;
     bool m_requiresSplitScheduling = false;
+    bool m_inElementEquation = false;
     QVector<QString> m_dimensions;
     QVector<std::size_t> m_shape;
     std::size_t m_arrayCount = 1;
     std::size_t m_delaySlots = 0;
     std::size_t m_cachedValueSlots = 0;
     std::size_t m_integratedStateSlots = 0;
+    std::size_t m_arrayShiftSlots = 0;
     std::size_t m_conveyorSlots = 0;
     std::size_t m_queueSlots = 0;
     QVector<const CachedValueNode *> m_initialCalls;
@@ -1937,6 +2003,7 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
     integratedState.inputs.resize(m_plan.m_integratedStateSlots);
     integratedState.averageTimes.resize(m_plan.m_integratedStateSlots);
     integratedState.initialized.fill(false, m_plan.m_integratedStateSlots);
+    QVector<double> arrayShiftOutputs(m_plan.m_arrayShiftSlots, 0.0);
     ConveyorRunState conveyorState;
     conveyorState.levels.resize(m_plan.m_conveyorSlots);
     conveyorState.inputs.resize(m_plan.m_conveyorSlots);
@@ -1963,6 +2030,7 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
     QVector<DelayPlan> delayPlans = m_plan.m_delays;
     QVector<ConveyorStatePlan> conveyorPlans = m_plan.m_conveyors;
     QVector<QueueStatePlan> queuePlans = m_plan.m_queues;
+    QVector<ArrayShiftPlan> arrayShiftPlans = m_plan.m_arrayShifts;
     QVector<CachedValuePlan> cachedValuePlans = m_plan.m_cachedValues;
     QVector<IntegratedStatePlan> integratedStatePlans = m_plan.m_integratedStates;
     for (const EntityId id : m_plan.m_outputOnly) {
@@ -2021,6 +2089,8 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
     context.cachedValues = &cachedValueState.values;
     context.cachedValueInitialized = &cachedValueState.initialized;
     context.integratedStatePlans = &integratedStatePlans;
+    context.arrayShiftPlans = &arrayShiftPlans;
+    context.arrayShiftOutputs = &arrayShiftOutputs;
     context.integratedStateValues = &integratedState.values;
     context.integratedStateInputs = &integratedState.inputs;
     context.integratedStateAverageTimes = &integratedState.averageTimes;
@@ -2398,6 +2468,148 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
         }
         return std::nullopt;
     };
+    const auto advanceArrayShifts = [&](VariableState &targetValues, IntegratedStateState &targetIntegrated)
+        -> std::optional<ModelIssue> {
+        for (const ArrayShiftPlan &plan : arrayShiftPlans) {
+            if (!plan.call)
+                return ModelIssue {plan.owner, IssueSeverity::Error, "Array shift is not bound", "simulation-evaluation", {}};
+            const ExpandedVariable *owner = m_plan.m_model.find(plan.owner);
+            if (!owner)
+                return ModelIssue {plan.owner, IssueSeverity::Error, "Array shift owner no longer exists",
+                    "missing-simulation-variable", {}};
+            auto *target = std::get_if<ArrayValue>(&targetValues.value(plan.targetSlot));
+            if (!target || !ArrayStorage::sameLayout(target->dimensions(), target->shape(),
+                    plan.targetDimensions, plan.targetShape))
+                return ModelIssue {plan.owner, IssueSeverity::Error, "Invalid SHIFT IF TRUE target layout",
+                    "invalid-array-shift-target", {}};
+            const IntegratedStatePlan *integrated = nullptr;
+            if (plan.targetIntegrated) {
+                for (const IntegratedStatePlan &candidate : integratedStatePlans) {
+                    if (candidate.owner == plan.target && candidate.call
+                        && candidate.call->integratedStateKind() == IntegratedStateKind::Integral) {
+                        integrated = &candidate;
+                        break;
+                    }
+                }
+                if (!integrated || integrated->count != target->values().size())
+                    return ModelIssue {plan.owner, IssueSeverity::Error, "Invalid INTEG shift target state",
+                        "invalid-array-shift-target", {}};
+            }
+            context.scope = {plan.dimensions, {}, owner->nameKey()};
+            ArraySelectionResult selection = resolveArraySelection(plan.call->argument(0), *target, context);
+            if (!selection.error.isEmpty())
+                return ModelIssue {plan.owner, IssueSeverity::Error, selection.error, "simulation-evaluation",
+                    selection.errorSpan};
+            if (!selection.valid)
+                return ModelIssue {plan.owner, IssueSeverity::Error, "Invalid SHIFT IF TRUE target selection",
+                    "invalid-array-shift-target", plan.call->argument(0)->span()};
+            QVector<QString> selectedDimensions;
+            QVector<std::size_t> selectedShape;
+            const std::size_t lastDimension = plan.targetShape.size() - 1;
+            for (std::size_t position = 0; position < lastDimension; ++position) {
+                const ArraySelectionItem &item = selection.selections[position];
+                if (!item.preserve)
+                    continue;
+                selectedDimensions.push_back(plan.targetDimensions[position]);
+                selectedShape.push_back(item.end - item.begin + 1);
+            }
+            if (!ArrayStorage::compatibleDimensions(selectedDimensions, selectedShape, plan.dimensions, plan.shape))
+                return ModelIssue {plan.owner, IssueSeverity::Error, "SHIFT IF TRUE output dimensions do not match the target",
+                    "invalid-array-shift-target", plan.call->argument(0)->span()};
+
+            EvaluationResult condition = evaluateFormula(plan.call->argument(1), context);
+            if (!condition.value)
+                return ModelIssue {plan.owner, IssueSeverity::Error, condition.error, "simulation-evaluation", condition.errorSpan};
+            EvaluationResult size = evaluateFormula(plan.call->argument(2), context);
+            if (!size.value)
+                return ModelIssue {plan.owner, IssueSeverity::Error, size.error, "simulation-evaluation", size.errorSpan};
+            EvaluationResult accum = evaluateFormula(plan.call->argument(3), context);
+            if (!accum.value)
+                return ModelIssue {plan.owner, IssueSeverity::Error, accum.error, "simulation-evaluation", accum.errorSpan};
+            EvaluationResult inval = evaluateFormula(plan.call->argument(4), context);
+            if (!inval.value)
+                return ModelIssue {plan.owner, IssueSeverity::Error, inval.error, "simulation-evaluation", inval.errorSpan};
+
+            const QVector<std::size_t> targetStrides = ArrayStorage::strides(plan.targetShape);
+            QVector<double> *editable = nullptr;
+            for (std::size_t flat = 0; flat < plan.count; ++flat) {
+                const QVector<std::size_t> indices = ArrayStorage::coordinates(flat, plan.shape);
+                context.scope = {plan.dimensions, indices, owner->nameKey(), flat};
+                ModelIssue issue;
+                const auto conditionValue = evaluatedScalar(condition, plan.dimensions, indices, plan.owner, issue);
+                if (!conditionValue)
+                    return issue;
+                const auto sizeValue = evaluatedScalar(size, plan.dimensions, indices, plan.owner, issue);
+                if (!sizeValue)
+                    return issue;
+                const auto accumValue = evaluatedScalar(accum, plan.dimensions, indices, plan.owner, issue);
+                if (!accumValue)
+                    return issue;
+                const auto invalValue = evaluatedScalar(inval, plan.dimensions, indices, plan.owner, issue);
+                if (!invalValue)
+                    return issue;
+                if (!std::isfinite(*conditionValue) || !std::isfinite(*sizeValue) || !std::isfinite(*accumValue)
+                    || !std::isfinite(*invalValue))
+                    return ModelIssue {plan.owner, IssueSeverity::Error, "Invalid SHIFT IF TRUE runtime parameters",
+                        "simulation-evaluation", plan.call->span()};
+                arrayShiftOutputs[plan.base + flat] = 0.0;
+                if (*conditionValue == 0.0)
+                    continue;
+                if (*sizeValue < 1.0 || std::floor(*sizeValue) != *sizeValue)
+                    return ModelIssue {plan.owner, IssueSeverity::Error, "SHIFT IF TRUE size must be a positive integer",
+                        "invalid-array-shift-size", plan.call->argument(2)->span()};
+                selection = resolveArraySelection(plan.call->argument(0), *target, context);
+                if (!selection.error.isEmpty())
+                    return ModelIssue {plan.owner, IssueSeverity::Error, selection.error, "simulation-evaluation",
+                        selection.errorSpan};
+                if (!selection.valid)
+                    return ModelIssue {plan.owner, IssueSeverity::Error, "Invalid SHIFT IF TRUE target selection",
+                        "invalid-array-shift-target", plan.call->argument(0)->span()};
+                std::size_t start = 0;
+                for (std::size_t position = 0; position < lastDimension; ++position) {
+                    ArraySelectionItem item = selection.selections[position];
+                    if (item.preserve) {
+                        const int ownerPosition = plan.dimensions.indexOf(plan.targetDimensions[position]);
+                        if (ownerPosition < 0)
+                            return ModelIssue {plan.owner, IssueSeverity::Error, "Invalid SHIFT IF TRUE outer dimension",
+                                "invalid-array-shift-target", plan.call->argument(0)->span()};
+                        const std::size_t coordinate = indices[ownerPosition];
+                        if (coordinate < item.begin || coordinate > item.end)
+                            return ModelIssue {plan.owner, IssueSeverity::Error, "SHIFT IF TRUE target is out of range",
+                                "invalid-array-shift-target", plan.call->argument(0)->span()};
+                        item.begin = coordinate;
+                    }
+                    start += item.begin * targetStrides[position];
+                }
+                const std::size_t first = selection.selections[lastDimension].begin;
+                const std::size_t count = static_cast<std::size_t>(*sizeValue);
+                if (first > plan.targetShape[lastDimension] || count > plan.targetShape[lastDimension] - first)
+                    return ModelIssue {plan.owner, IssueSeverity::Error, "SHIFT IF TRUE size exceeds the rightmost dimension",
+                        "invalid-array-shift-size", plan.call->argument(2)->span()};
+                start += first;
+                if (!editable)
+                    editable = &target->values();
+                const std::size_t end = start + count;
+                const double removed = (*editable)[end - 1];
+                const bool accumulate = *accumValue != 0.0;
+                for (std::size_t index = end; index-- > start + 1;) {
+                    if (accumulate && index == end - 1)
+                        (*editable)[index] += (*editable)[index - 1];
+                    else
+                        (*editable)[index] = (*editable)[index - 1];
+                }
+                (*editable)[start] = *invalValue;
+                if (integrated) {
+                    for (std::size_t index = start; index < end; ++index)
+                        targetIntegrated.values[integrated->base + index] = (*editable)[index];
+                }
+                if (!accumulate)
+                    arrayShiftOutputs[plan.base + flat] = removed;
+            }
+        }
+        context.scope = {};
+        return std::nullopt;
+    };
     const auto integratedRates = [&]() -> IntegratedRateResult {
         IntegratedRateResult result;
         const std::size_t count = integratedStatePlans.isEmpty() ? 0
@@ -2729,6 +2941,8 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
         if (const auto issue = advancePreviousValues())
             return failEvaluation(*issue);
         if (const auto issue = advanceQueues(nextQueues, dt))
+            return failEvaluation(*issue);
+        if (const auto issue = advanceArrayShifts(nextValues, nextIntegrated))
             return failEvaluation(*issue);
         if (hasIntegratedValues) {
             std::swap(values.base, nextValues.base);

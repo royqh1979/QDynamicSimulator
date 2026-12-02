@@ -231,6 +231,8 @@ EvaluationContext &EvaluationContext::operator=(EvaluationContext &&other) noexc
     cachedValues = other.cachedValues;
     cachedValueInitialized = other.cachedValueInitialized;
     integratedStatePlans = other.integratedStatePlans;
+    arrayShiftPlans = other.arrayShiftPlans;
+    arrayShiftOutputs = other.arrayShiftOutputs;
     integratedStateValues = other.integratedStateValues;
     integratedStateInputs = other.integratedStateInputs;
     integratedStateAverageTimes = other.integratedStateAverageTimes;
@@ -286,6 +288,8 @@ EvaluationContext EvaluationContext::derive() const
     result.cachedValues = cachedValues;
     result.cachedValueInitialized = cachedValueInitialized;
     result.integratedStatePlans = integratedStatePlans;
+    result.arrayShiftPlans = arrayShiftPlans;
+    result.arrayShiftOutputs = arrayShiftOutputs;
     result.integratedStateValues = integratedStateValues;
     result.integratedStateInputs = integratedStateInputs;
     result.integratedStateAverageTimes = integratedStateAverageTimes;
@@ -960,32 +964,37 @@ private:
         return success(ArrayValue {dimensions, shape, std::move(values)});
     }
 
-    EvaluationResult subscript(const SubscriptNode &node, bool fullLastDimension = false)
+public:
+    ArraySelectionResult selectArray(const FormulaNode *target, const ArrayValue &input, bool fullLastDimension)
     {
-        EvaluationResult target = evaluate(node.target());
-        if (!target.value)
-            return target;
-        const ArrayValue *input = arrayOf(*target.value);
-        if (!input)
-            return failure(&node, "Subscript target is not an array");
-        if (node.indexCount() > input->dimensions().size())
-            return failure(&node, "Too many array subscripts");
-
-        struct Selection {
-            std::size_t begin = 0;
-            std::size_t end = 0;
-            bool preserve = false;
-        };
-        QVector<Selection> selections(input->dimensions().size());
-        for (std::size_t position = 0; position < selections.size(); ++position) {
-            selections[position].end = input->shape()[position] - 1;
-            selections[position].preserve = true;
+        ArraySelectionResult result;
+        result.selections.resize(input.dimensions().size());
+        for (std::size_t position = 0; position < result.selections.size(); ++position) {
+            result.selections[position].end = input.shape()[position] - 1;
+            result.selections[position].preserve = true;
         }
+        if (target->kind() == FormulaNodeKind::Reference)
+            return result;
+        if (target->kind() != FormulaNodeKind::Subscript) {
+            result.error = QStringLiteral("Array selection target is not a reference or subscript");
+            result.errorSpan = target->span();
+            return result;
+        }
+        const auto &node = *static_cast<const SubscriptNode *>(target);
+        if (node.indexCount() > input.dimensions().size()) {
+            result.error = QStringLiteral("Too many array subscripts");
+            result.errorSpan = node.span();
+            return result;
+        }
+        const auto invalid = [&result] {
+            result.valid = false;
+            return result;
+        };
         for (std::size_t position = 0; position < node.indexCount(); ++position) {
-            Selection selection {0, input->shape()[position] - 1, false};
+            ArraySelectionItem selection {0, input.shape()[position] - 1, false};
             if (fullLastDimension && position + 1 == node.indexCount()) {
                 selection.preserve = true;
-                selections[position] = selection;
+                result.selections[position] = selection;
                 continue;
             }
             const FormulaNode *indexNode = node.index(position);
@@ -994,17 +1003,23 @@ private:
             } else if (indexNode->kind() == FormulaNodeKind::Range) {
                 const auto *range = static_cast<const RangeNode *>(indexNode);
                 EvaluationResult first = evaluate(range->begin());
+                if (!first.value) {
+                    result.error = first.error;
+                    result.errorSpan = first.errorSpan;
+                    return result;
+                }
                 EvaluationResult last = evaluate(range->end());
-                if (!first.value)
-                    return first;
-                if (!last.value)
-                    return last;
+                if (!last.value) {
+                    result.error = last.error;
+                    result.errorSpan = last.errorSpan;
+                    return result;
+                }
                 const auto *begin = std::get_if<double>(&*first.value);
                 const auto *end = std::get_if<double>(&*last.value);
-                if (!begin || !end || !subscriptIndex(*begin, input->shape()[position], selection.begin)
-                    || !subscriptIndex(*end, input->shape()[position], selection.end)
+                if (!begin || !end || !subscriptIndex(*begin, input.shape()[position], selection.begin)
+                    || !subscriptIndex(*end, input.shape()[position], selection.end)
                     || selection.begin > selection.end)
-                    return success(0.0);
+                    return invalid();
                 selection.preserve = true;
             } else {
                 bool resolved = false;
@@ -1014,7 +1029,7 @@ private:
                     const auto *dimensionPosition = static_cast<const DimensionPositionNode *>(indexNode);
                     if (dimensionPosition->position() == 0
                         || dimensionPosition->position() > m_context.scope.dimensions.size())
-                        return success(0.0);
+                        return invalid();
                     dimensionName = m_context.scope.dimensions[dimensionPosition->position() - 1];
                     resolved = true;
                 } else if (indexNode->kind() == FormulaNodeKind::Reference) {
@@ -1024,9 +1039,12 @@ private:
                         resolved = true;
                     } else if (referenceNode->targetKind() == ReferenceTargetKind::Unresolved) {
                         const Dimension *dimension = m_context.readDimension
-                            ? m_context.readDimension(input->dimensions()[position]) : nullptr;
-                        if (!dimension)
-                            return failure(indexNode, "Unknown array dimension: " + input->dimensions()[position]);
+                            ? m_context.readDimension(input.dimensions()[position]) : nullptr;
+                        if (!dimension) {
+                            result.error = QStringLiteral("Unknown array dimension: ") + input.dimensions()[position];
+                            result.errorSpan = indexNode->span();
+                            return result;
+                        }
                         if (referenceNode->nameKey() == dimension->nameKey) {
                             dimensionName = dimension->nameKey;
                             resolved = true;
@@ -1035,11 +1053,14 @@ private:
                             resolved = true;
                         } else if (referenceNode->nameKey().contains(QChar('.'))) {
                             EvaluationResult value = reference(*referenceNode);
-                            if (!value.value)
-                                return value;
+                            if (!value.value) {
+                                result.error = value.error;
+                                result.errorSpan = value.errorSpan;
+                                return result;
+                            }
                             const double number = *std::get_if<double>(&*value.value);
-                            if (!subscriptIndex(number, input->shape()[position], selection.begin))
-                                return success(0.0);
+                            if (!subscriptIndex(number, input.shape()[position], selection.begin))
+                                return invalid();
                             selection.end = selection.begin;
                             resolved = true;
                         }
@@ -1051,8 +1072,8 @@ private:
                         const std::size_t scopeIndex = static_cast<std::size_t>(scope - m_context.scope.dimensions.begin());
                         if (scopeIndex < m_context.scope.indices.size()) {
                             selection.begin = selection.end = m_context.scope.indices[scopeIndex];
-                            if (selection.begin >= input->shape()[position])
-                                return success(0.0);
+                            if (selection.begin >= input.shape()[position])
+                                return invalid();
                         } else {
                             preserve = true;
                         }
@@ -1062,21 +1083,41 @@ private:
                     selection.preserve = preserve;
                 } else if (!resolved) {
                     EvaluationResult value = evaluate(indexNode);
-                    if (!value.value)
-                        return value;
+                    if (!value.value) {
+                        result.error = value.error;
+                        result.errorSpan = value.errorSpan;
+                        return result;
+                    }
                     const auto *number = std::get_if<double>(&*value.value);
-                    if (!number || !subscriptIndex(*number, input->shape()[position], selection.begin))
-                        return success(0.0);
+                    if (!number || !subscriptIndex(*number, input.shape()[position], selection.begin))
+                        return invalid();
                     selection.end = selection.begin;
                 }
             }
             if (node.isReduction(position))
                 selection.preserve = true;
-            selections[position] = selection;
+            result.selections[position] = selection;
         }
+        return result;
+    }
 
+private:
+    EvaluationResult subscript(const SubscriptNode &node, bool fullLastDimension = false)
+    {
+        EvaluationResult target = evaluate(node.target());
+        if (!target.value)
+            return target;
+        const ArrayValue *input = arrayOf(*target.value);
+        if (!input)
+            return failure(&node, "Subscript target is not an array");
+        const ArraySelectionResult selected = selectArray(&node, *input, fullLastDimension);
+        if (!selected.error.isEmpty())
+            return {std::nullopt, selected.error, selected.errorSpan};
+        if (!selected.valid)
+            return success(0.0);
+        const auto &selections = selected.selections;
         const QVector<std::size_t> inputSteps = ArrayStorage::strides(input->shape());
-        const bool sliced = std::any_of(selections.begin(), selections.end(), [](const Selection &selection) {
+        const bool sliced = std::any_of(selections.begin(), selections.end(), [](const ArraySelectionItem &selection) {
             return selection.preserve;
         });
         if (!sliced) {
@@ -1834,6 +1875,8 @@ private:
                 return cachedValue(static_cast<const CachedValueNode &>(node));
             case FunctionStateKind::IntegratedState:
                 return integratedState(static_cast<const IntegratedStateNode &>(node));
+            case FunctionStateKind::ArrayShift:
+                return arrayShift(static_cast<const ArrayShiftNode &>(node));
             case FunctionStateKind::ConveyorState:
                 return conveyorState(static_cast<const ConveyorStateNode &>(node));
             case FunctionStateKind::QueueState:
@@ -2103,6 +2146,20 @@ private:
             }
             return true;
         });
+    }
+
+    EvaluationResult arrayShift(const ArrayShiftNode &node)
+    {
+        if (!m_context.arrayShiftPlans || !m_context.arrayShiftOutputs
+            || node.state() >= m_context.arrayShiftPlans->size())
+            return failure(&node, "Invalid array shift state binding");
+        const ArrayShiftPlan &plan = m_context.arrayShiftPlans->at(node.state());
+        if (m_context.scope.elementIndex >= plan.count)
+            return failure(&node, "Invalid array shift output element");
+        if (!m_context.scope.indices.isEmpty() || plan.dimensions.isEmpty())
+            return success(m_context.arrayShiftOutputs->at(plan.base + m_context.scope.elementIndex));
+        return success(ArrayValue {plan.dimensions, plan.shape,
+            m_context.arrayShiftOutputs->mid(plan.base, plan.count)});
     }
 
     EvaluationResult integratedState(const IntegratedStateNode &node)
@@ -3446,6 +3503,12 @@ bool ensureCachedValueShape(CachedValuePlan &plan, const Value &value, QVector<C
         }
         return true;
     });
+}
+
+ArraySelectionResult resolveArraySelection(const FormulaNode *target, const ArrayValue &input,
+    const EvaluationContext &context, bool fullLastDimension)
+{
+    return Evaluator(context).selectArray(target, input, fullLastDimension);
 }
 
 EvaluationResult evaluateFormula(const FormulaNode *node, const EvaluationContext &context)

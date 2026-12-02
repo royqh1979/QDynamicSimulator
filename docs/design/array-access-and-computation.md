@@ -223,7 +223,7 @@ Values = [1, 2, 3]
 
 宏在编译期静态展开，每个实参生成独立参数变量并只求值一次；形参多次出现只读取对应 StateSlot，不会重复执行实参表达式。嵌套调用使用不同展开变量，直接和间接自递归在展开期拒绝。
 
-输入参数统一采用赋值语义：实参表达式在规定求值点计算一次，所得 Value 赋给形参变量。标量复制 double；数组复制 ArrayValue 句柄。ExpandedVariable 不保存 caller 维度、assignment 目标或 owner；普通/展开公式整体求值后直接保存自身 double/ArrayValue，标量广播只发生在原始目标写入时。
+普通输入参数采用赋值语义：实参表达式在规定求值点计算一次，所得 Value 赋给形参变量。标量复制 double；数组复制 ArrayValue 句柄。ExpandedVariable 不保存 caller 维度、assignment 目标或 owner；普通/展开公式整体求值后直接保存自身 double/ArrayValue，标量广播只发生在原始目标写入时。唯一例外是 SHIFT IF TRUE 的首参数：它按可写引用别名传递调用方完整 Stock/INTEG 变量，不能复制成展开临时变量；其余参数仍按赋值语义处理。
 
 Simulation 对普通/展开公式整体求值后直接赋值完整 Value，不再由 Executor 逐元素重建数据。dimensions 和 shape 完全相同时共享整个 ArrayData；异序但维度兼容时保留目标 dimensions/shape，并按逻辑顺序重排 values。标量结果仍按目标 shape 广播，不兼容维度继续报错。只有显式元素方程使用各自的固定下标逐项执行。
 

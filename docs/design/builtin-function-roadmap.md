@@ -39,7 +39,7 @@
 | ACTIVE INITIAL | 初始化公式与运行期公式不同，初始化环处理、比较和诊断 | 已实现普通初始化/运行期协议；active eq + Delay 反馈的当前拒绝经审计属于漏判，纳入统一状态依赖重构 |
 | SINTEG | 带上下限、量化、阈值和 NA 参数的积分状态 | 可复用 IntegratedState 积分内核，但不能当普通 INTEG 忽略参数 |
 | DERIVN | N 阶数值导数需要相应历史输入、初始化和 RK 阶段规则 | 当前 CachedValue 单值槽不足；不能直接冒充普通 Delay |
-| SHIFT IF TRUE | 修改输入数组、移动最右维元素、条件与 accum 规则、整步提交 | 独立 ArrayShift；不得用 COW 复制掩盖写副作用 |
+| SHIFT IF TRUE | 已实现 Stock/INTEG 最右维移动、条件与 accum、完整 DT 提交和历史 COW | 独立 ArrayShift；宏首参数使用可写别名，重复写目标与越界明确诊断 |
 | DELAY MATERIAL / DELAY INFORMATION | 各自的物料/信息历史与可变延迟协议 | 先审计能否扩展现有 DelayPlan，不因名称含 DELAY 就直接复用 Fixed/N |
 | DELAY PROFILE | 按 Lookup 分布形成延迟输出，需要分布、历史与初始化 | 可在同一 Delay 协议上扩展，但不能伪造为固定延迟 |
 | DELAY BATCH / DELAY CONVEYOR | 均已实现：批次在制/backlog、传送带连续 Level、泄漏和整步/阶段推进 | 分别属于 QueueState/Conveyor，不是普通 Delay N |
@@ -104,7 +104,7 @@
 
 ### 阶段 3：显式副作用与离散状态
 
-1. SHIFT IF TRUE 使用独立 ArrayShift 设计，验证 Euler/RK4 中间阶段不重复移动。
+1. ~~SHIFT IF TRUE 使用独立 ArrayShift 设计~~ 已完成 Stock/INTEG、多维、宏可写别名和完整 DT 提交，Euler/RK4 中间阶段不重复移动，历史 COW 和持久化回归通过。
 2. ~~先建立 QueueState 和队列查询~~ 已完成 QUEUE FIFO、AGE AVERAGE/OLDEST/IN RANGE、开放 `:NA:` 边界、数组和整步提交；DELAY CONVEYOR 已实现连续 Level 与泄漏；DELAY BATCH 已实现单批次在制/backlog、时变参数和实际步事件提交。
 3. 队列、传送带和 Lookup 的容器下标/归约随对应容器实现，不用 ArrayValue 首元素代替。
 

@@ -63,7 +63,7 @@ INTEG 必须作为整个右端公式，initial 只进入初始化依赖，rate �
 
 它按最右维度移动数组元素，直接修改输入变量，并返回移出量；accum 非零时返回 0。参考：[SHIFT IF TRUE](https://www.vensim.com/documentation/fn_shift_if_true.html)。
 
-它不是 CachedValue、Delay 或普通 IntegratedState。应使用独立的 ArrayShiftNode/Plan，明确：
+它不是 CachedValue、Delay 或普通 IntegratedState。已使用独立的 ArrayShiftNode/Plan 实现，明确：
 
 - 输入变量的可写状态及所有权；
 - 条件成立时的移动/累积规则；
@@ -71,7 +71,7 @@ INTEG 必须作为整个右端公式，initial 只进入初始化依赖，rate �
 - 数组维度和最右维度语义；
 - Euler/RK4 阶段提交边界，避免中间阶段重复移动。
 
-不得通过复制数组掩盖副作用，也不得将其视为只读缓存。
+不得通过复制数组掩盖副作用，也不得将其视为只读缓存。普通阶段只读上一 DT 移出量，Stock/INTEG 积分完成后提交一次移动并同步发布输出；宏首参数按可写引用别名展开，INTEG 同步内部状态，重复写同一目标在编译期拒绝。可写目标、完整 DT 提交和 COW 边界见 [SHIFT IF TRUE 设计](shift-if-true.md)。
 
 ## 6. ActiveInitial：初始化专用协议
 

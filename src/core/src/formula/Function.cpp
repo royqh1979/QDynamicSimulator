@@ -111,6 +111,17 @@ constexpr FunctionDependencySpec sampleDependency {
     FunctionOutputDependency::Algebraic, false, sampleArguments.data()
 };
 
+constexpr std::array<FunctionArgumentDependency, 5> arrayShiftArguments {{
+    {FunctionArgumentPhase::Commit},
+    {FunctionArgumentPhase::Commit},
+    {FunctionArgumentPhase::Commit},
+    {FunctionArgumentPhase::Commit},
+    {FunctionArgumentPhase::Commit}
+}};
+constexpr FunctionDependencySpec arrayShiftDependency {
+    FunctionOutputDependency::StoredState, false, arrayShiftArguments.data()
+};
+
 constexpr std::array<FunctionArgumentDependency, 6> conveyorArguments {{
     {FunctionArgumentPhase::Rate},
     {FunctionArgumentPhase::Rate},
@@ -266,6 +277,7 @@ const FunctionSignature *findFunctionSignature(const QString &nameKey)
         {"marketp", {5, 5, Id::MarketP, State::None, true, 0, true}},
         {"demand_at_price", {3, 3, Id::DemandAtPrice, State::None, true, 0, true}},
         {"active_initial", {2, 2, Id::ActiveInitial, State::None, true, 0, false, activeInitialDependency}},
+        {"shift_if_true", {5, 5, Id::ShiftIfTrue, State::ArrayShift, true, 0, false, arrayShiftDependency}},
         {"delay_conveyor", {6, 6, Id::DelayConveyor, State::ConveyorState, true, 0, false, conveyorDependency}},
         {"delay_batch", {6, 6, Id::DelayBatch, State::QueueState, true, 0, false, delayBatchDependency}},
         {"queue_fifo", {5, 5, Id::QueueFifo, State::QueueState, true, 0, false, queueFifoDependency}},

@@ -18,6 +18,7 @@ cmake --build <RELEASE_BUILD_DIR> --target all-profile-targets --parallel
 <RELEASE_BUILD_DIR>/tests/profile/profile-builtins.exe 1000000 4
 <RELEASE_BUILD_DIR>/tests/profile/profile-integrated-state.exe 100 1000 16
 <RELEASE_BUILD_DIR>/tests/profile/profile-delay-batch.exe 100 1000 16
+<RELEASE_BUILD_DIR>/tests/profile/profile-array-shift.exe 100 1000 16
 <RELEASE_BUILD_DIR>/tests/profile/profile-output-parameters.exe 1000 1000
 <RELEASE_BUILD_DIR>/tests/profile/profile-lookup-state.exe 1000 1000
 <RELEASE_BUILD_DIR>/tests/profile/profile-mdl.exe 50
@@ -43,6 +44,8 @@ python tests/profile/check_random_samples.py random-samples.csv
 - [QueueState 年龄分箱与查询性能](queue-state.md)。
 - [DELAY CONVEYOR 连续 Level 与泄漏性能](conveyor.md)。
 - [DELAY BATCH 单批次事件与守恒脉冲性能](delay-batch.md)。
+- [SHIFT IF TRUE 可写数组移动与下标选择性能](array-shift.md)。
+- [ArrayShift 前后 Stock/Flow 与 INTEG 对照](array-shift-integ-flow-comparison.md)。
 - [数组堆句柄与元素访问性能](array-values.md)。
 - [逻辑行主序与已移除 Canonical 对照](array-storage.md)。
 - [ExecutionStack 固定存储性能](execution-stack.md)。
