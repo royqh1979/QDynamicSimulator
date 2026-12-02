@@ -50,8 +50,9 @@ TIME SHIFT 不属于此类，见 DataSeries。
 - INTEG/SINTEG：显式积分及带边界/量化积分；
 - FORCST/FORECAST：预测状态；
 - TREND：通过内部平均状态估计趋势；[TREND](https://www.vensim.com/documentation/fn_trend.html)。
+- NPV/NPVE：现金流累计与折现因子的离散递推，见 [NPV 协议](npv.md)。
 
-这些函数有独立的状态初值和推进规则，不是“返回缓存”或“读取历史”。INTEG/INTEGR、FORCST/FORECAST 和 TREND 已实现，使用 IntegratedStateNode/Plan，不塞进 DelayPlan，也不复用 CachedValue。IntegratedState 与 Delay 的区别在于它不按延迟语义读取历史输入，而是定义并推进自身积分状态。
+这些函数有独立的状态初值和推进规则，不是“返回缓存”或“读取历史”。INTEG/INTEGR、FORCST/FORECAST、TREND 和 NPV/NPVE 已实现，使用 IntegratedStateNode/Plan，不塞进 DelayPlan，也不复用 CachedValue。IntegratedState 与 Delay 的区别在于它不按延迟语义读取历史输入，而是定义并推进自身积分状态。NPV/NPVE 不调用通用积分器，accum 和 df 只在完整 DT 递推一次。
 
 INTEG 必须作为整个右端公式，initial 只进入初始化依赖，rate 只进入运行期依赖；其输出在运行期拓扑中与 Stock 一样作为状态断开。FORCST/TREND 各自推进内部 AV，输出仍保留当前 input 的代数依赖。Stock 与 INTEG 共用 integratedValue/weightedRate 数值内核，StockFlows 继续负责端点净速率，不维护两套 Euler/RK4 公式。
 

@@ -284,6 +284,7 @@ struct EvaluationContext {
     QVector<double> *integratedStateValues = nullptr;
     QVector<double> *integratedStateInputs = nullptr;
     QVector<double> *integratedStateAverageTimes = nullptr;
+    QVector<double> *integratedStateDiscountFactors = nullptr;
     QVector<bool> *integratedStateInitialized = nullptr;
     QVector<ConveyorStatePlan> *conveyorPlans = nullptr;
     QVector<double> *conveyorLevels = nullptr;

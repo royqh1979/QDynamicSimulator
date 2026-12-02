@@ -29,6 +29,7 @@ M1 先交付 SFD 建模、方程编辑、Euler/RK4、折线图和文件保存，
 - [状态函数依赖审计与静态执行图设计](stateful-dependencies.md)：全状态函数参数/输出审计、统一静态依赖规格、状态输出与输入采样任务及反馈断环边界。
 - [内置函数推进计划](builtin-function-roadmap.md)：当前缺口、无状态/历史/副作用/Data/Queue 分类和分阶段验证计划。
 - [简单 Vensim 函数协议](simple-vensim-functions.md)：POWER、MODULO、SUPPLY AT PRICE 的纯函数语义、运算符边界及统一验证。
+- [NPV / NPVE 离散状态协议](npv.md)：现金流与折现因子的完整 DT 递推、当前输出和分阶段验证。
 - [Lookup 模型与求解器设计](lookup.md)：不可变 X–Y 定义、独立/内联 Lookup、插值/外推、编译求值与持久化。
 - [分配函数设计](allocation.md)：ALLOCATE BY PRIORITY 的批维映射、优先级分段分配和只读执行协议。
 - [纯时间输入函数设计](time-functions.md)：STEP/PULSE/PULSE TRAIN/RAMP、测试输入冻结、数组广播及参考验证。

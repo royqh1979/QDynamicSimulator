@@ -48,6 +48,8 @@ enum class FunctionId {
     DelayP,
     Forecast,
     Trend,
+    Npv,
+    Npve,
     Smooth,
     Smooth3,
     SmoothN,

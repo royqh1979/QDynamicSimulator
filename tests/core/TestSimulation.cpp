@@ -171,6 +171,7 @@ private slots:
     void sampleIfTrueFunction();
     void previousAndReinitialFunction();
     void integralFunction();
+    void npvFunction();
     void forecastAndTrendFunctions();
     void delayPFunction();
     void delayFunctionBoundaries();
@@ -2119,6 +2120,77 @@ void TestSimulation::integralFunction()
     QVERIFY(std::any_of(changedCompiled.issues.begin(), changedCompiled.issues.end(), [](const ModelIssue &issue) {
         return issue.code == "unsupported-conditional-dependencies";
     }));
+}
+
+void TestSimulation::npvFunction()
+{
+    Document document;
+    MacroDefinitionData npvMacro;
+    npvMacro.displayName = "NPVMacro";
+    npvMacro.parameters = {{"stream", {}}, {"rate", {}}, {"initial", {}}, {"factor", {}}};
+    npvMacro.equations = {{"NPVMacro", "NPV(stream, rate, initial, factor)"}};
+    QVERIFY(document.defineMacro(npvMacro));
+    const EntityId stream = document.createVariable(ElementKind::Variable);
+    document.rename(stream, "stream");
+    document.setEquation(stream, "STEP(100, 1) + STEP(-40, 3)");
+    const EntityId rate = document.createVariable(ElementKind::Variable);
+    document.rename(rate, "rate");
+    document.setEquation(rate, "0.1 + STEP(0.1, 2)");
+    const EntityId npv = document.createVariable(ElementKind::Variable);
+    document.rename(npv, "npv_result");
+    document.setEquation(npv, "NPVMacro(stream, rate, 7, TIME + 1)");
+    const EntityId npve = document.createVariable(ElementKind::Variable);
+    document.rename(npve, "npve_result");
+    document.setEquation(npve, "NPVE(stream, rate, 7, TIME + 1)");
+    for (const IntegrationMethod method : {IntegrationMethod::Euler, IntegrationMethod::RungeKutta4}) {
+        document.setSimulationSettings({0.0, 3.75, 0.5, 0.5, method});
+        const SimulationRun run = runModel(document);
+        if (run.status() != SimulationRunStatus::Completed) {
+            for (const ModelIssue &issue : run.issues())
+                qWarning() << issue.code << issue.message;
+        }
+        QCOMPARE(run.status(), SimulationRunStatus::Completed);
+        double accumNpv = 7.0;
+        double accumNpve = 7.0;
+        double dfNpv = 1.0;
+        double dfNpve = 1.0 / 1.05;
+        for (int index = 0; index < run.times().size(); ++index) {
+            const double time = run.times()[index];
+            const double nextTime = index + 1 < run.times().size() ? run.times()[index + 1] : time;
+            const double dt = index + 1 < run.times().size() ? nextTime - time : run.settings().dt();
+            const double streamValue = (time >= 1.0 ? 100.0 : 0.0) + (time >= 3.0 ? -40.0 : 0.0);
+            const double rateValue = time >= 2.0 ? 0.2 : 0.1;
+            const double factor = time + 1.0;
+            const double expectedNpv = (accumNpv + streamValue * dfNpv * dt) * factor;
+            const double expectedNpve = (accumNpve + streamValue * dfNpve * dt) * factor;
+            QVERIFY2(qAbs(run.series("npv_result")[index] - expectedNpv) < 1e-9,
+                qPrintable(QStringLiteral("NPV time=%1 actual=%2 expected=%3")
+                    .arg(time).arg(run.series("npv_result")[index]).arg(expectedNpv)));
+            QVERIFY2(qAbs(run.series("npve_result")[index] - expectedNpve) < 1e-9,
+                qPrintable(QStringLiteral("NPVE time=%1 actual=%2 expected=%3")
+                    .arg(time).arg(run.series("npve_result")[index]).arg(expectedNpve)));
+            accumNpv += streamValue * dfNpv * dt;
+            accumNpve += streamValue * dfNpve * dt;
+            dfNpv /= 1.0 + rateValue * dt;
+            dfNpve /= 1.0 + rateValue * dt;
+        }
+    }
+    Document invalidRate;
+    const EntityId invalidNpv = invalidRate.createVariable(ElementKind::Variable);
+    invalidRate.rename(invalidNpv, "npv_result");
+    invalidRate.setEquation(invalidNpv, "NPV(1, -1, 0, 1)");
+    invalidRate.setSimulationSettings({0.0, 1.0, 1.0, 1.0});
+    const SimulationRun invalidRateRun = runModel(invalidRate);
+    QCOMPARE(invalidRateRun.status(), SimulationRunStatus::Failed);
+    QVERIFY(!invalidRateRun.issues().isEmpty());
+    Document invalidFactor;
+    const EntityId invalidFactorNpv = invalidFactor.createVariable(ElementKind::Variable);
+    invalidFactor.rename(invalidFactorNpv, "npv_result");
+    invalidFactor.setEquation(invalidFactorNpv, "NPV(1, 0.1, 0, INF)");
+    invalidFactor.setSimulationSettings({0.0, 1.0, 1.0, 1.0});
+    const SimulationRun invalidFactorRun = runModel(invalidFactor);
+    QCOMPARE(invalidFactorRun.status(), SimulationRunStatus::Failed);
+    QVERIFY(!invalidFactorRun.issues().isEmpty());
 }
 
 void TestSimulation::forecastAndTrendFunctions()

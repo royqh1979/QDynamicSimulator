@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- 新增 NPV/NPVE：现金流累计与折现因子按完整 DT 离散递推，不调用通用积分器；支持变折现率、数组、宏、Euler/RK4、短末步和 QDS，使用官方方程逐项验证，基础 INTEG profile 无超过 3% 回退。
 - 新增 Vensim POWER、MODULO 和 SUPPLY AT PRICE：POWER 与 ^ 共用整数/非整数指数协议，MODULO 独立于 %，SUPPLY 支持全部 profile 和批维度；通过 SDXorg Vensim 输出、官方公式、数组、宏、Euler/RK4 和 profile 验证。
 - 修复 MDL 裸维度元素及 INITIAL TIME/FINAL TIME 的规范化：导入转换为 dimension.element、STARTTIME/STOPTIME，同时保留其它公式的原显示名。
 - 生产代码中的非 callback 辅助 lambda 全部改为普通函数或成员函数，显式传递仿真执行依赖；保留算法和 Qt callback，完整回归与同场景 profile 未见性能回退。

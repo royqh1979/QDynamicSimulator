@@ -82,6 +82,7 @@ SAMPLE IF TRUE 在条件成立时返回当前 input，所以是 `Algebraic`，�
 | INTEG/INTEGR | StoredState | rate=`Rate`；initial=`Initialization` | 现有阶段划分和状态输出断环可保留 |
 | FORCST/FORECAST | Algebraic | input、averageTime=`Caller+alsoRate`；horizon=`RuntimeCaller` | 当前输出依赖 input，不能按 INTEG 断环；初始化不读取 horizon |
 | TREND | Algebraic | input、averageTime=`Caller+alsoRate`；initialTrend=`Initialization` | 同上；initialTrend 阶段划分正确 |
+| NPV/NPVE | Algebraic | stream=`Caller`；discount rate=`Caller+alsoRate`；init val=`Initialization`；factor=`Caller` | 当前输出包含 stream 的当期贡献，初始化必须先求值 stream；accum 和 df 只在完整 DT 递推，不启用 Delay 独立采样任务 |
 | INITIAL/REINITIAL | StoredState | input=`Initialization` | 阶段 2 已移除运行期 input 边 |
 | PREVIOUS | StoredState | input=`Commit`；initial=`Initialization` | 阶段 2 已修正初始化/运行期边；Commit 保留在 Causes，不进入 Scheduling |
 | SAMPLE IF TRUE | Algebraic | condition、input=`Caller`；initial=`Initialization` | 阶段 2 已移除 initial 运行期边；condition/input 当前依赖保留 |
