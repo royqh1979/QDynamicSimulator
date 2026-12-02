@@ -147,7 +147,9 @@ private:
 enum class IntegratedStateKind {
     Integral,
     Forecast,
-    Trend
+    Trend,
+    Npv,
+    Npve
 };
 
 class IntegratedStateNode final : public BoundCallNode

@@ -7,6 +7,7 @@
 #include <atomic>
 #include <cmath>
 #include <cstdlib>
+#include <limits>
 #include <new>
 #include <utility>
 
@@ -24,6 +25,7 @@ struct Scenario {
     IntegrationMethod method = IntegrationMethod::Euler;
     bool array = false;
     bool stateMacro = false;
+    double expected = std::numeric_limits<double>::quiet_NaN();
 };
 
 } // namespace
@@ -99,13 +101,41 @@ Document integratedDocument(const Scenario &scenario, int steps, int arraySize, 
     return document;
 }
 
-double finalChecksum(const SimulationRun &run, bool array)
+double npvExpected(int steps, double dt, bool endOfPeriod, double offset = 0.0)
 {
-    if (!array)
-        return run.series("output").back();
+    const double rate = 0.1;
+    double accum = 0.0;
+    double factor = endOfPeriod ? 1.0 / (1.0 + rate * dt) : 1.0;
+    for (int index = 0; index < steps; ++index) {
+        const double stream = index * dt + offset;
+        accum += stream * factor * dt;
+        factor /= 1.0 + rate * dt;
+    }
+    return accum + (steps * dt + offset) * factor * dt;
+}
+
+double npvExpectedArray(int steps, double dt, int arraySize, bool endOfPeriod)
+{
     double result = 0.0;
-    for (const double value : run.arraySeries("output").back().values())
-        result += value;
+    for (int index = 0; index < arraySize; ++index)
+        result += npvExpected(steps, dt, endOfPeriod, index + 1.0);
+    return result;
+}
+
+double finalChecksum(const SimulationRun &run, bool array, double expected)
+{
+    double result = 0.0;
+    if (!array) {
+        result = run.series("output").back();
+    } else {
+        for (const double value : run.arraySeries("output").back().values())
+            result += value;
+    }
+    if (!std::isnan(expected)) {
+        const double target = expected;
+        if (std::abs(result - target) > 1e-6 * std::max(1.0, std::abs(target)))
+            return std::numeric_limits<double>::quiet_NaN();
+    }
     return result;
 }
 
@@ -142,6 +172,10 @@ int main(int argc, char **argv)
                 {"forecast" + suffix, array ? "10 + N + TIME" : "10 + TIME", "FORECAST(input, 2, 3)", method, array},
                 {"trend" + suffix, array ? "10 + N + SIN(TIME)" : "10 + SIN(TIME)",
                     "TREND(input, 2, 0.1)", method, array},
+                {"npv" + suffix, array ? "N + TIME" : "TIME", "NPV(input, 0.1, 0, 1)", method, array, false,
+                    array ? npvExpectedArray(steps, 0.01, arraySize, false) : npvExpected(steps, 0.01, false)},
+                {"npve" + suffix, array ? "N + TIME" : "TIME", "NPVE(input, 0.1, 0, 1)", method, array, false,
+                    array ? npvExpectedArray(steps, 0.01, arraySize, true) : npvExpected(steps, 0.01, true)},
                 {"smooth_direct" + suffix, array ? "N + TIME" : "TIME",
                     "INTEG((input - output) / 2, input)", method, array},
                 {"smooth_macro" + suffix, array ? "N + TIME" : "TIME",
@@ -179,9 +213,11 @@ int main(int argc, char **argv)
                             QTextStream(stderr) << scenario.name << ':' << issue.code << ':' << issue.message << '\n';
                         return 4;
                     }
-                    checksum += finalChecksum(run, array);
+                    checksum += finalChecksum(run, array, scenario.expected);
                 }
                 const qint64 runNs = timer.nsecsElapsed();
+                if (std::isnan(checksum))
+                    return 5;
                 printMeasurement(out, scenario, QStringLiteral("run"), runs, steps, elements, runNs,
                     checksum / runs, allocationCount.load() - runAllocationBase, allocationBytes.load() - runByteBase);
 #ifdef QDS_PROFILE_SIMULATION_TIMING

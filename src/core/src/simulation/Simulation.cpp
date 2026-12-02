@@ -793,6 +793,7 @@ struct IntegratedStateState {
     QVector<double> values;
     QVector<double> inputs;
     QVector<double> averageTimes;
+    QVector<double> discountFactors;
     QVector<bool> initialized;
 };
 
@@ -1105,6 +1106,7 @@ void selectSimulationState(SimulationExecutionContext &resolved, VariableState &
     context.integratedStateValues = &integrated.values;
     context.integratedStateInputs = &integrated.inputs;
     context.integratedStateAverageTimes = &integrated.averageTimes;
+    context.integratedStateDiscountFactors = &integrated.discountFactors;
     context.integratedStateInitialized = &integrated.initialized;
     context.delayLevels = &delays.levels;
     context.delayInputs = &delays.inputs;
@@ -1389,6 +1391,42 @@ std::optional<ModelIssue> advancePreviousValues(const SimulationFormulaRuntime &
         });
 }
 
+std::optional<ModelIssue> advanceNetPresentValues(const SimulationFormulaRuntime &runtime,
+    const QVector<IntegratedStatePlan> &integratedStatePlans, IntegratedStateState &state, double actualDt)
+{
+    EvaluationContext &context = runtime.evaluation;
+    for (const IntegratedStatePlan &plan : integratedStatePlans) {
+        if (plan.call->integratedStateKind() != IntegratedStateKind::Npv
+            && plan.call->integratedStateKind() != IntegratedStateKind::Npve)
+            continue;
+        context.scope = {plan.dimensions, {}, runtime.model.find(plan.owner)->nameKey()};
+        const EvaluationResult rate = evaluateFormula(plan.call->argument(1), context);
+        if (!rate.value)
+            return ModelIssue {plan.owner, IssueSeverity::Error, rate.error, "simulation-evaluation", rate.errorSpan};
+        for (std::size_t flat = 0; flat < plan.count; ++flat) {
+            const QVector<std::size_t> indices = ArrayStorage::coordinates(flat, plan.shape);
+            context.scope = {plan.dimensions, indices, runtime.model.find(plan.owner)->nameKey(), flat};
+            ModelIssue issue;
+            const auto discount = evaluatedScalar(rate, plan.dimensions, indices, plan.owner, issue);
+            if (!discount)
+                return issue;
+            const std::size_t slot = plan.base + flat;
+            const double stream = state.inputs[slot];
+            const double factor = state.discountFactors[slot];
+            if (!std::isfinite(stream) || !std::isfinite(*discount) || !std::isfinite(factor)
+                || 1.0 + *discount * actualDt == 0.0)
+                return ModelIssue {plan.owner, IssueSeverity::Error, "Invalid NPV stream or discount rate",
+                    "simulation-evaluation", plan.call->span()};
+            state.values[slot] += stream * factor * actualDt;
+            state.discountFactors[slot] = factor / (1.0 + *discount * actualDt);
+            if (!std::isfinite(state.values[slot]) || !std::isfinite(state.discountFactors[slot]))
+                return ModelIssue {plan.owner, IssueSeverity::Error, "NPV produced a non-finite state",
+                    "non-finite-simulation-value", plan.call->span()};
+        }
+    }
+    return std::nullopt;
+}
+
 std::optional<ModelIssue> advanceQueues(const SimulationFormulaRuntime &runtime,
     QVector<QueueStatePlan> &queuePlans, QueueRunState &queues, double actualDt)
 {
@@ -1488,6 +1526,9 @@ IntegratedRateResult integratedRates(const SimulationFormulaRuntime &runtime,
             const std::size_t flat = layout == runtime.arrayLayouts.constEnd()
                 ? logicalFlat : layout->flatIndex(logicalFlat);
             const std::size_t slot = plan.base + flat;
+            if (plan.call->integratedStateKind() == IntegratedStateKind::Npv
+                || plan.call->integratedStateKind() == IntegratedStateKind::Npve)
+                continue;
             context.scope = {plan.dimensions, indices, element->nameKey(), flat};
             double rate = 0.0;
             if (plan.call->integratedStateKind() == IntegratedStateKind::Integral) {
@@ -1515,6 +1556,9 @@ void advanceIntegrated(const QVector<IntegratedStatePlan> &integratedStatePlans,
     IntegratedStateState &state, VariableState &targets, double factor, const RateFor &rateFor)
 {
     for (const IntegratedStatePlan &plan : integratedStatePlans) {
+        if (plan.call->integratedStateKind() == IntegratedStateKind::Npv
+            || plan.call->integratedStateKind() == IntegratedStateKind::Npve)
+            continue;
         ArrayValue arrayOutput;
         if (plan.call->integratedStateKind() == IntegratedStateKind::Integral && plan.count > 1)
             arrayOutput = std::get<ArrayValue>(targets.value(plan.ownerSlot));
@@ -2068,6 +2112,12 @@ private:
                         node.span());
                 case FunctionId::Trend:
                     return integratedState(node.nameKey(), IntegratedStateKind::Trend, std::move(arguments),
+                        node.span());
+                case FunctionId::Npv:
+                    return integratedState(node.nameKey(), IntegratedStateKind::Npv, std::move(arguments),
+                        node.span());
+                case FunctionId::Npve:
+                    return integratedState(node.nameKey(), IntegratedStateKind::Npve, std::move(arguments),
                         node.span());
                 default:
                     return nullptr;
@@ -2636,6 +2686,7 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
     integratedState.values.resize(m_plan.m_integratedStateSlots);
     integratedState.inputs.resize(m_plan.m_integratedStateSlots);
     integratedState.averageTimes.resize(m_plan.m_integratedStateSlots);
+    integratedState.discountFactors.resize(m_plan.m_integratedStateSlots);
     integratedState.initialized.fill(false, m_plan.m_integratedStateSlots);
     QVector<double> arrayShiftOutputs(m_plan.m_arrayShiftSlots, 0.0);
     ConveyorRunState conveyorState;
@@ -2716,6 +2767,7 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
     context.integratedStateValues = &integratedState.values;
     context.integratedStateInputs = &integratedState.inputs;
     context.integratedStateAverageTimes = &integratedState.averageTimes;
+    context.integratedStateDiscountFactors = &integratedState.discountFactors;
     context.integratedStateInitialized = &integratedState.initialized;
     context.conveyorPlans = &conveyorPlans;
     context.conveyorLevels = &conveyorState.levels;
@@ -3013,6 +3065,8 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
         context.time = currentTime;
         context.dt = dt;
         selectSimulationState(resolved, values, delayState, integratedState, nextQueues, nextConveyors);
+        if (const auto issue = advanceNetPresentValues(formulaRuntime, integratedStatePlans, nextIntegrated, dt))
+            return failEvaluation(std::move(run), *issue, evaluationTime);
         QDS_ADVANCE_PROFILE_PHASE(qds_advance_profile::Phase::Previous);
         if (const auto issue = advancePreviousValues(formulaRuntime, m_plan.m_evaluationOrder))
             return failEvaluation(std::move(run), *issue, evaluationTime);

@@ -2163,6 +2163,8 @@ private:
             const QVector<double> oldValues = *m_context.integratedStateValues;
             const QVector<double> oldInputs = *m_context.integratedStateInputs;
             const QVector<double> oldTimes = *m_context.integratedStateAverageTimes;
+            const QVector<double> oldDiscountFactors = m_context.integratedStateDiscountFactors
+                ? *m_context.integratedStateDiscountFactors : QVector<double> {};
             const QVector<bool> oldInitialized = *m_context.integratedStateInitialized;
             QVector<std::size_t> oldBases;
             QVector<std::size_t> oldCounts;
@@ -2178,6 +2180,8 @@ private:
             m_context.integratedStateValues->fill(0.0, total);
             m_context.integratedStateInputs->fill(0.0, total);
             m_context.integratedStateAverageTimes->fill(0.0, total);
+            if (m_context.integratedStateDiscountFactors)
+                m_context.integratedStateDiscountFactors->fill(0.0, total);
             m_context.integratedStateInitialized->fill(false, total);
             for (std::size_t index = 0; index < plans.size(); ++index) {
                 const std::size_t count = index == target ? newCount : oldCounts[index];
@@ -2189,6 +2193,8 @@ private:
                     (*m_context.integratedStateValues)[targetSlot] = oldValues[source];
                     (*m_context.integratedStateInputs)[targetSlot] = oldInputs[source];
                     (*m_context.integratedStateAverageTimes)[targetSlot] = oldTimes[source];
+                    if (m_context.integratedStateDiscountFactors && !oldDiscountFactors.isEmpty())
+                        (*m_context.integratedStateDiscountFactors)[targetSlot] = oldDiscountFactors[source];
                     (*m_context.integratedStateInitialized)[targetSlot] = oldInitialized[source];
                 }
             }
@@ -2208,6 +2214,92 @@ private:
             return success(m_context.arrayShiftOutputs->at(plan.base + m_context.scope.elementIndex));
         return success(ArrayValue {plan.dimensions, plan.shape,
             m_context.arrayShiftOutputs->mid(plan.base, plan.count)});
+    }
+
+    EvaluationResult netPresentValue(const IntegratedStateNode &node, IntegratedStatePlan &plan)
+    {
+        if (!m_context.integratedStateDiscountFactors)
+            return failure(&node, "Invalid NPV state binding");
+        const bool currentElement = !m_context.scope.indices.isEmpty();
+        bool initialize = false;
+        const std::size_t initializedCount = currentElement ? 1 : plan.count;
+        for (std::size_t offset = 0; offset < initializedCount; ++offset) {
+            const std::size_t flat = currentElement ? m_context.scope.elementIndex : offset;
+            initialize = initialize || !m_context.integratedStateInitialized->at(plan.base + flat);
+        }
+        if (initialize && !m_context.initialization)
+            return failure(&node, "NPV state was not initialized");
+
+        EvaluationResult input = evaluate(node.argument(0));
+        if (!input.value)
+            return input;
+        EvaluationResult factor = evaluate(node.argument(3));
+        if (!factor.value)
+            return factor;
+        EvaluationResult initial;
+        EvaluationResult rate;
+        if (initialize) {
+            initial = evaluate(node.argument(2));
+            if (!initial.value)
+                return initial;
+            rate = evaluate(node.argument(1));
+            if (!rate.value)
+                return rate;
+        }
+        if (!ensureIntegratedShape(plan, *input.value))
+            return failure(&node, "NPV array shape is invalid or changed");
+        const std::size_t firstFlat = currentElement ? m_context.scope.elementIndex : 0;
+        const std::size_t count = currentElement ? 1 : plan.count;
+        std::optional<ArrayElementView> initialView;
+        std::optional<ArrayElementView> inputView;
+        std::optional<ArrayElementView> factorView;
+        std::optional<ArrayElementView> rateView;
+        if (initial.value)
+            initialView.emplace(m_context, *initial.value, plan.dimensions, plan.shape);
+        inputView.emplace(m_context, *input.value, plan.dimensions, plan.shape);
+        factorView.emplace(m_context, *factor.value, plan.dimensions, plan.shape);
+        if (rate.value)
+            rateView.emplace(m_context, *rate.value, plan.dimensions, plan.shape);
+        if ((initialView && !initialView->valid()) || !inputView->valid() || !factorView->valid()
+            || (rateView && !rateView->valid()))
+            return failure(&node, "Invalid NPV array element");
+
+        const bool singleValue = currentElement || plan.dimensions.isEmpty();
+        double singleOutput = 0.0;
+        QVector<double> outputValues;
+        if (!singleValue)
+            outputValues.reserve(static_cast<int>(count));
+        for (std::size_t offset = 0; offset < count; ++offset) {
+            const std::size_t flat = firstFlat + offset;
+            const std::size_t slot = plan.base + flat;
+            const auto inputItem = inputView->at(flat);
+            const auto factorItem = factorView->at(flat);
+            if (!inputItem || !factorItem || !std::isfinite(*inputItem) || !std::isfinite(*factorItem))
+                return failure(&node, "Invalid NPV stream or factor");
+            if (!m_context.integratedStateInitialized->at(slot)) {
+                const auto initialItem = initialView->at(flat);
+                const auto rateItem = rateView->at(flat);
+                if (!initialItem || !rateItem || !std::isfinite(*initialItem) || !std::isfinite(*rateItem)
+                    || 1.0 + *rateItem * m_context.dt == 0.0)
+                    return failure(&node, "Invalid NPV initial value or discount rate");
+                (*m_context.integratedStateValues)[slot] = *initialItem;
+                (*m_context.integratedStateDiscountFactors)[slot] = node.integratedStateKind() == IntegratedStateKind::Npv
+                    ? 1.0 : 1.0 / (1.0 + *rateItem * m_context.dt);
+                (*m_context.integratedStateInitialized)[slot] = true;
+            }
+            (*m_context.integratedStateInputs)[slot] = *inputItem;
+            const double output = (m_context.integratedStateValues->at(slot)
+                + *inputItem * m_context.integratedStateDiscountFactors->at(slot) * m_context.dt) * *factorItem;
+            if (!std::isfinite(output))
+                return failure(&node, "NPV produced a non-finite value");
+            if (singleValue)
+                singleOutput = output;
+            else
+                outputValues.push_back(output);
+        }
+        if (singleValue)
+            return success(singleOutput);
+        return success(ArrayValue {plan.dimensions, plan.shape, std::move(outputValues)});
     }
 
     EvaluationResult integratedState(const IntegratedStateNode &node)
@@ -2231,6 +2323,8 @@ private:
             return failure(&node, "Integrated state was not initialized");
 
         const IntegratedStateKind kind = node.integratedStateKind();
+        if (kind == IntegratedStateKind::Npv || kind == IntegratedStateKind::Npve)
+            return netPresentValue(node, plan);
         EvaluationResult initial;
         EvaluationResult input;
         EvaluationResult averageTime;

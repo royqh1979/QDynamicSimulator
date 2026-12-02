@@ -190,6 +190,7 @@ private slots:
     void roundingModel();
     void subscriptedRoundModel();
     void supplyAtPriceModel();
+    void npvModel();
     void arrayAggregationModel();
     void withLookupModel();
     void vectorMapLookupModel();
@@ -347,6 +348,63 @@ void TestSimulationResults::supplyAtPriceModel()
     for (int index = 0; index < expected.size(); ++index) {
         QVERIFY2(qAbs(actual[index] - expected[index]) < 1e-9,
             qPrintable(QStringLiteral("index=%1 actual=%2 expected=%3").arg(index).arg(actual[index]).arg(expected[index])));
+    }
+}
+
+void TestSimulationResults::npvModel()
+{
+    Document document;
+    QVERIFY(document.defineDimension("N", 2));
+    const EntityId stream = document.createVariable(ElementKind::Variable);
+    document.rename(stream, "stream");
+    document.setDimensions(stream, {"N"});
+    document.setEquation(stream, "STEP(100 + 10 * N, 1)");
+    const EntityId npv = document.createVariable(ElementKind::Variable);
+    document.rename(npv, "npv_result");
+    document.setDimensions(npv, {"N"});
+    document.setEquation(npv, "NPV(stream, 0.1, N, TIME + N)");
+    const EntityId npve = document.createVariable(ElementKind::Variable);
+    document.rename(npve, "npve_result");
+    document.setDimensions(npve, {"N"});
+    document.setEquation(npve, "NPVE(stream, 0.1, N, TIME + N)");
+    for (const IntegrationMethod method : {IntegrationMethod::Euler, IntegrationMethod::RungeKutta4}) {
+        document.setSimulationSettings({0.0, 2.0, 0.5, 0.5, method});
+        QString error;
+        const QByteArray xml = DocumentFile::toXml(document, {}, &error);
+        QVERIFY2(!xml.isEmpty(), qPrintable(error));
+        Document restored;
+        qds::io::Workspace workspace;
+        QVERIFY2(DocumentFile::fromXml(xml, restored, workspace, &error), qPrintable(error));
+        const SimulationCompileResult compiled = compileSimulation(restored);
+        QVERIFY(compiled.plan);
+        const SimulationRun run = SimulationRunner(*compiled.plan).run();
+        QCOMPARE(run.status(), SimulationRunStatus::Completed);
+        for (int element = 0; element < 2; ++element) {
+            const double n = element + 1.0;
+            double accumNpv = n;
+            double accumNpve = n;
+            double dfNpv = 1.0;
+            double dfNpve = 1.0 / 1.05;
+            for (int index = 0; index < run.times().size(); ++index) {
+                const double time = run.times()[index];
+                const double dt = index + 1 < run.times().size()
+                    ? run.times()[index + 1] - time : run.settings().dt();
+                const double streamValue = time >= 1.0 ? 100.0 + 10.0 * n : 0.0;
+                const double factor = time + n;
+                const double expectedNpv = (accumNpv + streamValue * dfNpv * dt) * factor;
+                const double expectedNpve = (accumNpve + streamValue * dfNpve * dt) * factor;
+                QVERIFY2(qAbs(run.arraySeries("npv_result")[index].values()[element] - expectedNpv) < 1e-9,
+                    qPrintable(QStringLiteral("NPV element=%1 time=%2 actual=%3 expected=%4")
+                        .arg(n).arg(time).arg(run.arraySeries("npv_result")[index].values()[element]).arg(expectedNpv)));
+                QVERIFY2(qAbs(run.arraySeries("npve_result")[index].values()[element] - expectedNpve) < 1e-9,
+                    qPrintable(QStringLiteral("NPVE element=%1 time=%2 actual=%3 expected=%4")
+                        .arg(n).arg(time).arg(run.arraySeries("npve_result")[index].values()[element]).arg(expectedNpve)));
+                accumNpv += streamValue * dfNpv * dt;
+                accumNpve += streamValue * dfNpve * dt;
+                dfNpv /= 1.0 + 0.1 * dt;
+                dfNpve /= 1.0 + 0.1 * dt;
+            }
+        }
     }
 }
 

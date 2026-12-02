@@ -50,6 +50,16 @@ constexpr FunctionDependencySpec materialDelayDependency {
     FunctionOutputDependency::StoredState, true, materialDelayArguments.data()
 };
 
+constexpr std::array<FunctionArgumentDependency, 4> netPresentValueArguments {{
+    {FunctionArgumentPhase::Caller},
+    {FunctionArgumentPhase::Caller, true},
+    {FunctionArgumentPhase::Initialization},
+    {FunctionArgumentPhase::Caller}
+}};
+constexpr FunctionDependencySpec netPresentValueDependency {
+    FunctionOutputDependency::Algebraic, false, netPresentValueArguments.data()
+};
+
 constexpr std::array<FunctionArgumentDependency, 3> informationDelayArguments {{
     {FunctionArgumentPhase::Rate, false, true},
     {FunctionArgumentPhase::Initialization, true},
@@ -234,6 +244,8 @@ const FunctionSignature *findFunctionSignature(const QString &nameKey)
         {"smthn", {4, 4, Id::SmoothN, State::Delay, true, 0, false, informationDelayNDependency}},
         {"smoothi", {3, 3, Id::Smooth, State::Delay, true, 0, false, informationDelayDependency}},
         {"trend", {3, 3, Id::Trend, State::IntegratedState, true, 0, false, trendDependency}},
+        {"npv", {4, 4, Id::Npv, State::IntegratedState, true, 0, false, netPresentValueDependency}},
+        {"npve", {4, 4, Id::Npve, State::IntegratedState, true, 0, false, netPresentValueDependency}},
         {"pulse", {2, 3, Id::Pulse, State::None, true}},
         {"vensim_pulse", {2, 2, Id::VensimPulse, State::None, true}},
         {"pulse_train", {4, 4, Id::PulseTrain, State::None, true}},
