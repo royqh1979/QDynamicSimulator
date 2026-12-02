@@ -1,6 +1,7 @@
 #include <core/simulation/Simulation.h>
 
 #include "../ExpandedFormulaOptimizer.h"
+#include "DependencyAnalysis.h"
 
 #include <core/formula/Analysis.h>
 #include <core/formula/Function.h>
@@ -60,8 +61,6 @@ void addIssue(SimulationCompileResult &result, EntityId id, const QString &messa
 {
     result.issues.push_back({id, IssueSeverity::Error, message, code, span});
 }
-
-using SimulationDependencyMap = QHash<EntityId, QSet<EntityId>>;
 
 void appendFormulaIssues(SimulationCompileResult &result, EntityId owner, const Formula &formula)
 {
@@ -873,20 +872,17 @@ NetRateResult netRates(const QVector<StockFlows> &bindings, const VariableState 
 
 } // namespace
 
-class SimulationCompiler
+class SimulationBinder
 {
 public:
-    SimulationCompiler(ExpandedModel &model, SimulationPlan &plan,
-        QHash<EntityId, EntityId> outputProducers)
+    SimulationBinder(ExpandedModel &model, SimulationPlan &plan)
         : m_model(model)
         , m_plan(plan)
-        , m_outputProducers(std::move(outputProducers))
     {
     }
 
-    const SimulationDependencyMap &dependencies() const { return m_dependencies; }
-    const SimulationDependencyMap &initializationDependencies() const { return m_initializationDependencies; }
     const QSet<EntityId> &integralOwners() const { return m_integralOwners; }
+    bool requiresSplitScheduling() const { return m_requiresSplitScheduling; }
 
     bool compile(SimulationCompileResult &result)
     {
@@ -918,7 +914,6 @@ public:
             compiled.formula = compileFormula(definition);
             if (!checkFormula(definition, compiled.formula, element.id(), result))
                 return false;
-            commitDependencies(element.id());
             for (const ArrayElementFormula &entry : element.elementEquations()) {
                 if (!checkStatefulPlacement(entry.formula(), element.id(), element.nameKey(), delayDependencies, result))
                     return false;
@@ -927,8 +922,7 @@ public:
                 compiledEntry.formula = compileFormula(entry.formula());
                 if (!checkFormula(entry.formula(), compiledEntry.formula, element.id(), result))
                     return false;
-                commitDependencies(element.id());
-                compiled.elements.push_back(std::move(compiledEntry));
+                    compiled.elements.push_back(std::move(compiledEntry));
             }
             m_plan.m_formulas.emplace(element.id(), std::move(compiled));
         }
@@ -939,12 +933,6 @@ public:
     }
 
 private:
-    void commitDependencies(EntityId owner)
-    {
-        m_dependencies[owner].unite(m_lastReferences);
-        m_initializationDependencies[owner].unite(m_lastInitializationReferences);
-    }
-
     std::unique_ptr<CachedValueNode> cachedValue(QString nameKey, CachedValueKind kind,
         std::vector<std::unique_ptr<FormulaNode>> arguments, SourceSpan span)
     {
@@ -984,15 +972,11 @@ private:
     {
         m_initialCalls.clear();
         m_previousCalls.clear();
-        m_currentReferences.clear();
-        m_currentInitializationReferences.clear();
         CompiledFormula compiled(compileNode(formula.root()));
         compiled.m_initialCalls = std::move(m_initialCalls);
         compiled.m_previousCalls = std::move(m_previousCalls);
         m_initialCalls.clear();
         m_previousCalls.clear();
-        m_lastReferences = std::move(m_currentReferences);
-        m_lastInitializationReferences = std::move(m_currentInitializationReferences);
         return compiled;
     }
 
@@ -1038,14 +1022,8 @@ private:
         }
         if (m_model.findDimension(node.nameKey()))
             return bound(node, ReferenceTargetKind::Dimension);
-        if (const ExpandedVariable *model = m_model.findByName(node.nameKey())) {
-            const EntityId dependency = m_outputProducers.value(model->id(), model->id());
-            if (m_dependencyPhase != DependencyPhase::RuntimeOnly)
-                m_currentInitializationReferences.insert(dependency);
-            if (m_dependencyPhase != DependencyPhase::InitializationOnly)
-                m_currentReferences.insert(dependency);
+        if (const ExpandedVariable *model = m_model.findByName(node.nameKey()))
             return bound(node, ReferenceTargetKind::ModelVariable, model->id());
-        }
         addIssue(*m_result, m_owner, "Undefined variable: " + node.nameKey(), "undefined-variable", node.span());
         return nullptr;
     }
@@ -1055,7 +1033,7 @@ private:
     {
         const StateSlot state = kind == ReferenceTargetKind::ModelVariable
             ? m_plan.m_stateSlots.value(variable) : StateSlot {0};
-        return std::make_unique<BoundReferenceNode>(kind, node.nameKey(), state, element, node.span());
+        return std::make_unique<BoundReferenceNode>(kind, node.nameKey(), state, element, node.span(), variable);
     }
 
     bool compileOutputTargets(const CallNode &node, QVector<BoundOutputTarget> &targets)
@@ -1099,21 +1077,12 @@ private:
                 "invalid-arity", node.span());
             return nullptr;
         }
+        if (signature && signature->dependency.requiresSplitScheduling)
+            m_requiresSplitScheduling = true;
         std::vector<std::unique_ptr<FormulaNode>> arguments;
         arguments.reserve(node.argumentCount());
         for (std::size_t position = 0; position < node.argumentCount(); ++position) {
-            const DependencyPhase enclosingPhase = m_dependencyPhase;
-            m_dependencyPhase = DependencyPhase::Both;
-            if (signature && signature->id == FunctionId::Integ)
-                m_dependencyPhase = position == 0 ? DependencyPhase::RuntimeOnly : DependencyPhase::InitializationOnly;
-            if (signature && signature->id == FunctionId::ActiveInitial)
-                m_dependencyPhase = position == 0 ? DependencyPhase::RuntimeOnly : DependencyPhase::InitializationOnly;
-            if (signature && signature->id == FunctionId::Forecast && position == 2)
-                m_dependencyPhase = DependencyPhase::RuntimeOnly;
-            if (signature && signature->id == FunctionId::Trend && position == 2)
-                m_dependencyPhase = DependencyPhase::InitializationOnly;
             auto argument = compileNode(node.argument(position));
-            m_dependencyPhase = enclosingPhase;
             if (!argument)
                 return nullptr;
             arguments.push_back(std::move(argument));
@@ -1223,8 +1192,6 @@ private:
                     source ? source->span() : node.span());
                 return nullptr;
             }
-            m_currentInitializationReferences.insert(model->id());
-            m_currentReferences.insert(model->id());
             return std::make_unique<LookupCallNode>(node.nameKey(), &*model->lookup(), std::move(arguments), node.span(),
                 signature->id);
         }
@@ -1232,10 +1199,6 @@ private:
             return std::make_unique<BuiltinCallNode>(node.nameKey(), *signature, std::move(arguments), node.span());
         if (const ExpandedVariable *model = m_model.findByName(node.nameKey());
             model && model->kind() == ElementKind::Lookup && model->lookup() && node.argumentCount() == 1) {
-            if (m_dependencyPhase != DependencyPhase::RuntimeOnly)
-                m_currentInitializationReferences.insert(model->id());
-            if (m_dependencyPhase != DependencyPhase::InitializationOnly)
-                m_currentReferences.insert(model->id());
             return std::make_unique<LookupCallNode>(node.nameKey(), &*model->lookup(), std::move(arguments),
                 node.span());
         }
@@ -1304,21 +1267,12 @@ private:
         return nullptr;
     }
 
-    enum class DependencyPhase { Both, InitializationOnly, RuntimeOnly };
-
     ExpandedModel &m_model;
     SimulationPlan &m_plan;
     SimulationCompileResult *m_result = nullptr;
     EntityId m_owner = 0;
-    DependencyPhase m_dependencyPhase = DependencyPhase::Both;
-    SimulationDependencyMap m_dependencies;
-    SimulationDependencyMap m_initializationDependencies;
     QSet<EntityId> m_integralOwners;
-    QSet<EntityId> m_currentReferences;
-    QSet<EntityId> m_currentInitializationReferences;
-    QSet<EntityId> m_lastReferences;
-    QSet<EntityId> m_lastInitializationReferences;
-    QHash<EntityId, EntityId> m_outputProducers;
+    bool m_requiresSplitScheduling = false;
     QVector<QString> m_dimensions;
     QVector<std::size_t> m_shape;
     std::size_t m_arrayCount = 1;
@@ -1490,15 +1444,18 @@ SimulationCompileResult compileSimulation(const Document &document, quint64 simu
         }
         plan.m_arrayLayouts.insert(element.id(), ArrayLayout(element.dimensions(), std::move(shape)));
     }
-    SimulationCompiler compiler(model, plan, std::move(outputProducers));
-    if (!compiler.compile(result))
+    SimulationBinder binder(model, plan);
+    if (!binder.compile(result))
         return result;
+    plan.m_requiresSplitScheduling = binder.requiresSplitScheduling();
+    const SimulationBindingView bindingView {&plan.m_formulas, &outputProducers};
+    const SimulationDependencyAnalysis dependencies = analyzeSimulationDependencies(bindingView);
     plan.m_settings = settings;
     plan.m_noiseSeed = noiseSeed;
     plan.m_outputOnly = outputOnly;
-    plan.m_references = compiler.dependencies();
+    plan.m_references = dependencies.runtime;
     for (const ModelElement &element : document.model().elements()) {
-        const QSet<EntityId> runtimeReferences = compiler.dependencies().value(element.id());
+        const QSet<EntityId> runtimeReferences = dependencies.runtime.value(element.id());
         const bool hasExpandedReference = std::any_of(runtimeReferences.begin(), runtimeReferences.end(),
             [&document](EntityId id) { return !document.find(id); });
         if (hasExpandedReference)
@@ -1511,17 +1468,17 @@ SimulationCompileResult compileSimulation(const Document &document, quint64 simu
             bound.push_back(plan.m_stateSlots.value(id));
         return bound;
     };
-    plan.m_initializationOrder = bindOrder(topologicalOrder(initializationRoots, model, compiler.integralOwners(),
-        compiler.initializationDependencies(), true, result));
-    const QVector<EntityId> stockInitialization = topologicalOrder(stocks, model, compiler.integralOwners(),
-        compiler.initializationDependencies(), true, result);
+    plan.m_initializationOrder = bindOrder(topologicalOrder(initializationRoots, model, binder.integralOwners(),
+        dependencies.initialization, true, result));
+    const QVector<EntityId> stockInitialization = topologicalOrder(stocks, model, binder.integralOwners(),
+        dependencies.initialization, true, result);
     for (EntityId id : stockInitialization) {
         const StateSlot slot = plan.m_stateSlots.value(id);
         if (!plan.m_initializationOrder.contains(slot))
             plan.m_initializationOrder.push_back(slot);
     }
-    plan.m_evaluationOrder = bindOrder(topologicalOrder(runtimeRoots, model, compiler.integralOwners(),
-        compiler.dependencies(), false, result));
+    plan.m_evaluationOrder = bindOrder(topologicalOrder(runtimeRoots, model, binder.integralOwners(),
+        dependencies.scheduling, false, result));
     for (EntityId stock : stocks) {
         StockFlows binding;
         binding.stock = stock;

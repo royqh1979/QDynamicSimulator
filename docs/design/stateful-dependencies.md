@@ -1,19 +1,19 @@
 # 状态函数依赖审计与静态执行图设计
 
-状态：审计完成，目标方案待评审和实施。本文描述的统一依赖规格、求值/采样任务图尚未进入生产代码；当前行为以 `Simulation.cpp` 为准。
+状态：阶段 1 静态依赖规格、独立 DependencyAnalyzer 和阶段 2 CachedValue 分阶段依赖已实现，Release/Debug 全量均为 19/19；Delay 求值/采样任务拆分等后续目标尚未进入生产代码。当前行为以 `Simulation.cpp` 与 `DependencyAnalysis.cpp` 为准。
 
 ## 1. 审计结论
 
 SMOOTH 没有被漏出 Delay 类。它与其它 Delay 函数一样使用 `DelayNode/DelayPlan`；问题在于编译器把“当前输出求值”“每阶段状态输入采样”和“整步提交”压缩成同一种运行期引用，导致变量级依赖图无法表达合法历史反馈。
 
-当前实现存在以下已确认问题：
+首轮审计确认了以下问题；其中 CachedValue 项已在阶段 2 修复，Delay 项留待阶段 3：
 
 1. `ACTIVE INITIAL + SMOOTH` 参考模型被 `unsupported-runtime-scheduling` 误拒。初始化图本可得到 `A=1、S=1`；运行期也存在固定顺序，不需要 DT 内重算 A。
 2. 仅删除上述专门拒绝仍不够：运行期拓扑只对 Stock 和 INTEG owner 断边，Delay 输入仍形成 `A↔S` 的当前期假环。
 3. 不能简单把所有 Delay owner 加入现有 `integratedStates`。DelayNode 同时返回状态和采样输入，跳过依赖后可能让输入尚未求值就被采样；RK4 中间阶段还可能读取上一阶段发布的变量值。
-4. PREVIOUS 的 input 被同时加入初始化和运行期依赖，与“初始化只读 initial、整步结束才采样 input”的协议不符。
-5. INITIAL/REINITIAL 的运行期仍保留 input 依赖；该输入实际只在初始化读取，可能与其它阶段函数组合成假环。
-6. Delay 的可选 initial、N 阶 order 等参数默认也进入运行期依赖，与实际只在初始化读取的协议不符。
+4. 审计时，PREVIOUS 的 input 被同时加入初始化和运行期依赖，与“初始化只读 initial、整步结束才采样 input”的协议不符；阶段 2 已改为 Commit，并从 Scheduling 排除。
+5. 审计时，INITIAL/REINITIAL 的运行期仍保留 input 依赖；阶段 2 已改为仅 Initialization，SAMPLE IF TRUE 的 initial 也采用相同边界。
+6. Delay 的可选 initial、N 阶 order 等参数默认也进入运行期依赖，与实际只在初始化读取的协议不符，待阶段 3 处理。
 7. 当前 `hasDelayFeedback()` 是 ACTIVE INITIAL 专用语法检查，既误拒可静态处理的反馈，也不能替代通用传递依赖和当前代数环检查。
 
 参考模型：
@@ -80,11 +80,11 @@ SAMPLE IF TRUE 在条件成立时返回当前 input，所以是 `Algebraic`，�
 | 普通纯函数、TIME/DT、随机函数 | Algebraic | 全部 `Caller` | 默认规则即可；随机流不是历史断环依据 |
 | ACTIVE INITIAL | Algebraic | active=`RuntimeCaller`；initial=`Initialization` | 参数阶段正确；Delay 反馈专门拒绝错误 |
 | INTEG/INTEGR | StoredState | rate=`Rate`；initial=`Initialization` | 现有阶段划分和状态输出断环可保留 |
-| FORCST/FORECAST | Algebraic | input、averageTime=`Caller+alsoRate`；horizon=`Caller` | 当前输出依赖 input，不能按 INTEG 断环 |
+| FORCST/FORECAST | Algebraic | input、averageTime=`Caller+alsoRate`；horizon=`RuntimeCaller` | 当前输出依赖 input，不能按 INTEG 断环；初始化不读取 horizon |
 | TREND | Algebraic | input、averageTime=`Caller+alsoRate`；initialTrend=`Initialization` | 同上；initialTrend 阶段划分正确 |
-| INITIAL/REINITIAL | StoredState | input=`Initialization` | 当前运行期 input 边多余 |
-| PREVIOUS | StoredState | input=`Commit`；initial=`Initialization` | 当前 input 的初始化/运行期边均错误 |
-| SAMPLE IF TRUE | Algebraic | condition、input=`Caller`；initial=`Initialization` | 不允许按历史状态断 condition/input 环；initial 不应进入普通运行期求值 |
+| INITIAL/REINITIAL | StoredState | input=`Initialization` | 阶段 2 已移除运行期 input 边 |
+| PREVIOUS | StoredState | input=`Commit`；initial=`Initialization` | 阶段 2 已修正初始化/运行期边；Commit 保留在 Causes，不进入 Scheduling |
+| SAMPLE IF TRUE | Algebraic | condition、input=`Caller`；initial=`Initialization` | 阶段 2 已移除 initial 运行期边；condition/input 当前依赖保留 |
 | DELAY1/DELAY3、DELAYP | StoredState | input=`Rate+initializationFallback`；delayTime=`Caller+alsoRate`；可选 initial=`Initialization` | 输出读状态，但当前实现未拆分输出与输入采样 |
 | SMOOTH/SMOOTH3 及 SMTH 别名、I 变体 | StoredState | input=`Rate+initializationFallback`；delayTime=`Initialization+alsoRate`；可选 initial=`Initialization` | 同上；Information 输出不依赖当前 delayTime |
 | DELAY N | StoredState | input=`Rate`；delayTime=`Caller+alsoRate`；initial、order=`Initialization` | N 有显式 initial，不需要 input 初始化回退；离散输出协议保持不变 |
@@ -105,7 +105,7 @@ SAMPLE IF TRUE 在条件成立时返回当前 input，所以是 `Algebraic`，�
 ```text
 FunctionSignature
 ├─ 既有 arity / FunctionId / FunctionStateKind / supported / outputs / inlineSafe
-└─ dependency: const FunctionDependencySpec *
+└─ dependency: FunctionDependencySpec（值）
    ├─ output: Algebraic | StoredState
    ├─ requiresSplitScheduling: bool
    └─ arguments[]: ArgumentDependency
@@ -117,7 +117,7 @@ FunctionSignature
 约束：
 
 1. 每个内置函数都有依赖规格；普通函数复用全 `Caller` 的默认规格，状态函数只登记自己的差异。
-2. `FunctionSignature` 直接持有静态规格指针，编译时不再按 FunctionId 或 nameKey 二次查表，不使用动态转换判断函数类别。
+2. `FunctionSignature` 直接持有规格值，参数规则指向静态数组；编译时不再按 FunctionId 或 nameKey 二次查依赖表，不使用动态转换判断函数类别。
 3. 别名共享同一 FunctionId 的规格；参数个数先按既有 Signature 校验，`initializationFallback` 根据实际是否存在 initial 参数生效。
 4. 规格只描述依赖，不塞入 Delay 阶数、状态槽、NodeType、执行函数指针或运行期缓存。
 5. 增加静态注册测试：每个支持仿真的函数规格非空、参数覆盖完整、修饰组合合法、别名一致。
@@ -164,7 +164,7 @@ SimulationPlan 总装
 
 名称解析的位置因此明确为：MacroExpander 解析宏、形参和展开实例名称；绑定阶段把展开后的变量 ReferenceNode 解析为 EntityId/StateSlot，并确定函数、状态调用和输出生产者。DependencyAnalyzer 只消费这些绑定事实和函数依赖规格。例如 `A=SMOOTH(B,1)` 在绑定后已经知道 B 的 StateSlot 和 SMOOTH 的 Delay 状态下标，依赖分析只需把该引用归入 Rate，不再执行 `findByName("b")`。源级 `analyzeDocument()` 为编辑器校验和 Causes 做的名称分析属于另一通道。
 
-`compileSimulation()` 只负责按上述契约编排、传递诊断和移动结果，不再让一个 SimulationCompiler 同时隐含绑定、阶段依赖分析、图细化和拓扑调度。旧路径迁移完成后不得保留另一套依赖收集旁路。
+`compileSimulation()` 只负责按上述契约编排、传递诊断和移动结果，不再让同一个编译对象同时隐含绑定、阶段依赖分析、图细化和拓扑调度。旧路径迁移完成后不得保留另一套依赖收集旁路。
 
 ### 5.2 基础与高级分析共享后端
 
@@ -236,7 +236,7 @@ Delay 输出所需 delayTime 与 Rate 共用同阶段已求值结果，不能为
 
 ### 6.3 执行依赖与 Causes 分离
 
-当前 `m_references` 同时接近运行期引用和 Causes 来源。目标结构必须分别保存：
+当前 DependencyAnalysis 已分别保存 Initialization、Evaluation、Rate、Commit、Scheduling 和 Runtime/Causes；`m_references` 使用 Runtime/Causes，拓扑使用 Scheduling。完整结构包括：
 
 - 初始化依赖；
 - 当前输出求值依赖；

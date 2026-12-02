@@ -100,12 +100,12 @@ SimulationSettings
 Document
 └─ SimulationSettings              持久模型输入
 
-当前 SimulationCompiler
-└─ Document → ExpandedModel → SimulationCompileResult（绑定 AST + 仿真依赖）
+当前 compileSimulation 流水线
+└─ MacroExpander → Optimizer → SimulationBinder（Bound AST + 直接绑定事实）
+   → DependencyAnalyzer（分阶段依赖） → 统一拓扑与 Plan 总装
 
-目标 compileSimulation 流水线（待实施）
-└─ MacroExpander → Optimizer → 绑定与直接事实 → DependencyAnalyzer
-   → 可选高级图细化 → ExecutionScheduler → Plan 总装
+目标后续阶段（待实施）
+└─ 在统一拓扑前按需进行高级图细化，并由 ExecutionScheduler 生成完整固定任务顺序
 
 各阶段按职责和数据契约独立封装；绑定保留直接引用，依赖分析不再查名，统一调度负责拓扑和环诊断。详见 [状态函数依赖审计与静态执行图设计](stateful-dependencies.md)。
 

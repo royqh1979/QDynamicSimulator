@@ -22,3 +22,55 @@ profile-builtins.exe 100000 16
 两轮 `simulation_compile` 分别为 5.3738 / 5.7117 µs；Euler 为 194.682 / 207.383 ms，RK4 为 571.604 / 587.715 ms，checksum 与既有基线一致。编译期新增 Delay 依赖表和 IF 集合比较，运行期没有新建依赖图、条件重排或 DT 内重复求值。
 
 `active_initial_runtime` 为 96.968 ns/轮、input_reads=1，无缓存分配或额外历史状态。当前只记录结果，不把不同系统负载下的微小变化归因于依赖检查。
+
+## 阶段 1：静态依赖规格与独立分析器
+
+工具：`tests/profile/DependencyAnalysisProfile.cpp`，目标 `profile-dependency-analysis`。基线为 `d259e38` 的独立 Release 构建；当前与基线均使用同一 MinGW GCC 8.1.0、Qt 5.15.18 静态 Release 环境，直接运行可执行文件。每轮 10,000 次完整编译/依赖分析，既有 `profile-simulation` 每轮 1,000 次。
+
+```bash
+profile-dependency-analysis.exe 10000
+profile-simulation.exe 1000
+```
+
+完整编译对比（`simulation_compile`，μs/次）：
+
+| d259e38 基线 | 当前两轮 |
+| --- | --- |
+| 5.2589 / 5.3649 | 5.3428 / 5.0815 |
+
+当前独立场景的完整编译（ns/次）：
+
+| 场景 | 第 1 轮 | 第 2 轮 | split 标志 |
+| --- | ---: | ---: | ---: |
+| simple | 3184.77 | 3288.67 | 0 |
+| active_initial | 4010.37 | 3923.75 | 0 |
+| delay | 3549.59 | 3739.28 | 1 |
+
+独立 DependencyAnalyzer（ns/次，最终两轮）：
+
+| 场景 | 第 1 轮 | 第 2 轮 | Initialization / Evaluation / Rate 引用集合 |
+| --- | ---: | ---: | --- |
+| simple | 386.71 | 390.50 | 1 / 1 / 0 |
+| active_initial | 417.63 | 438.41 | 1 / 1 / 0 |
+| forecast | 960.90 | 935.21 | 1 / 1 / 1 |
+| delay | 493.55 | 503.04 | 1 / 1 / 0 |
+
+初次 FORECAST 为 990.79–1044.57 ns。分阶段审查发现 Initialization 与 Evaluation 两次根遍历都补收 Rate，导致同一 Rate 参数 AST 重复分析；改为只在外层不是 Initialization 时补收后，依赖集合和 checksum 不变，最终为 935.21–960.90 ns。没有据此扩大到其它优化。
+
+运行期既有 Euler 在基线为 194.624/193.074 ms，当前最终两轮为 201.444/197.023 ms；RK4 基线为 589.298/585.525 ms，当前为 568.781/582.495 ms。Euler 与 RK4 方向不一致，且本轮未改 Runner 求值路径，暂不将波动归因于依赖重构，也未进行运行期优化。全部场景 checksum 保持一致。
+
+基线 worktree 和构建目录暂时保留供复审：`R:/qds-dependency-baseline`、`R:/build-qds-dependency-baseline`；后续决定是否进一步分析后再清理。
+
+## 阶段 2：CachedValue 分阶段依赖
+
+复用 `profile-dependency-analysis 10000`，新增 INITIAL、PREVIOUS、SAMPLE 的完整编译和独立 Bound AST 分析。完整编译各场景包含两个变量，simple/active_initial/delay 只有一个变量，不跨场景直接比较总编译耗时。
+
+| 独立分析场景 | 两轮 ns/analysis | Initialization | Evaluation | Rate | Commit | Scheduling | Runtime/Causes |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| initial | 223.26 / 220.38 | 1 | 0 | 0 | 0 | 0 | 0 |
+| previous | 615.18 / 610.59 | 1 | 0 | 0 | 1 | 0 | 1 |
+| sample | 547.57 / 542.52 | 1 | 1 | 0 | 0 | 1 | 1 |
+
+PREVIOUS 的 input 仅保留在 Commit 和 Runtime/Causes，Scheduling 为空，因此合法离散反馈不再形成当前期假环。INITIAL 没有运行期或调度引用；SAMPLE 保留 condition/input 当前依赖，initial 不进入运行期。分阶段集合验证了本阶段需要消除的多余边，没有新增运行期图或查表。
+
+完整编译两轮：INITIAL 6672.84/6683.69 ns，PREVIOUS 6668.86/6558.87 ns，SAMPLE 6836.61/6805.66 ns；checksum 分别稳定为 30000、40000、30000。既有 `profile-simulation 1000` 的 `simulation_compile` 为 5.1286 μs，Euler 199.614 ms、RK4 578.403 ms，数值 checksum 与阶段 1 和基线一致；本阶段未改 Runner 状态提交代码。

@@ -102,11 +102,12 @@ public:
     const ExpandedModel &model() const { return m_model; }
     quint64 simulationRevision() const { return m_simulationRevision; }
     bool isConstantLiteralVariable(EntityId id) const { return m_constantVariables.contains(id); }
+    bool requiresSplitScheduling() const { return m_requiresSplitScheduling; }
     QVector<EntityId> references(EntityId dependent) const;
 
 private:
     friend SimulationCompileResult compileSimulation(const Document &document, quint64 simulationRevision);
-    friend class SimulationCompiler;
+    friend class SimulationBinder;
     friend class SimulationRunner;
     SimulationPlan() = default;
 
@@ -121,6 +122,7 @@ private:
     QSet<EntityId> m_assignmentTargets;
     QSet<EntityId> m_constantVariables;
     QHash<EntityId, StateSlot> m_stateSlots;
+    bool m_requiresSplitScheduling = false;
     QHash<EntityId, QSet<EntityId>> m_references;
     QHash<EntityId, QSet<EntityId>> m_sourceReferences;
     QVector<StockFlows> m_stockFlows;

@@ -149,3 +149,23 @@
 - 运行期没有图构建、名称查询、动态拓扑或 ACTIVE INITIAL 重算。
 - Release 后 Debug 全量通过，profile 结论有调用次数和分阶段数据支撑。
 - 完成后更新所有引用并将本计划标记为 `-done`；若放弃则标记 `-abandon`，不得保留错误权威设计。
+
+## 8. 阶段 1 实施记录
+
+- 设计文档提交为 `d259e38`；阶段 1 代码仍在当前分支等待审核，未合并、未推送。
+- FunctionSignature 直接持有 FunctionDependencySpec；ACTIVE INITIAL、INTEG、FORCST/TREND 使用静态参数规则，Delay 登记 StoredState 与 `requiresSplitScheduling`。此阶段没有改变 Delay 的既有接收/拒绝行为。
+- 原 SimulationCompiler 已按职责改为 SimulationBinder，不再收集阶段依赖。新 `DependencyAnalysis.cpp` 直接消费 Bound AST、EntityId 和输出生产者，生成 Initialization/Evaluation/Rate/Commit 与运行期并集；统一拓扑继续使用既有调度入口。
+- BoundReferenceNode 增加绑定 EntityId。首次专项回归发现 Lookup 没有普通 StateSlot，槽位 0 曾被误映射为第一个变量并形成假环；改为使用绑定身份后，原 `lookupOperations` 场景恢复，新增独立身份回归，没有删除或放宽原测试。
+- 新 `test-dependency-analysis` 覆盖静态注册、ACTIVE INITIAL 嵌套阶段、INTEG/FORCST/TREND、Lookup 身份、输出生产者、数组逐元素公式及宏内 Delay 标志，8/8 通过。
+- 新 `profile-dependency-analysis` 同时测量完整编译和独立分析器，记录 split 标志、分阶段引用集合与 checksum。FORECAST 初次数据暴露 Initialization/Evaluation 重复补收 Rate，已消除该重复遍历并保持依赖集合不变。详细数据见 [依赖阶段与循环处理验证及 Profile](../profile/dependency-phases.md)。
+- Release 后 Debug 均完成 all-test-targets 与 CTest，均为 19/19。未修改 XMILE 导入，因此本轮未开启 XMILE corpus 选项。
+- 阶段 1 尚未实现 CachedValue 阶段修正、Delay 输出/采样拆分和 ACTIVE INITIAL + SMOOTH 合法反馈支持；这些仍属于后续独立阶段，不在本阶段宣称完成。
+
+## 9. 阶段 2 实施记录
+
+- INITIAL/REINITIAL input 改为仅 Initialization；PREVIOUS input 改为 Commit、initial 改为 Initialization；SAMPLE IF TRUE 保留 condition/input 的 Caller 依赖，initial 仅 Initialization。
+- DependencyAnalysis 新增 Scheduling：Evaluation 与 Rate 进入每阶段拓扑，Commit 仅与 Scheduling 一起组成 Runtime/Causes。SimulationPlan::references 继续保留 PREVIOUS 的因果关系，不再用它构造当前期假环。
+- 新测试覆盖 PREVIOUS 直接/间接反馈及 Euler/RK4、数组反馈、INITIAL/REINITIAL 与 ACTIVE INITIAL 组合、SAMPLE initial 组合，以及真正初始化环、代数环和 SAMPLE 当前输入环。SAMPLE 场景曾把 B 同时放在当前 input，按不折叠常量条件的既定边界应拒绝；随后保留同一反馈目的，将当前 input 改为常量，仅让 B 作为 initial，验证通过，没有放宽依赖规则。
+- `test-dependency-analysis` 现为 10/10；原 `test-simulation` 47/47。Release 后 Debug 全量均为 19/19。
+- Profile 验证 INITIAL 无运行期引用，PREVIOUS 为 Commit=1、Scheduling=0、Runtime/Causes=1，SAMPLE 保留当前输入。数据见 [依赖阶段与循环处理验证及 Profile](../profile/dependency-phases.md)。
+- 本阶段未修改 Delay 输出/采样、Runner 状态提交或 XMILE 导入；ACTIVE INITIAL + SMOOTH 合法反馈仍待阶段 3。代码与阶段 1 一并未提交、未合并、未推送，等待审核。

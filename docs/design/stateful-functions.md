@@ -25,6 +25,8 @@
 - SampleIfTrue：每次求值按条件更新，RK 中间阶段允许变化，报告值按完整时间步保存；官方要求整个右端公式；
 - Previous：第一参数按 XMILE 是变量，第二参数是初始值表达式；每个完整时间步推进一次前值，RK 中间阶段不得推进。整步提交前明确重新选择本 DT 已完成的变量值和 DelayState，不得读取 RK 最后一个阶段的临时工作区；提交后下一 DT 才可见新前值。
 
+依赖阶段与执行求值一致：INITIAL/REINITIAL 的 input 仅属于 Initialization；PREVIOUS 的 input 仅属于 Commit，保留在 Causes 但不进入 Scheduling；SAMPLE IF TRUE 的 condition/input 保留当前代数依赖，initial 仅属于 Initialization。统一规格见 [状态函数依赖审计与静态执行图设计](stateful-dependencies.md)。
+
 InitialNode 已迁移到 CachedValueNode，不保留 DelayKind::Initial 或另一套平行状态。CachedValueState 与 DelayState 分离。CompiledFormula 登记 Initial/Previous 调用点，分别用于初始化补齐和整步推进；指针只指向同一 CompiledFormula 自持有的稳定节点。
 
 ## 3. Delay：历史与延迟推进

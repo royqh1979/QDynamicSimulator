@@ -19,6 +19,14 @@ target_link_libraries(test-simulation PRIVATE QDS::Core Qt5::Test)
 add_test(NAME core-simulation COMMAND test-simulation)
 add_dependencies(all-test-targets test-simulation)
 
+add_executable(test-dependency-analysis
+    TestDependencyAnalysis.cpp
+)
+target_include_directories(test-dependency-analysis PRIVATE ${CMAKE_SOURCE_DIR}/src/core/src)
+target_link_libraries(test-dependency-analysis PRIVATE QDS::Core Qt5::Test)
+add_test(NAME core-dependency-analysis COMMAND test-dependency-analysis)
+add_dependencies(all-test-targets test-dependency-analysis)
+
 add_executable(test-formula
     TestFormula.cpp
 )

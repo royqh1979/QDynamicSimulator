@@ -100,6 +100,31 @@ enum class FunctionStateKind {
     IntegratedState
 };
 
+enum class FunctionOutputDependency {
+    Algebraic,
+    StoredState
+};
+
+enum class FunctionArgumentPhase {
+    Caller,
+    Initialization,
+    Rate,
+    Commit,
+    RuntimeCaller
+};
+
+struct FunctionArgumentDependency {
+    FunctionArgumentPhase phase = FunctionArgumentPhase::Caller;
+    bool alsoRate = false;
+    bool initializationFallback = false;
+};
+
+struct FunctionDependencySpec {
+    FunctionOutputDependency output = FunctionOutputDependency::Algebraic;
+    bool requiresSplitScheduling = false;
+    const FunctionArgumentDependency *arguments = nullptr;
+};
+
 struct FunctionSignature {
     std::size_t minArguments = 0;
     std::size_t maxArguments = 0;
@@ -108,6 +133,7 @@ struct FunctionSignature {
     bool simulationSupported = false;
     std::size_t outputCount = 0;
     bool inlineSafe = false;
+    FunctionDependencySpec dependency;
 };
 
 const FunctionSignature *findFunctionSignature(const QString &nameKey);
