@@ -563,6 +563,9 @@ int main(int argc, char **argv)
             analyzeFormula("DEMAND_AT_PRICE(input, profile_input, " + QString::number(arraySize / 2.0) + ")"),
             inputSum / 2.0, 2))
         return status;
+    if (const int status = profileVector(QStringLiteral("active_initial_runtime"),
+            analyzeFormula("ACTIVE_INITIAL(input, 0)"), inputSum, 1))
+        return status;
     {
         const Formula formula = analyzeFormula("VECTOR_SELECT(input[N!], input[N!], 0, 0, 0)");
         const int readsBefore = inputReads;

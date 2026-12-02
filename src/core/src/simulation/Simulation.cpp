@@ -295,6 +295,13 @@ bool checkStatefulPlacement(const Formula &formula, EntityId owner, SimulationCo
             return false;
         }
     }
+    if (hasCallNamed(root, QStringLiteral("active_initial"))) {
+        if (!call || call->nameKey() != "active_initial") {
+            addIssue(result, owner, "ACTIVE INITIAL must be the whole equation",
+                "invalid-active-initial-placement", root->span());
+            return false;
+        }
+    }
     if (hasCallNamed(root, QStringLiteral("delay_fixed"))) {
         if (!call || call->nameKey() != "delay_fixed") {
             addIssue(result, owner, "DELAY FIXED must be the whole equation",
@@ -976,15 +983,18 @@ private:
         std::vector<std::unique_ptr<FormulaNode>> arguments;
         arguments.reserve(node.argumentCount());
         for (std::size_t position = 0; position < node.argumentCount(); ++position) {
+            const DependencyPhase enclosingPhase = m_dependencyPhase;
             m_dependencyPhase = DependencyPhase::Both;
             if (signature && signature->id == FunctionId::Integ)
+                m_dependencyPhase = position == 0 ? DependencyPhase::RuntimeOnly : DependencyPhase::InitializationOnly;
+            if (signature && signature->id == FunctionId::ActiveInitial)
                 m_dependencyPhase = position == 0 ? DependencyPhase::RuntimeOnly : DependencyPhase::InitializationOnly;
             if (signature && signature->id == FunctionId::Forecast && position == 2)
                 m_dependencyPhase = DependencyPhase::RuntimeOnly;
             if (signature && signature->id == FunctionId::Trend && position == 2)
                 m_dependencyPhase = DependencyPhase::InitializationOnly;
             auto argument = compileNode(node.argument(position));
-            m_dependencyPhase = DependencyPhase::Both;
+            m_dependencyPhase = enclosingPhase;
             if (!argument)
                 return nullptr;
             arguments.push_back(std::move(argument));
