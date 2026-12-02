@@ -1,4 +1,5 @@
 #include <core/Identifier.h>
+#include <core/MissingValue.h>
 #include <core/simulation/Simulation.h>
 #include <io/XmileFile.h>
 #include <io/MdlFile.h>
@@ -182,6 +183,7 @@ private slots:
     void lookupXscaleModel();
     void inlineLookupModel();
     void timeInputModel();
+    void naModel();
     void xmilePulseModel();
     void hyperbolicModel();
     void gammaLnModel();
@@ -277,6 +279,50 @@ void TestSimulationResults::inlineLookupModel()
 void TestSimulationResults::timeInputModel()
 {
     verifyMdlReferenceModel(QStringLiteral(QDS_TIME_INPUT_MDL_PATH), QStringLiteral(QDS_TIME_INPUT_OUTPUT_PATH));
+}
+
+void TestSimulationResults::naModel()
+{
+    QString error;
+    Document document;
+    QVERIFY2(MdlFile::importFile(QStringLiteral(QDS_NA_MDL_PATH), document, &error), qPrintable(error));
+    const ReferenceData reference = readReference(QStringLiteral(QDS_NA_OUTPUT_PATH));
+    QVERIFY(reference.omittedColumns.contains("variable"));
+    const SimulationCompileResult compiled = compileSimulation(document);
+    QVERIFY(compiled.plan);
+    const SimulationRun run = SimulationRunner(*compiled.plan).run();
+    QCOMPARE(run.status(), SimulationRunStatus::Completed);
+    QCOMPARE(run.times(), reference.times);
+    QCOMPARE(run.series("variable").size(), reference.times.size());
+    for (int row = 0; row < reference.times.size(); ++row) {
+        const double expected = row <= 5 ? static_cast<double>(row) : missingValue();
+        QCOMPARE(run.series("variable")[row], expected);
+        QCOMPARE(reference.columns.value("variable").value(row), row <= 5 ? static_cast<double>(row) : 0.0);
+    }
+
+    const QByteArray xml = DocumentFile::toXml(document, {}, &error);
+    QVERIFY2(!xml.isEmpty(), qPrintable(error));
+    Document restored;
+    qds::io::Workspace workspace;
+    QVERIFY2(DocumentFile::fromXml(xml, restored, workspace, &error), qPrintable(error));
+    const SimulationCompileResult restoredCompile = compileSimulation(restored);
+    QVERIFY(restoredCompile.plan);
+    const SimulationRun restoredRun = SimulationRunner(*restoredCompile.plan).run();
+    QCOMPARE(restoredRun.status(), SimulationRunStatus::Completed);
+    QCOMPARE(restoredRun.series("variable"), run.series("variable"));
+
+    Document lookupDocument;
+    const EntityId lookup = lookupDocument.createLookup();
+    const auto definition = LookupDefinition::create({0.0, 1.0}, {0.0, missingValue()}, LookupKind::Continuous);
+    QVERIFY(definition);
+    QVERIFY(lookupDocument.setLookup(lookup, definition));
+    const QByteArray lookupXml = DocumentFile::toXml(lookupDocument, {}, &error);
+    QVERIFY(lookupXml.contains(":NA:"));
+    Document restoredLookup;
+    QVERIFY2(DocumentFile::fromXml(lookupXml, restoredLookup, workspace, &error), qPrintable(error));
+    const auto restoredDefinition = restoredLookup.model().findByName("lookup1")->lookup();
+    QVERIFY(restoredDefinition.has_value());
+    QCOMPARE(restoredDefinition->y()[1], missingValue());
 }
 
 void TestSimulationResults::xmilePulseModel()

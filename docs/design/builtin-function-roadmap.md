@@ -124,7 +124,7 @@ FIND ZERO、SIMULTANEOUS、财务状态、外部 Data/NA、Reality Check、GAME/
 
 ### 阶段 4：Data 与外部资源前置
 
-先实现 Data/NA/外部序列的最小闭环，再依次推进 X IF MISSING、DataSeries、外部 GET、TIME BASE/datetime。GAME/MESSAGE 分别需要交互和诊断输出协议，不因注册成功就视为可运行。
+按 [Data 与 NA 目标设计](data-and-na.md) 依次实现 NA 基础、DataVariable 与原始序列、派生 Data、NA 相关现有函数，再推进外部 GET、TIME BASE/datetime。GAME/MESSAGE 分别需要交互和诊断输出协议，不因注册成功就视为可运行。
 
 ### 阶段 5：专用求解器和扩展库
 

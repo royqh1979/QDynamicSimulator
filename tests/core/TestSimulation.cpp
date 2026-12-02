@@ -1,5 +1,6 @@
 #include <core/simulation/Simulation.h>
 #include <core/formula/Analysis.h>
+#include <core/MissingValue.h>
 
 #include <QtTest>
 
@@ -171,6 +172,7 @@ private slots:
     void sampleIfTrueFunction();
     void previousAndReinitialFunction();
     void integralFunction();
+    void missingValueFunction();
     void npvFunction();
     void forecastAndTrendFunctions();
     void delayPFunction();
@@ -2119,6 +2121,37 @@ void TestSimulation::integralFunction()
     QVERIFY(!changedCompiled.plan);
     QVERIFY(std::any_of(changedCompiled.issues.begin(), changedCompiled.issues.end(), [](const ModelIssue &issue) {
         return issue.code == "unsupported-conditional-dependencies";
+    }));
+}
+
+void TestSimulation::missingValueFunction()
+{
+    Document document;
+    const EntityId scalar = document.createVariable(ElementKind::Variable);
+    document.rename(scalar, "variable");
+    document.setEquation(scalar, "if_then_else(Time > 5, :NA:, Time)");
+    for (const IntegrationMethod method : {IntegrationMethod::Euler, IntegrationMethod::RungeKutta4}) {
+        document.setSimulationSettings({0.0, 10.0, 1.0, 1.0, method});
+        const SimulationRun run = runModel(document);
+        QCOMPARE(run.status(), SimulationRunStatus::Completed);
+        QCOMPARE(run.times().size(), 11);
+        for (int index = 0; index < run.times().size(); ++index) {
+            const double expected = index <= 5 ? static_cast<double>(index) : missingValue();
+            QCOMPARE(run.series("variable")[index], expected);
+        }
+    }
+
+    Document arrayDocument;
+    QVERIFY(arrayDocument.defineDimension("N", 2));
+    const EntityId array = arrayDocument.createVariable(ElementKind::Variable);
+    arrayDocument.rename(array, "array_result");
+    arrayDocument.setDimensions(array, {"N"});
+    arrayDocument.setEquation(array, "if_then_else(N = 2, :NA:, N)");
+    arrayDocument.setSimulationSettings({0.0, 1.0, 1.0, 1.0});
+    const SimulationRun arrayRun = runModel(arrayDocument);
+    QCOMPARE(arrayRun.status(), SimulationRunStatus::Failed);
+    QVERIFY(std::any_of(arrayRun.issues().begin(), arrayRun.issues().end(), [](const ModelIssue &issue) {
+        return issue.message == "NA cannot be broadcast to an array";
     }));
 }
 

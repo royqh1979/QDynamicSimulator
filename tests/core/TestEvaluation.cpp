@@ -1,6 +1,7 @@
 #include <core/formula/Analysis.h>
 #include <core/formula/Binding.h>
 #include <core/formula/Evaluation.h>
+#include <core/MissingValue.h>
 
 #include <algorithm>
 #include <cmath>
@@ -182,6 +183,19 @@ void TestEvaluation::constantsAndMath()
     expectValue("XIDZ(6, 0, 7)", 7.0);
     expectValue("ZIDZ(6, 0)", 0.0);
     expectValue("XIDZ(6, 3, 7) + ZIDZ(6, 3)", 4.0);
+    expectValue(":NA:", missingValue());
+    expectValue(":NA: = :NA:", 1.0);
+    expectValue(":NA: <> :NA:", 0.0);
+    expectValue(":NA: = 0", 0.0);
+    expectValue(":NA: <> 0", 1.0);
+    expectValue("IF 1 THEN :NA: ELSE 0", missingValue());
+    expectValue("XIDZ(6, 0, :NA:)", missingValue());
+    expectError(":NA: + 1");
+    expectError("NOT :NA:");
+    expectError("IF :NA: THEN 1 ELSE 0");
+    expectError("ABS(:NA:)");
+    expectError("STEP(:NA:, 1)");
+    QVERIFY(!isMissingValue(std::numeric_limits<double>::quiet_NaN()));
 
     const EvaluationResult infinity = evaluate(analyzeFormula("INF + 1 / 0"));
     QVERIFY(infinity.value && std::isinf(*std::get_if<double>(&*infinity.value)));

@@ -1,5 +1,6 @@
 #include "TimeSeriesChartWidget.h"
 
+#include <core/MissingValue.h>
 #include <QChart>
 #include <QLineSeries>
 #include <QLegendMarker>
@@ -59,6 +60,8 @@ void TimeSeriesChartWidget::setRuns(const QVector<SimulationRun> &runs, const QS
         for (int index = 0; index < count; ++index) {
             const double time = times[index];
             const double value = values[index];
+            if (qds::core::isMissingValue(value))
+                continue;
             points.append(QPointF(time, value));
             if (!hasSamples) {
                 minimumTime = maximumTime = time;
@@ -71,6 +74,8 @@ void TimeSeriesChartWidget::setRuns(const QVector<SimulationRun> &runs, const QS
                 maximumValue = std::max(maximumValue, value);
             }
         }
+        if (points.isEmpty())
+            continue;
         auto *series = new QLineSeries(m_chart);
         series->setName(run.name());
         series->append(points);

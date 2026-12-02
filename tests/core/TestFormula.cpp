@@ -1,8 +1,10 @@
 #include <core/formula/Formula.h>
 #include <core/formula/Function.h>
+#include <core/MissingValue.h>
 
 #include <QtTest>
 
+#include <cmath>
 #include <type_traits>
 #include <utility>
 
@@ -62,6 +64,12 @@ void TestFormula::emptyAndNumbers()
     QCOMPARE(dynamic_cast<const NumberNode *>(integer.root())->value(), 14.0);
     const auto exponent = analyzeFormula("6E5");
     QCOMPARE(dynamic_cast<const NumberNode *>(exponent.root())->value(), 600000.0);
+    const auto missing = analyzeFormula(":NA:");
+    const auto *missingNumber = dynamic_cast<const NumberNode *>(missing.root());
+    QVERIFY(missingNumber);
+    QCOMPARE(missingNumber->value(), missingValue());
+    QVERIFY(std::isfinite(missingNumber->value()));
+    QVERIFY(!std::isnan(missingNumber->value()));
     const auto positiveAnalysis = analyzeFormula("+8.123e-10");
     const auto positive = unary(positiveAnalysis, UnaryOperator::Positive);
     QVERIFY(positive);

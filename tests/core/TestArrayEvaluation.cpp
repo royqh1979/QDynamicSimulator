@@ -1,5 +1,6 @@
 #include <core/formula/Analysis.h>
 #include <core/formula/Evaluation.h>
+#include <core/MissingValue.h>
 
 #include <algorithm>
 #include <cmath>
@@ -535,6 +536,16 @@ void TestArrayEvaluation::conditionsAndErrors()
     const ArrayValue third {{"n"}, {1}, {1.0}};
     const ArrayValue fourth {{"n"}, {1}, {1.0}};
     QVERIFY(third == fourth);
+
+    context.scope = {{"location", "n"}, {}, "result", 0};
+    setArray("a", {"location", "n"}, {3, 2}, {1.0, 2.0, 3.0, 4.0, 5.0, 6.0});
+    expectArray(evaluate("A = :NA:"), {"location", "n"}, {3, 2}, {0.0, 0.0, 0.0, 0.0, 0.0, 0.0});
+    expectArray(evaluate("A + 1"), {"location", "n"}, {3, 2}, {2.0, 3.0, 4.0, 5.0, 6.0, 7.0});
+    QVERIFY(!evaluate("A + :NA:").value);
+    QVERIFY(!evaluate(":NA: + A").value);
+    const EvaluationResult broadcastMissing = evaluate("IF N = 2 THEN :NA: ELSE A");
+    QVERIFY(!broadcastMissing.value);
+    QCOMPARE(broadcastMissing.error, QStringLiteral("NA cannot be broadcast to an array"));
 }
 
 } // namespace

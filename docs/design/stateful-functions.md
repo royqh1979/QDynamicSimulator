@@ -91,7 +91,7 @@ REINITIAL 不属于此类，仍属于 CachedValue。
 - TIME SHIFT：平移 Data 的时间轴，仅限数据方程和数值/常量 shift；[TIME SHIFT](https://www.vensim.com/documentation/fn_time_shift.html)。
 - CUMULATE/CUMULATEF：数据序列累积。
 
-这类函数产生新的数据时间序列及对应时间点，不是变量历史槽或单步缓存。当前外部 Data 尚未实现，暂缓 DataSeriesNode/Plan，不能伪装成 Delay 或 PREVIOUS。
+这类函数产生新的数据时间序列及对应时间点，不是变量历史槽或单步缓存。当前外部 Data 尚未实现，不能伪装成 Delay 或 PREVIOUS。目标设计采用独立 DataVariable、DataSeries 和编译期 DataPlan，不新增 DataSeries FormulaNodeKind，见 [Data 与 NA 目标设计](data-and-na.md)。
 
 ## 8. QueueState：离散实体和队列
 
@@ -114,6 +114,6 @@ Macro 和 Lookup 不属于以上状态分类。Macro 在展开期为每个静态
 
 ## 10. 当前实施边界
 
-INITIAL 已完成迁移，SAMPLE IF TRUE、PREVIOUS 和 REINITIAL 已实现。PREVIOUS 首参数必须绑定为模型变量，表达式、TIME 和 Dimension 不作为变量接受；XMILE 的 `PREVIOUS(SELF, initial)` 及由此形成的自反馈仍沿用当前仿真 SELF 拒绝边界，留待独立设计依赖断环语义。状态宏已通过静态展开支持，并覆盖多调用点、嵌套、IF、数组和 Euler/RK4。
+INITIAL 已完成迁移，SAMPLE IF TRUE、PREVIOUS 和 REINITIAL 已实现。PREVIOUS 首参数必须绑定为模型变量，表达式、TIME 和 Dimension 不作为变量接受；XMILE 的 `PREVIOUS(SELF, initial)` 及由此形成的自反馈仍沿用当前仿真 SELF 拒绝边界，留待独立设计依赖断环语义。状态宏已通过静态展开支持，并覆盖多调用点、嵌套、IF、数组和 Euler/RK4。Data 不作为 CachedValue；其独立类型、原始/派生序列和 NA 目标设计见 [Data 与 NA 目标设计](data-and-na.md)。
 
 ArrayShift、ActiveInitial、DataSeries 和 QueueState 只确定分类，不提前实现或创建空壳类型。SAMPLE IF TRUE 使用 SDXorg/PySD 同模型参考；PySD 3.14.2 未实现 PREVIOUS/REINITIAL，因此后两者以 XMILE/Vensim 协议黄金结果、Euler/RK4 和数组回归验证，不伪造外部参考。

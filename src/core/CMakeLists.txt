@@ -18,6 +18,7 @@ add_library(qds-core STATIC
     include/core/Lookup.h
     include/core/Macro.h
     include/core/MacroExpansion.h
+    include/core/MissingValue.h
     include/core/Model.h
     include/core/SimulationSettings.h
     include/core/simulation/Simulation.h

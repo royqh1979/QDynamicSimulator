@@ -3,11 +3,13 @@
 #include "SimulationSettingsDialog.h"
 #include "SimulationResultsWidget.h"
 #include "SimulationTableModel.h"
+#include "TimeSeriesChartWidget.h"
 
 #include <QComboBox>
 #include <QDoubleSpinBox>
 #include <QFont>
 #include <QLabel>
+#include <QLineSeries>
 #include <QPointer>
 #include <QSignalSpy>
 #include <QTableView>
@@ -58,6 +60,7 @@ private slots:
     void revisionsAndReset();
     void compilationFailure();
     void cancellation();
+    void missingValuePresentation();
     void resetDuringRun();
     void destructionDuringRun();
     void documentAndControllerDestruction();
@@ -226,6 +229,39 @@ void TestSimulationController::cancellation()
     QCOMPARE(controller.lastRun()->status(), SimulationRunStatus::Cancelled);
     QVERIFY(controller.lastRun()->times().size() < 100001);
     QVERIFY(controller.runs().isEmpty());
+}
+
+void TestSimulationController::missingValuePresentation()
+{
+    Document document;
+    const EntityId variable = document.createVariable(ElementKind::Variable);
+    document.rename(variable, "variable");
+    document.setEquation(variable, "if_then_else(Time = 1, :NA:, Time)");
+    document.setSimulationSettings({0.0, 2.0, 1.0, 1.0});
+    const SimulationCompileResult compiled = compileSimulation(document);
+    QVERIFY(compiled.plan);
+    const SimulationRun run = SimulationRunner(*compiled.plan).run();
+    QCOMPARE(run.status(), SimulationRunStatus::Completed);
+
+    SimulationTableModel table;
+    table.setRuns({run}, QStringLiteral("variable"));
+    QCOMPARE(table.data(table.index(1, 1)).toString(), QString(QChar(0x2014)));
+    TimeSeriesChartWidget chart;
+    chart.setRuns({run}, QStringLiteral("variable"));
+    QCOMPARE(chart.chart()->series().size(), 1);
+    const auto *series = qobject_cast<const QtCharts::QLineSeries *>(chart.chart()->series().front());
+    QVERIFY(series);
+    QCOMPARE(series->count(), 2);
+    QCOMPARE(series->at(0).x(), 0.0);
+    QCOMPARE(series->at(1).x(), 2.0);
+
+    document.setEquation(variable, ":NA:");
+    const SimulationCompileResult allMissingCompile = compileSimulation(document);
+    QVERIFY(allMissingCompile.plan);
+    const SimulationRun allMissing = SimulationRunner(*allMissingCompile.plan).run();
+    QCOMPARE(allMissing.status(), SimulationRunStatus::Completed);
+    chart.setRuns({allMissing}, QStringLiteral("variable"));
+    QCOMPARE(chart.chart()->series().size(), 0);
 }
 
 void TestSimulationController::resetDuringRun()

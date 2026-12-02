@@ -931,7 +931,7 @@
 <context>
     <name>SimulationTableModel</name>
     <message>
-        <location filename="../src/app/SimulationTableModel.cpp" line="81"/>
+        <location filename="../src/app/SimulationTableModel.cpp" line="85"/>
         <source>Time</source>
         <translation>时间</translation>
     </message>
@@ -939,12 +939,12 @@
 <context>
     <name>TimeSeriesChartWidget</name>
     <message>
-        <location filename="../src/app/TimeSeriesChartWidget.cpp" line="37"/>
+        <location filename="../src/app/TimeSeriesChartWidget.cpp" line="38"/>
         <source>No variable selected</source>
         <translation>未选择变量</translation>
     </message>
     <message>
-        <location filename="../src/app/TimeSeriesChartWidget.cpp" line="86"/>
+        <location filename="../src/app/TimeSeriesChartWidget.cpp" line="91"/>
         <source>No loaded data for this variable</source>
         <translation>此变量没有已加载的数据</translation>
     </message>
