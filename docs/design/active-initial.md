@@ -12,7 +12,7 @@
 
 ## 边界
 
-ACTIVE INITIAL 只断开其初始化表达式允许的初始化环，不是通用运行期环解决方案。active eq 与 Delay/SMOOTH 形成循环时，必须另行明确状态推进、重复求值和采样协议，不能通过无条件跳过状态依赖得到结果。
+ACTIVE INITIAL 只断开其初始化表达式允许的初始化环，不是通用运行期环解决方案。active eq 与 Delay/SMOOTH 形成循环时，当前按 `unsupported-runtime-scheduling` 拒绝，不能通过无条件跳过状态依赖得到结果。完整分类见 [仿真依赖阶段与循环处理计划](../history/2026-12-02-simulation-dependency-phases.md)。
 
 ## 验证
 

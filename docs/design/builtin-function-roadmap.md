@@ -95,7 +95,7 @@
 
 按协议分别实施，不合并为“状态函数一批”：
 
-1. ~~ACTIVE INITIAL：初始化/运行期分阶段~~ 已完成普通模型；循环与依赖协议移入专项整体设计。
+1. ~~ACTIVE INITIAL：初始化/运行期分阶段~~ 已完成普通模型；循环与依赖协议已明确：IF 依赖不同拒绝，active/Delay 反馈调度拒绝。
 2. SINTEG：复用 IntegratedState 数值内核，完整实现饱和、量化、阈值和 NA。
 3. PREVIOUS(SELF) 与 SIZE(SELF)：明确当前变量自引用断环，不扩大其它 SELF 用法。
 4. DERIVN：历史深度、初始化、N 阶导数和 RK 提交规则。

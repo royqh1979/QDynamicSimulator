@@ -275,7 +275,115 @@ bool supportedCall(const CallNode &call)
     return !signature || signature->simulationSupported;
 }
 
-bool checkStatefulPlacement(const Formula &formula, EntityId owner, SimulationCompileResult &result)
+template <typename Visitor>
+void visitFormula(const FormulaNode *node, Visitor visitor)
+{
+    if (!node)
+        return;
+    visitor(node);
+    switch (node->kind()) {
+    case FormulaNodeKind::Unary:
+        visitFormula(static_cast<const UnaryNode *>(node)->operand(), visitor);
+        return;
+    case FormulaNodeKind::Binary: {
+        const auto *binary = static_cast<const BinaryNode *>(node);
+        visitFormula(binary->left(), visitor);
+        visitFormula(binary->right(), visitor);
+        return;
+    }
+    case FormulaNodeKind::Call: {
+        const auto *call = static_cast<const CallNode *>(node);
+        for (std::size_t index = 0; index < call->argumentCount(); ++index)
+            visitFormula(call->argument(index), visitor);
+        for (std::size_t index = 0; index < call->outputCount(); ++index)
+            visitFormula(call->output(index), visitor);
+        return;
+    }
+    case FormulaNodeKind::Conditional: {
+        const auto *conditional = static_cast<const ConditionalNode *>(node);
+        visitFormula(conditional->condition(), visitor);
+        visitFormula(conditional->thenExpression(), visitor);
+        visitFormula(conditional->elseExpression(), visitor);
+        return;
+    }
+    case FormulaNodeKind::Subscript: {
+        const auto *subscript = static_cast<const SubscriptNode *>(node);
+        visitFormula(subscript->target(), visitor);
+        for (std::size_t index = 0; index < subscript->indexCount(); ++index)
+            visitFormula(subscript->index(index), visitor);
+        return;
+    }
+    case FormulaNodeKind::Range: {
+        const auto *range = static_cast<const RangeNode *>(node);
+        visitFormula(range->begin(), visitor);
+        visitFormula(range->end(), visitor);
+        return;
+    }
+    case FormulaNodeKind::ArrayLiteral: {
+        const auto *literal = static_cast<const ArrayLiteralNode *>(node);
+        for (std::size_t index = 0; index < literal->valueCount(); ++index)
+            visitFormula(literal->value(index), visitor);
+        return;
+    }
+    case FormulaNodeKind::Number:
+    case FormulaNodeKind::Reference:
+    case FormulaNodeKind::Wildcard:
+    case FormulaNodeKind::DimensionPosition:
+        return;
+    }
+}
+
+QSet<QString> formulaDependencies(const FormulaNode *node)
+{
+    QSet<QString> result;
+    visitFormula(node, [&result](const FormulaNode *current) {
+        if (current->kind() == FormulaNodeKind::Reference)
+            result.insert(static_cast<const ReferenceNode *>(current)->nameKey());
+    });
+    return result;
+}
+
+bool hasDelayFunction(const FormulaNode *node)
+{
+    bool result = false;
+    visitFormula(node, [&](const FormulaNode *current) {
+        if (current->kind() != FormulaNodeKind::Call)
+            return;
+        const FunctionSignature *signature = findFunctionSignature(static_cast<const CallNode *>(current)->nameKey());
+        result = result || (signature && signature->stateKind == FunctionStateKind::Delay);
+    });
+    return result;
+}
+
+bool hasDelayFeedback(const FormulaNode *node, const QString &ownerName,
+    const QHash<QString, QSet<QString>> &delayDependencies)
+{
+    for (const QString &name : formulaDependencies(node)) {
+        const auto delay = delayDependencies.constFind(name);
+        if (delay != delayDependencies.constEnd() && delay->contains(ownerName))
+            return true;
+    }
+    return false;
+}
+
+bool checkConditionalDependencies(const FormulaNode *node, EntityId owner, SimulationCompileResult &result)
+{
+    bool valid = true;
+    visitFormula(node, [&](const FormulaNode *current) {
+        if (current->kind() != FormulaNodeKind::Conditional)
+            return;
+        const auto *conditional = static_cast<const ConditionalNode *>(current);
+        if (formulaDependencies(conditional->thenExpression()) != formulaDependencies(conditional->elseExpression())) {
+            addIssue(result, owner, "IF branches with different dependencies are not supported",
+                "unsupported-conditional-dependencies", conditional->span());
+            valid = false;
+        }
+    });
+    return valid;
+}
+
+bool checkStatefulPlacement(const Formula &formula, EntityId owner, const QString &ownerName,
+    const QHash<QString, QSet<QString>> &delayDependencies, SimulationCompileResult &result)
 {
     const FormulaNode *root = formula.root();
     if (!root)
@@ -302,6 +410,11 @@ bool checkStatefulPlacement(const Formula &formula, EntityId owner, SimulationCo
             return false;
         }
     }
+    if (call && call->nameKey() == "active_initial" && hasDelayFeedback(call->argument(0), ownerName, delayDependencies)) {
+        addIssue(result, owner, "ACTIVE INITIAL with stateful feedback requires runtime scheduling",
+            "unsupported-runtime-scheduling", call->argument(0)->span());
+        return false;
+    }
     if (hasCallNamed(root, QStringLiteral("delay_fixed"))) {
         if (!call || call->nameKey() != "delay_fixed") {
             addIssue(result, owner, "DELAY FIXED must be the whole equation",
@@ -316,7 +429,7 @@ bool checkStatefulPlacement(const Formula &formula, EntityId owner, SimulationCo
             return false;
         }
     }
-    return true;
+    return checkConditionalDependencies(root, owner, result);
 }
 
 void scanSupportedCalls(const FormulaNode *node, EntityId owner, SimulationCompileResult &result)
@@ -779,6 +892,12 @@ public:
     {
         m_result = &result;
         m_owner = 0;
+        QHash<QString, QSet<QString>> delayDependencies;
+        for (const ExpandedVariable &element : m_model.variables()) {
+            const Formula &definition = element.kind() == ElementKind::Stock ? element.initialFormula() : element.formula();
+            if (hasDelayFunction(definition.root()))
+                delayDependencies.insert(element.nameKey(), formulaDependencies(definition.root()));
+        }
         for (const ExpandedVariable &element : m_model.variables()) {
             if (element.kind() == ElementKind::Lookup)
                 continue;
@@ -794,14 +913,14 @@ public:
             }
             CompiledElementFormula compiled;
             const Formula &definition = element.kind() == ElementKind::Stock ? element.initialFormula() : element.formula();
-            if (!checkStatefulPlacement(definition, element.id(), result))
+            if (!checkStatefulPlacement(definition, element.id(), element.nameKey(), delayDependencies, result))
                 return false;
             compiled.formula = compileFormula(definition);
             if (!checkFormula(definition, compiled.formula, element.id(), result))
                 return false;
             commitDependencies(element.id());
             for (const ArrayElementFormula &entry : element.elementEquations()) {
-                if (!checkStatefulPlacement(entry.formula(), element.id(), result))
+                if (!checkStatefulPlacement(entry.formula(), element.id(), element.nameKey(), delayDependencies, result))
                     return false;
                 CompiledArrayElementFormula compiledEntry;
                 compiledEntry.indices = entry.indices();

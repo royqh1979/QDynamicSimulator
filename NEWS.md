@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- 明确仿真依赖边界：IF 两分支依赖不同返回 `unsupported-conditional-dependencies`，ACTIVE INITIAL 与 Delay 形成运行时反馈调度需求返回 `unsupported-runtime-scheduling`，不再尝试任意断环；普通历史反馈和 ACTIVE INITIAL 非循环 Delay 保持支持。
 - 新增 ACTIVE INITIAL：初始化使用独立公式，运行期使用 active 公式，支持 Stock、数组、宏、Euler/RK4 和 PySD 参考；修复多词函数名误吞同前缀变量的问题，并提供运行期读取次数 profile。循环依赖协议另行专项设计。
 - 新增 DEMAND AT PRICE：支持固定、矩形、三角、正态、指数和常弹性需求 profile 及批维度，通过独立 NumPy/SciPy 参考与 profile 验证；折旧、NPV/NPVE 和 IRR 因所需历史/状态明确移出纯函数批次。
 - 新增 ALLOC P 与 MARKETP：按 Wood 矩形面积算法截取分配并求市场出清优先级，支持批维度、边界和总分配守恒；通过 SciPy 参考及 ALLOCATE BY PRIORITY 等价回归验证。

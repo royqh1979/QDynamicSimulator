@@ -165,10 +165,12 @@ SimulationRun                     一次运行的完整不可变记录
 3. 为展开变量统一分配 StateSlot 和数组 ArrayLayout，原始 EntityId 只保留在身份边界。
 4. 建立初始化依赖：Stock 初值、Constant 及被它们引用的 Auxiliary；只为初始化需求建立这套关系。
 5. 建立运行期代数依赖：Auxiliary、Flow 以及输出所需的引用关系。展开输出目标已经成为对生产者的普通变量引用，生产者只求值一次，不再需要运行时输出引用栈。
-6. 分别进行拓扑排序；真正的代数环报错，经过 Stock 或 IntegratedState 的反馈回路不是代数环。
+6. 分别进行拓扑排序；真正的当前期代数环报错。只有 Stock、IntegratedState 或协议明确的 Delay/CachedValue 历史依赖可以形成反馈，不能按“有状态”统一跳过依赖。
 7. 生成 Stock 到流入/流出 Flow 的绑定和稳定输出顺序，并绑定 Delay/CachedValue/IntegratedState 状态计划。
 
 Compiler 只读遍历 Document 原始 AST，展开和绑定结果全部进入 Plan，不写回 Document。执行图只使用展开依赖；`analyzeDocument()` 另提供原始宏调用的源级 Causes，不参与拓扑排序，也不能替代初始化/运行期两种语义不同的执行图。
+
+初始化图与运行期图分别构建和排序，运行期不按条件或数值重排。IF 的 THEN/ELSE 依赖集合相同则按普通 DAG 处理；集合不同则返回 `unsupported-conditional-dependencies`，即使分支各自无环或条件为数字常量也不尝试运行期调度。ACTIVE INITIAL 的 active eq 与 SMOOTH 等函数形成需要 DT 内重复求值的循环时返回 `unsupported-runtime-scheduling`，不通过任意跳过状态依赖得到结果。完整分类与迁移边界见 [仿真依赖阶段与循环处理计划](../history/2026-12-02-simulation-dependency-phases.md)。
 
 ### 6.2 与 Vensim 求值顺序对齐
 
@@ -184,11 +186,11 @@ Compiler 只读遍历 Document 原始 AST，展开和绑定结果全部进入 Pl
 6. **Integration**：Euler 推进一次；RK4 重复 Auxiliary/Flow 和净流量求值，但不保存阶段结果。推进后 Time 与全部 Stock 同时进入下一时刻。
 7. **Continuation**：在下一时刻重复 Auxiliary 计算、按需存储、净流量和积分，直到 stopTime。
 
-Vensim 的 ACTIVE INITIAL 会使初始化阶段与正常运行阶段的 Auxiliary 值不同，并按阈值报告；首批不支持 ACTIVE INITIAL，因此不得伪造该比较。Reality Check 测试输入覆盖也不属于当前范围。后续实现这些能力时，必须保留上述阶段差异。
+Vensim 的 ACTIVE INITIAL 会使初始化阶段与正常运行阶段的 Auxiliary 值不同。当前普通 ACTIVE INITIAL 已支持初始化/运行期公式分离，见 [ACTIVE INITIAL 设计](active-initial.md)；active eq 循环依赖按上述第三类边界处理。Reality Check 测试输入覆盖仍不属于当前范围。
 
 Vensim `INITIAL(A)` 与 XMILE `INIT(A)` 使用相同的初始化常量语义：A 在初始时刻计算一次，运行期及 RK4 中间阶段只读取结果。编译器生成 CachedValueNode，节点持有参数 AST 和状态槽下标；CompiledFormula 登记 Initial 调用，运行前按初始化依赖顺序执行正常经过的节点，再在首轮变量初始化结束后补算被条件短路的节点。补算仍使用初始时刻及首轮初始化值，全部完成后才进入运行期。运行期遇到未初始化槽属于执行错误，不得捕获后续时刻的值。REINITIAL 共用该协议；当前没有 resumed run，因此与 INITIAL 没有行为差异。
 
-每个调用点和数组元素拥有独立的 Run 内结果槽；普通变量不增加初始值/当前值双份缓存。CachedValueNode 不写回自身或 Document/Plan AST，Plan 保持不可变且可安全移动，结果槽随 Run 状态释放。INITIAL/REINITIAL 不参与 Delay 微分速率或历史推进，也不需要 Delay N 的历史缓冲。宏在静态展开后使用同一 CachedValue 协议，每个静态调用实例和数组元素独立分配。ACTIVE INITIAL 不在当前实现范围内。
+每个调用点和数组元素拥有独立的 Run 内结果槽；普通变量不增加初始值/当前值双份缓存。CachedValueNode 不写回自身或 Document/Plan AST，Plan 保持不可变且可安全移动，结果槽随 Run 状态释放。INITIAL/REINITIAL 不参与 Delay 微分速率或历史推进，也不需要 Delay N 的历史缓冲。宏在静态展开后使用同一 CachedValue 协议，每个静态调用实例和数组元素独立分配。ACTIVE INITIAL 与 INITIAL 的缓存语义不同，不复用 CachedValueNode 或初始化结果槽；普通 ACTIVE INITIAL 使用现有 BuiltinCallNode 分阶段求值。
 
 SAMPLE IF TRUE 每次求值先读条件：条件为真才读取并保存 input，条件为假且尚未采样时才读取 initial，其余情况只返回缓存。它必须作为整个右端公式，数组元素分别保存状态；RK 中间阶段允许更新，但 Run 只保存完整 DT 的报告值。
 
