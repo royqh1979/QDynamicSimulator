@@ -26,7 +26,7 @@ SHIFT IF TRUE 不能实现为普通 BuiltinCallNode 的数组映射，也不属�
 4. cond 为真时对刚完成积分的目标执行一次移动，并缓存实际移出量；否则缓存零。
 5. 缓存与修改后的目标在下一 DT 一起可见，二者描述同一次状态转换，不会出现“返回值来自积分前、实际移出来自积分后”的不一致。
 
-不采用“K1 先改目标、积分后再改一次”或“每个 RK 阶段直接写数组”的方案。若在 K1 修改而到完整 DT 才返回，则必须另存修改前目标和输出，语义与回滚都更复杂。
+不采用“K1 先改目标、积分后再改一次”或“每个 RK 阶段直接写数组”的方案。若在 K1 修改而到完整 DT 才返回，则必须另存修改前目标和输出，语义与回滚都更复杂。提交逻辑使用匿名命名空间中的普通内部链接函数，模型、计划、上下文和目标状态显式传参，不用大 lambda 捕获整个 `SimulationRunner::run()` 环境。`arrayShiftPlans` 为空时不调用提交函数，普通无 SHIFT 模型不得在每 DT 承担空函数栈帧和 scope 清理。
 
 ## 4. ArrayShiftNode/Plan 职责
 
@@ -77,5 +77,5 @@ Run 只保存每个调用点/输出元素的移出量缓存，不复制整个目
 
 - 专项 Qt Test 8/8 通过，覆盖 Stock/INTEG、accum、起始下标、多维和不同输出维序、嵌套宏可写别名、历史 COW、多 Run 和 QDS。
 - 普通 Subscript 共享解析相关回归通过；Release 与 Debug 全量回归均为 23/23。
-- `profile-array-shift 100 1000 16` 的最终结果：Euler 74.3681 ms、RK4 198.694 ms、16 组 full reference 713.831 ms、16 组起始下标 857.333 ms。起始下标场景增加约 20.1% 的选择解析耗时，分配数和 checksum 不变；未据此自动实施静态映射优化。详见 [SHIFT IF TRUE Profile](../profile/array-shift.md)。
+- `profile-array-shift 100 1000 16` 的普通函数实现复测结果：Euler 73.6372 ms、RK4 199.988 ms、16 组 full reference 719.655 ms、16 组起始下标 869.826 ms；checksum 和分配规模与既有参考一致。普通标量 Euler 三轮中位数由原基线 285.066 ms 变为 284.825 ms，消除了大 lambda 版本的可复现回退。详见 [SHIFT IF TRUE Profile](../profile/array-shift.md) 和 [标量 Euler 差异定位](../history/2026-12-02-scalar-euler-regression-done.md)。
 - 当前未提交、合并或推送，等待审核。
