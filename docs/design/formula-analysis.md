@@ -367,7 +367,7 @@ Document 以值对象保存 MacroDefinition；宏、参数、输出和局部定�
 
 ### 11.3 展开后的统一执行
 
-展开后的参数、主返回、内部变量和输出都是 ExpandedModel 的普通变量，参与同一个初始化/运行期依赖 DAG：
+展开后的参数、主返回、内部变量和输出都是 ExpandedModel 的普通变量，参与同一套初始化/运行期分阶段依赖与固定任务图；状态输出和输入采样的边界见 [状态函数依赖审计与静态执行图设计](stateful-dependencies.md)：
 
 1. 每个实参生成独立参数变量，保证表达式只求值一次；形参多次引用只读取对应 StateSlot。ExpandedVariable 不保存 caller 维度、evaluationDimensions、assignmentDimensions 或 owner；普通/展开公式整体求值后直接保存自身标量/数组 Value，原始目标布局由 Document 直接进入 Plan。
 2. 默认参数可以引用已经展开的前序参数；只有实际缺失的实参使用默认表达式。

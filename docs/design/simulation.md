@@ -100,8 +100,14 @@ SimulationSettings
 Document
 └─ SimulationSettings              持久模型输入
 
-SimulationCompiler
+当前 SimulationCompiler
 └─ Document → ExpandedModel → SimulationCompileResult（绑定 AST + 仿真依赖）
+
+目标 compileSimulation 流水线（待实施）
+└─ MacroExpander → Optimizer → 绑定与直接事实 → DependencyAnalyzer
+   → 可选高级图细化 → ExecutionScheduler → Plan 总装
+
+各阶段按职责和数据契约独立封装；绑定保留直接引用，依赖分析不再查名，统一调度负责拓扑和环诊断。详见 [状态函数依赖审计与静态执行图设计](stateful-dependencies.md)。
 
 SimulationCompileResult
 ├─ optional<SimulationPlan>        仅编译成功时存在
@@ -170,7 +176,7 @@ SimulationRun                     一次运行的完整不可变记录
 
 Compiler 只读遍历 Document 原始 AST，展开和绑定结果全部进入 Plan，不写回 Document。执行图只使用展开依赖；`analyzeDocument()` 另提供原始宏调用的源级 Causes，不参与拓扑排序，也不能替代初始化/运行期两种语义不同的执行图。
 
-初始化图与运行期图分别构建和排序，运行期不按条件或数值重排。IF 的 THEN/ELSE 依赖集合相同则按普通 DAG 处理；集合不同则返回 `unsupported-conditional-dependencies`，即使分支各自无环或条件为数字常量也不尝试运行期调度。ACTIVE INITIAL 的 active eq 与 SMOOTH 等函数形成需要 DT 内重复求值的循环时返回 `unsupported-runtime-scheduling`，不通过任意跳过状态依赖得到结果。完整分类与迁移边界见 [仿真依赖阶段与循环处理计划](../history/2026-12-02-simulation-dependency-phases.md)。
+初始化图与运行期图分别构建和排序，运行期不按条件或数值重排。IF 的 THEN/ELSE 依赖集合相同则按普通 DAG 处理；集合不同则返回 `unsupported-conditional-dependencies`，即使分支各自无环或条件为数字常量也不尝试运行期调度。当前 ACTIVE INITIAL + Delay 的 `unsupported-runtime-scheduling` 经复审属于合法模型漏判；目标不是增加 ACTIVE INITIAL 重算，而是用统一规格区分当前输出、Rate 采样和 Commit，并在固定任务图中拆分 Delay 状态输出与输入采样。完整审计见 [状态函数依赖审计与静态执行图设计](stateful-dependencies.md)，迁移边界见 [仿真依赖阶段与状态反馈重构计划](../history/2026-12-02-simulation-dependency-phases.md)。
 
 ### 6.2 与 Vensim 求值顺序对齐
 
@@ -186,7 +192,7 @@ Compiler 只读遍历 Document 原始 AST，展开和绑定结果全部进入 Pl
 6. **Integration**：Euler 推进一次；RK4 重复 Auxiliary/Flow 和净流量求值，但不保存阶段结果。推进后 Time 与全部 Stock 同时进入下一时刻。
 7. **Continuation**：在下一时刻重复 Auxiliary 计算、按需存储、净流量和积分，直到 stopTime。
 
-Vensim 的 ACTIVE INITIAL 会使初始化阶段与正常运行阶段的 Auxiliary 值不同。当前普通 ACTIVE INITIAL 已支持初始化/运行期公式分离，见 [ACTIVE INITIAL 设计](active-initial.md)；active eq 循环依赖按上述第三类边界处理。Reality Check 测试输入覆盖仍不属于当前范围。
+Vensim 的 ACTIVE INITIAL 会使初始化阶段与正常运行阶段的 Auxiliary 值不同。当前普通 ACTIVE INITIAL 已支持初始化/运行期公式分离，见 [ACTIVE INITIAL 设计](active-initial.md)；active eq 的 Delay 反馈漏判纳入上述统一状态依赖迁移。Reality Check 测试输入覆盖仍不属于当前范围。
 
 Vensim `INITIAL(A)` 与 XMILE `INIT(A)` 使用相同的初始化常量语义：A 在初始时刻计算一次，运行期及 RK4 中间阶段只读取结果。编译器生成 CachedValueNode，节点持有参数 AST 和状态槽下标；CompiledFormula 登记 Initial 调用，运行前按初始化依赖顺序执行正常经过的节点，再在首轮变量初始化结束后补算被条件短路的节点。补算仍使用初始时刻及首轮初始化值，全部完成后才进入运行期。运行期遇到未初始化槽属于执行错误，不得捕获后续时刻的值。REINITIAL 共用该协议；当前没有 resumed run，因此与 INITIAL 没有行为差异。
 

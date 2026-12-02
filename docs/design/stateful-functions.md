@@ -77,7 +77,7 @@ INTEG 必须作为整个右端公式，initial 只进入初始化依赖，rate �
 
 初始化时使用 initial equation，运行时使用 active equation，用于打破初始化环；[ACTIVE INITIAL](https://www.vensim.com/documentation/fn_active_initial.html)。
 
-它不是常量缓存，不能复用 InitialNode/CachedValueNode。普通 ACTIVE INITIAL 已实现为现有 BuiltinCallNode 的分阶段求值，不需要 ActiveInitialNode/Plan：初始化只求 initial equation，运行期只求 active equation，并分别构建依赖。active eq 与 SMOOTH 等状态函数形成需要 DT 内重复求值的循环时明确拒绝，不做通用断环，详见 [依赖阶段整体设计计划](../history/2026-12-02-simulation-dependency-phases.md)。
+它不是常量缓存，不能复用 InitialNode/CachedValueNode。普通 ACTIVE INITIAL 已实现为现有 BuiltinCallNode 的分阶段求值，不需要 ActiveInitialNode/Plan：初始化只求 initial equation，运行期只求 active equation，并分别构建依赖。当前对 active eq + Delay 反馈的专门拒绝经复审属于漏判；运行期断环应由通用状态依赖协议负责，不需要 DT 内重算 ACTIVE INITIAL。全函数审计见 [状态函数依赖审计与静态执行图设计](stateful-dependencies.md)。
 
 REINITIAL 不属于此类，仍属于 CachedValue。
 

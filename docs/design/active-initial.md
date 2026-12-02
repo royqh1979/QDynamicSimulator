@@ -12,7 +12,7 @@
 
 ## 边界
 
-ACTIVE INITIAL 只断开其初始化表达式允许的初始化环，不是通用运行期环解决方案。active eq 与 Delay/SMOOTH 形成循环时，当前按 `unsupported-runtime-scheduling` 拒绝，不能通过无条件跳过状态依赖得到结果。完整分类见 [仿真依赖阶段与循环处理计划](../history/2026-12-02-simulation-dependency-phases.md)。
+ACTIVE INITIAL 只断开其初始化表达式允许的初始化环，自身不负责运行期历史反馈。当前实现仍按 `unsupported-runtime-scheduling` 拒绝 active eq 与 Delay/SMOOTH 的反馈；复审已确认该拒绝会漏掉可静态调度的合法模型，不能以“同一 DT 重算 active”为理由保留。目标是由通用状态依赖协议拆分状态输出与输入采样，而不是为 ACTIVE INITIAL 增加重算特判。完整审计和目标设计见 [状态函数依赖审计与静态执行图设计](stateful-dependencies.md)，迁移边界见 [仿真依赖阶段与状态反馈重构计划](../history/2026-12-02-simulation-dependency-phases.md)。
 
 ## 验证
 

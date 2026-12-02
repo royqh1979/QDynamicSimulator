@@ -1,133 +1,151 @@
-# 仿真依赖阶段与循环处理整体设计计划
+# 仿真依赖阶段与状态反馈重构计划
 
-创建时间：2026-12-02 08:39:20（本地时间）
+创建时间：2026-12-02 08:39:20 +0800
 
-## 1. 目标
+设计复审：2026-12-02 09:45:06 +0800
 
-在不引入运行期动态调度器的前提下，明确初始化依赖、运行期依赖、历史依赖和 IF 分支依赖的统一处理规则。合法模型必须在编译期形成固定执行计划；需要按条件或数值改变执行顺序的模型在编译期明确拒绝。
+分层设计补充：2026-12-02 09:55:39 +0800
 
-本计划只处理依赖分类、诊断、测试和文档，不设计隐式求解器、通用时间展开 DAG、编译期常量求值或 DT 内重复求值框架。
+流水线职责补充：2026-12-02 10:02:24 +0800
 
-## 2. 当前问题与证据
+分支：`refactor/simulation-dependency-phases`。
 
-- 简单 `A->B` 依赖无法区分当前代数依赖和上一完整 DT 的历史依赖。
-- ACTIVE INITIAL 的初始化/运行期公式不同，active eq 与 SMOOTH 形成循环时，单次拓扑排序无法同时满足 active 和 smooth 的参考序列。
-- 实验日志显示：一种顺序使 active 使用旧 smooth，另一种顺序使 smooth 停止推进。ACTIVE INITIAL 普通功能已独立提交，循环场景不在该提交中宣称支持。
-- 嵌套调用会覆盖外层 DependencyPhase。ACTIVE INITIAL 提交已改为每个参数编译后恢复外层阶段，避免 RuntimeOnly 被重置为 Both。
-- 多词函数名必须以 `(` 作为调用边界，否则会把 `active initial variable` 等变量前缀误当函数；该修复已随 ACTIVE INITIAL 提交。
-- 动态 IF 的 THEN/ELSE 可能有不同依赖集合。若允许分支相关依赖，保守并集可能改变静态环判断，引入分支图或运行期调度的复杂性。
+## 1. 复审说明
 
-## 3. 总体原则
+首轮已完成 IF 分支依赖诊断，并将 ACTIVE INITIAL + Delay 反馈归为 `unsupported-runtime-scheduling`。后续对照 Vensim 求值顺序、DelayNode 状态推进和完整参考序列后，确认该结论错误：
 
-1. 支持范围内的模型只使用编译期固定的初始化顺序、运行期顺序和状态提交协议，运行期不重排依赖。
-2. 纯当前期代数环直接拒绝，不选择任意节点先算。
-3. 只有协议明确的历史依赖可以断环；Stock/Delay/CachedValue/IntegratedState 按各自状态语义处理，不能统一标记为“有状态就跳过”。
-4. 初始化图和运行期图分别构建、分别诊断、分别生成顺序。初始化合法不代表运行期合法。
-5. 不做编译期常量求值、IF 条件折叠或复杂表达式语义推导；依赖分析只复用现有 AST 引用遍历和函数协议，不推断表达式的动态行为。
-6. 需要 DT 内重复求值、分支相关依赖、动态拓扑或隐式求解的模型统一归入第三类，当前明确不支持。
-7. 优先复用现有 DependencyPhase、SimulationPlan 和状态计划，不另建通用时间图框架或平行调度模型。
+- ACTIVE INITIAL + SMOOTH 示例不需要同一 DT 重算 active；
+- 固定“状态输出 → 当前代数 → 输入采样 → 状态推进”协议即可复现完整 PySD 序列，A、S 最大误差均为 0；
+- 当前拒绝属于合法模型漏判，不是必须保留的功能边界；
+- 只删除专门拒绝仍会落入变量级 `simultaneous-equations`，必须修正依赖表示，不能删掉诊断后宣告完成。
 
-## 4. 三类模型及处理
+本计划以[状态函数依赖审计与静态执行图设计](../design/stateful-dependencies.md)为唯一目标模型。首轮文档中“DT 内重复求值”“active_for_rate”等解释全部作废；IF 的已完成规则不受该修正影响。
 
-### 4.1 静态期明确拒绝
+## 2. 目标与范围
 
-- 当前期纯代数环：A 与 B 都只读取对方当前值。
-- 初始化图存在环：初始化时没有上一 DT 状态可读。
-- ACTIVE INITIAL 的 initial eq 形成初始化环。
-- 静态宏直接或间接递归。
-- 需要未实现阶段语义、隐式求解器或运行时宏状态的模型。
+在不引入运行期动态调度器、隐式求解器或通用时间展开 DAG 的前提下：
 
-诊断继续使用 `simultaneous-equations`、`simultaneous-initial-equations` 和现有专用错误码，不把确定错误改写成警告。
+1. 用统一静态规格描述每个函数的输出类别和每个参数的读取阶段。
+2. 分开 Initialization、当前输出 Evaluation、每阶段 Rate/采样和完整 DT Commit。
+3. 将 Delay 的状态输出与输入采样拆成编译期固定任务，保证 Euler 和 RK4 都读取正确阶段状态。
+4. 修正 Delay、INITIAL/REINITIAL、PREVIOUS 的历史依赖，保留 FORCST/TREND、SAMPLE IF TRUE 的当前代数依赖。
+5. 删除 ACTIVE INITIAL + Delay 的专门误拒及不再使用的语法依赖表，不保留新旧两套依赖编译路径。
+6. 使用统一前端和基础依赖分析；只有静态规格标记 `requiresSplitScheduling` 的节点存在时，才在最终拓扑与环诊断前进行高级图细化。两条路径共享拓扑和诊断，不建立两个完整分析器。
+7. 保持 IF 分支集合不同即拒绝的既定边界，不加入常量条件折叠或复杂表达式语义推导。
 
-### 4.2 静态期明确处理
+## 3. 非目标
 
-- 普通无环公式依赖。
-- 初始化/运行期参数可分离的函数，例如 ACTIVE INITIAL 和 INTEG。
-- 明确读取上一完整 DT 或既定阶段状态的 Stock、Delay、CachedValue、IntegratedState。
-- 静态展开后的宏、别名和纯表达式优化，重新基于展开结果构图。
-- THEN 与 ELSE 依赖集合完全相同的 IF：使用该集合构建普通 DAG，再做环检查。
+- 运行期动态拓扑、按数值选择执行顺序、DT 内 ACTIVE INITIAL 重算框架。
+- 隐式联立求解、编译期通用常量求值、IF 条件优化。
+- 新增 FormulaNodeKind、改变 Delay/CachedValue/IntegratedState 的状态存储分类。
+- ArrayShift、DataSeries、Queue/Conveyor、外部 Data、SINTEG 等未实现函数。
+- 与依赖协议无关的求值器、数组布局或性能重构。
 
-历史反馈只跳过协议规定的当前期历史边，不删除状态本身的更新、读取和提交责任。初始化、Euler/RK 中间阶段、完整 DT 提交和 Run 采样继续复用现有状态协议。
+## 4. 不变量
 
-### 4.3 静态期无法形成固定执行计划，当前明确不支持
+1. 初始化和运行期分别诊断；运行期历史反馈不能放行初始化环。
+2. StoredState 的状态输入不构成当前输出的隐式代数依赖，但输入采样顺序必须显式保留。
+3. Algebraic 输出即使使用内部状态，也不能据此删除当前 input 边。
+4. 每个 RK 阶段发布该阶段状态，不使用上一阶段变量值冒充当前 Delay 输出。
+5. 每个参数在其阶段只求值一次；输出与采样不得分别读取随机 delayTime 或重复产生副作用。
+6. Causes 保留语义引用，执行图只包含对应阶段任务边，两者不混用。
+7. Plan 编译后不可变；Run 不建图、不查函数名、不重排任务。
+8. 基础分析不得先拒绝可由高级细化处理的反馈；高级细化必须位于最终拓扑与环诊断之前。
+9. 含拆分节点的非循环模型也使用同一高级执行协议，禁止按是否有环选择两套 Delay 求值方式。
+10. 非循环模型数值、欧拉/RK4 阶段语义和既有随机序列不得因重构改变。
 
-- ACTIVE INITIAL 的 active eq 与 SMOOTH 等状态函数形成需要 DT 内重复求值或改变顺序的循环。
-- 必须根据运行期条件、数值或历史结果决定执行顺序的模型。
-- THEN 与 ELSE 依赖集合不同的 IF，即使两个分支各自无环，也不进行分支图选择、常量折叠或运行期尝试。
-- 只有部分分支会出现非法循环的 IF：不依据“该分支可能不执行”放行。
-- 需要隐式联立求解、动态子模型或运行期宏调用的模型。
+## 5. 分阶段迁移
 
-其中 IF 使用专门诊断 `unsupported-conditional-dependencies`，表示当前协议不支持，而不是断言模型数学上必然错误。其它需要动态调度的情况使用 `unsupported-runtime-scheduling`。
+每个阶段独立完成实现、测试、profile、Release 后 Debug 全量回归和自我审核，然后停止等待用户评审。未经明确批准不提交、合并或推送，不自动进入下一项。
 
-## 5. IF 的统一规则
+### 阶段 0：审计与设计
 
-1. 复用现有 AST 引用遍历，分别收集 THEN 和 ELSE 的语法依赖集合，不新增第二套语义分析器。
-2. 不分析分支可达性、条件真假、表达式副作用、函数纯度、变量变化趋势或运行期值域。
-3. 条件本身的引用仍按普通依赖处理；两个集合相同则使用该集合，不同则返回 `unsupported-conditional-dependencies`。
-4. 即使条件写成数字 0 或 1，也执行同一规则，不在依赖编译阶段选择分支；未来可选的字面条件消除必须作为独立优化器阶段，并在优化后重新验证执行计划。
-5. 集合相同后，初始化图和运行期图仍按各自阶段检查，不能用 IF 绕过其它限制。
+- 完成全状态函数依赖矩阵、统一元数据和任务图设计。
+- 修正 active-initial、simulation、stateful-functions 和 roadmap 中已被证伪的边界。
+- 保留首轮 profile 作为旧实现记录，但明确其“循环必须拒绝”结论已作废。
 
-该规则是有意的功能边界，避免引入分支依赖分析器和运行期调度器。
+本阶段只改文档。
 
-## 6. ACTIVE INITIAL + SMOOTH 示例结论
+### 阶段 1：统一静态依赖规格
 
-参考结果表明，active 在同一 DT 内可能需要先为 smooth 的状态推进提供输入，再在 smooth 更新后求 active 输出。单次拓扑排序不能表达这一过程。
+- 在函数注册体系中加入 `FunctionDependencySpec`，由 FunctionSignature 直接引用，不增加字符串二次查询。
+- 在规格中登记 `requiresSplitScheduling`；宏展开后的 AST 绑定时收集功能标志，不额外扫描原始 Document。
+- 按数据契约建立统一流水线：MacroExpander → Optimizer → 绑定 → DependencyAnalyzer → 可选高级图细化 → ExecutionScheduler → Plan 总装。名称来自职责，不为预定类名机械拆类或增加空壳。
+- 绑定阶段输出 Bound AST、StateSlot/布局、状态计划、直接引用/输出生产者和功能标志；DependencyAnalyzer 复用这些事实，不再按 nameKey 查模型对象，也不负责最终拓扑。
+- 建立共享的基础依赖分析、最终拓扑与诊断入口；无拆分节点时直接生成变量任务，有拆分节点时先进行高级图细化，基础分析不得提前报环。
+- `compileSimulation()` 只编排阶段和传递结果；移除 SimulationCompiler 中绑定、阶段依赖分析、图细化与调度混在同一对象内的旧路径。
+- 用规格表达现有普通函数、ACTIVE INITIAL、INTEG、FORCST/TREND 的阶段行为，替换编译器中的函数名/FunctionId 分散判断。
+- 此阶段保留尚未迁移的 Delay 专门诊断，避免把“元数据已建表”误当作“反馈已支持”。
+- 增加注册完整性、别名、参数个数和嵌套阶段测试；现有输出保持不变。
+- 删除被替代的旧 DependencyPhase 分支，不保留并行查询表。
 
-因此：
+### 阶段 2：CachedValue 依赖修正
 
-- `active_initial` 普通初始化模型继续支持；
-- `active_initial_circular` 当前应得到明确的 `unsupported-runtime-scheduling`，而不是用任意状态跳过得到不同数值；
-- 不把 Delay 一律加入 IntegratedState 断环集合，也不改变现有拓扑跳过规则；
-- 不为该场景单独增加 active 重算特判。若将来确有需要，应另立 DT 内重复求值和状态提交协议评审。
+- INITIAL/REINITIAL：input 仅 Initialization。
+- PREVIOUS：input 仅 Commit，initial 仅 Initialization；整步提交仍使用现有 `advancePreviousValues()`。
+- SAMPLE IF TRUE：condition/input 保持当前代数依赖，initial 仅 Initialization。
+- 增加 INITIAL 与 ACTIVE INITIAL 组合的运行期假环、PREVIOUS 直接/间接反馈、真正初始化环和 SAMPLE IF TRUE 真代数环测试。
+- 验证条件短路调用、数组、Euler/RK4 和整步提交次数。
 
-## 7. 目标结构与迁移步骤
+### 阶段 3：Delay 输出/采样任务拆分
 
-保持现有对象职责：
+- DelayNode 普通求值只读取当前阶段状态；Rate 参数由独立采样任务读取。
+- 高级图细化在统一拓扑前拆分状态输出与采样任务；SimulationPlan 形成包含 EvaluateVariable 和 SampleStateInput 的固定任务顺序，Delay rates 仍在全部采样后计算。
+- 非循环 Delay 模型同样执行拆分协议，不根据是否成环切换运行方式。
+- Material delayTime 的当前输出与 Rate 共用同次求值；Information/Fixed 按审计表处理参数阶段。
+- 支持同变量多个/嵌套 Delay 调用和 DELAYP 输出参数，不按 owner 猜测唯一状态。
+- 删除 `hasDelayFeedback()`、Delay 专用依赖表和 `unsupported-runtime-scheduling` 误拒；保留通用当前代数环诊断。
+- 将 `activeInitialCircularModel` 从“期待拒绝”改为 Vensim/PySD 全变量、全时刻一致性测试，不移除原场景。
+- 增加普通 Delay 非循环、直接/间接反馈、可变时间、离散输出、数组和 RK4 阶段状态测试。
 
-```text
-SimulationCompiler
-├─ 初始化依赖图：初始化专用引用与顺序
-├─ 运行期依赖图：当前代数依赖、协议允许的历史依赖与顺序
-└─ 既有状态计划：状态读取、更新、阶段推进与提交
-```
+### 阶段 4：清理、全量验证与性能审查
 
-实施顺序：
+- 搜索并删除旧阶段枚举、旧拓扑跳过假设、重复依赖表和兼容入口。
+- 更新正式设计、测试说明、NEWS 和 profile；history 记录实际迁移结果。
+- 运行 Release 后 Debug 的 all-test-targets 与 CTest；涉及 XMILE 导入行为时显式开启完整 corpus。
+- 复测无状态、Stock/INTEG、Delay、CachedValue、随机输入和数组 profile。
+- 记录编译/运行耗时、任务数、参数读取次数、分配和 checksum，重点检查重复采样、重复 delayTime 求值和新增动态分派。
+- 无热点证据不做额外性能优化；若需优化，另立性能计划。
 
-1. 固化上述协议和第三类测试场景，补充 IF 相同/不同依赖、ACTIVE INITIAL+SMOOTH、初始化环和普通历史反馈。
-2. 在依赖收集阶段实现 IF 分支集合比较和专门诊断；现有普通 DAG 拓扑不改成动态调度。
-3. 为 ACTIVE INITIAL+SMOOTH 增加明确拒绝测试，不加入 Delay 断环实验，不修改现有状态推进。
-4. 更新 simulation、stateful-functions、active-initial 和本计划引用，清理所有实验性日志与插桩。
-5. 运行 Release 后 Debug 全量回归和既有仿真/内置函数 profile，确认无新增运行期图构建、排序或重算。
-6. 自我审核后停止，等待用户评审；只有获得明确批准才提交、合并或推送。
+## 6. 必测矩阵
 
-## 8. 必测矩阵
+### 合法静态反馈
 
-- 普通无环 DAG 和纯当前期代数环。
-- Stock 历史反馈、初始化环、运行期非法环。
-- ACTIVE INITIAL 普通模型、初始化环和 active/smooth 动态调度拒绝。
-- IF 两分支依赖相同：接受；依赖不同：拒绝，包括两个分支都无环以及条件为数字常量。
-- IF 只有一个分支包含环：仍拒绝。
-- 嵌套 ACTIVE INITIAL/SMOOTH 参数：外层 DependencyPhase 不被覆盖。
-- 现有 Delay、CachedValue、IntegratedState、宏、Euler/RK4 和持久化回归。
+- `A=ACTIVE INITIAL(S+TIME*SIN(TIME),1)`、`S=SMOOTH(A,0.5)`：完整参考序列。
+- `A=PREVIOUS(B,0)`、`B=A+1`：输出依次为 A=`0,1,2…`，B=`1,2,3…`。
+- `A=INITIAL(B)`、`B=ACTIVE INITIAL(A+1,0)`：初始化 A=B=0，运行期 A=0、B=1，不出现运行期假环。
+- Stock/INTEG 既有反馈、Delay 直接和间接反馈、数组逐元素独立状态。
 
-## 9. 性能与验收边界
+### 必须拒绝
 
-- 编译成功后运行期不创建依赖图、不按条件重排公式、不增加 DT 内重复求值。
-- 保留编译/运行分阶段 profile、checksum、状态数和现有执行顺序对照。
-- Release 后 Debug 的 all-test-targets 与 CTest 必须通过；若系统剪贴板被其它程序占用，单独记录该环境失败，不修改业务代码掩盖。
-- 循环场景的参考输出只用于证明当前不应调度执行，不得用不同执行顺序的数值冒充 Vensim 一致性。
+- 纯当前代数环和真正初始化环。
+- FORCST/TREND 当前 input 环、SAMPLE IF TRUE 当前输入环。
+- Material Delay 经当前 delayTime 形成的当前代数环。
+- IF 两分支依赖集合不同，包括数字 0/1 条件；本轮不改变该诊断。
 
-## 10. 实施记录（首轮）
+### 阶段与副作用
 
-- 已完成 IF 语法依赖集合比较及 `unsupported-conditional-dependencies`，不做数字条件特判或复杂语义推导。
-- 已在编译前建立 Delay 变量及语法依赖表，对 ACTIVE INITIAL 经 Delay 变量反馈到自身的场景返回 `unsupported-runtime-scheduling`；普通非循环 Delay 保持支持。
-- 首轮全量回归发现旧测试期待运行期失败，已按新协议改为编译期诊断，保留原场景。最终 Release、Debug 均为 18/18。
-- `simulation_compile` 两轮为 5.3738 / 5.7117 µs，运行期没有动态依赖调度。详细记录见 [依赖阶段与循环处理 Profile](../profile/dependency-phases.md)。
-- 尚未提交或合并，等待用户评审；本计划暂不标记完成。
+- Euler 与 RK4 各阶段读取正确状态，离散 N/Fixed 在 DT 内冻结。
+- Delay input、delayTime、initial、order 的读取次数符合规格。
+- Delay 输入含随机表达式时保持固定种子可复现，不因输出/采样拆分多取随机数。
+- PREVIOUS 只在完整 DT 提交，条件短路调用不丢失推进。
+- 同一变量多个状态调用、宏展开调用和 DELAYP 主返回/管线输出一致。
 
-## 11. 非目标
+### 分析分层
 
-- 编译期常量求值、IF 条件折叠、复杂表达式语义推导和分支相关执行计划。
-- 运行期动态拓扑、隐式求解器、通用时间展开 DAG、DT 内重复求值框架。
-- 改变现有 Stock/Delay/CachedValue/IntegratedState 状态协议或引入平行调度层。
-- Data/NA、外部数据、Queue/Conveyor 和财务历史函数。
+- 无拆分节点的模型只走基础路径；ACTIVE INITIAL、FORCST/TREND、SAMPLE IF TRUE 和随机函数本身不触发高级细化。
+- 宏内 Delay 在展开绑定后正确设置高级标志；非循环与循环 Delay 使用相同执行协议。
+- 简单/高级路径中的纯当前代数环诊断一致；高级可处理反馈不会在基础阶段提前报错。
+- 绑定、DependencyAnalyzer、图细化和 ExecutionScheduler 分别有独立输入/输出测试；DependencyAnalyzer 不调用名称查找，调度器不重新解释函数协议。
+- 端到端流水线验证阶段顺序、诊断传递和 Plan 所有权，compileSimulation 不保留绕过流水线的依赖收集旁路。
+- Profile 分别记录两条路径的编译耗时和任务数，不以高级路径数据冒充普通模型开销。
+
+## 7. 验收边界
+
+- 审计表中每个已实现状态函数都有静态依赖规格及对应测试；未实现函数不创建空壳。
+- ACTIVE INITIAL + SMOOTH 参考模型通过，不再返回 `unsupported-runtime-scheduling`。
+- 只删除专门拒绝但没有任务图的情况不得视为完成。
+- 非循环参考结果和 checksum 无回归，真实当前代数环仍被拒绝。
+- 运行期没有图构建、名称查询、动态拓扑或 ACTIVE INITIAL 重算。
+- Release 后 Debug 全量通过，profile 结论有调用次数和分阶段数据支撑。
+- 完成后更新所有引用并将本计划标记为 `-done`；若放弃则标记 `-abandon`，不得保留错误权威设计。

@@ -1,5 +1,7 @@
 # 依赖阶段与循环处理验证及 Profile
 
+复审说明：本文保留首轮旧实现的测量和当时测试预期，不作为当前正确性边界。后续完整参考序列验证已证明 ACTIVE INITIAL + SMOOTH 示例可以静态调度，A、S 与 PySD 全精度结果误差均为 0；`unsupported-runtime-scheduling` 属于待修正漏判。目标协议见 [状态函数依赖审计与静态执行图设计](../design/stateful-dependencies.md)。
+
 ## 验证
 
 测试矩阵覆盖：普通无环、当前期代数环、IF 依赖相同/不同、数字常量条件、动态条件、单分支有环、ACTIVE INITIAL 普通模型、ACTIVE INITIAL+SMOOTH 调度拒绝，以及 ACTIVE INITIAL 非循环 Delay。
