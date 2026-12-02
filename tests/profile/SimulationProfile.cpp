@@ -3,6 +3,8 @@
 #include <io/DocumentFile.h>
 #include <io/XmileFile.h>
 
+#include "AdvanceTimer.h"
+
 #include <QElapsedTimer>
 #include <QTemporaryDir>
 #include <QTextStream>
@@ -109,6 +111,10 @@ int main(int argc, char **argv)
     if (!compiled.plan)
         return 9;
 
+#ifdef QDS_PROFILE_SIMULATION_TIMING
+    resetSimulationProfileTimes();
+    qds_advance_profile::reset();
+#endif
     timer.restart();
     int runCount = 0;
     double runChecksum = 0.0;
@@ -129,6 +135,15 @@ int main(int argc, char **argv)
         ++runCount;
     }
     const qint64 runNs = timer.nsecsElapsed();
+#ifdef QDS_PROFILE_SIMULATION_TIMING
+    const QVector<QString> eulerPhases {"run", "setup", "initialization", "evaluation", "rates", "history", "advance"};
+    const QVector<quint64> eulerTimes = simulationProfileTimes();
+    for (int index = 0; index < eulerPhases.size(); ++index)
+        QTextStream(stdout) << "scalar_euler_timing_" << eulerPhases[index] << ',' << eulerTimes[index] << '\n';
+    const QVector<QString> advancePhases {"setup", "integrate", "validate", "publish", "previous", "queues", "array_shift", "commit"};
+    for (int index = 0; index < advancePhases.size(); ++index)
+        QTextStream(stdout) << "scalar_advance_" << advancePhases[index] << ',' << qds_advance_profile::cycles[index] << '\n';
+#endif
     const double expectedFinal = std::pow(1.01, steps);
     if (std::abs(runChecksum / runCount - expectedFinal) > 1e-9 * std::max(1.0, std::abs(expectedFinal))) {
         QTextStream(stderr) << "Euler checksum mismatch: actual=" << QString::number(runChecksum / runCount, 'g', 17)
