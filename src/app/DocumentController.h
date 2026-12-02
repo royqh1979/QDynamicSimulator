@@ -62,8 +62,10 @@ signals:
     void documentChanged(const qds::core::ChangeNotification &notification);
 
 private:
+    void rollbackCreated(const QVector<qds::core::EntityId> &created);
     void pushChanges(const qds::core::ChangeSet &changes, bool alreadyApplied = false);
     void applyChanges(const qds::core::ChangeSet &changes, bool after);
+    void applyRecord(const qds::core::ChangeRecord &record, bool after, qds::core::ChangeNotification &notification);
     void notify(const qds::core::ChangeNotification &notification);
 
     qds::core::Document m_document;

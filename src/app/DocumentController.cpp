@@ -496,15 +496,17 @@ ClipboardData DocumentController::copyElements(const QVector<EntityId> &ids) con
     return clipboard;
 }
 
+void DocumentController::rollbackCreated(const QVector<EntityId> &created)
+{
+    for (auto it = created.rbegin(); it != created.rend(); ++it)
+        m_document.remove(*it);
+}
+
 QVector<EntityId> DocumentController::pasteClipboard(const ClipboardData &clipboard, const QPointF &offset)
 {
     ChangeSet changes;
     QVector<EntityId> created;
     std::unordered_map<EntityId, EntityId> idMap;
-    const auto rollback = [&created, this]() {
-        for (auto it = created.rbegin(); it != created.rend(); ++it)
-            m_document.remove(*it);
-    };
     for (int pass = 0; pass < 3; ++pass) {
         for (const ElementData &source : clipboard.elements) {
             const bool routed = source.kind == ElementKind::Flow || source.kind == ElementKind::Connector;
@@ -530,7 +532,7 @@ QVector<EntityId> DocumentController::pasteClipboard(const ClipboardData &clipbo
                 id = m_document.createVariable(source.kind, source.position + Vec2({offset.x(), offset.y()}));
             }
             if (id == 0) {
-                rollback();
+                rollbackCreated(created);
                 return {};
             }
             ElementData target = source;
@@ -545,7 +547,7 @@ QVector<EntityId> DocumentController::pasteClipboard(const ClipboardData &clipbo
                 target.to = idMap[source.to];
             }
             if (!m_document.apply(target)) {
-                rollback();
+                rollbackCreated(created);
                 return {};
             }
             idMap[source.id] = id;
@@ -582,32 +584,34 @@ void DocumentController::pushChanges(const ChangeSet &changes, bool alreadyAppli
     }
 }
 
+void DocumentController::applyRecord(const ChangeRecord &record, bool after, ChangeNotification &notification)
+{
+    const auto &value = after ? record.after : record.before;
+    if (value) {
+        const bool existed = m_document.find(record.id) != nullptr;
+        if (m_document.apply(*value)) {
+            if (existed)
+                notification.updated.push_back(record.id);
+            else
+                notification.added.push_back(record.id);
+        }
+    } else {
+        m_document.remove(record.id);
+        notification.removed.push_back(record.id);
+    }
+}
+
 void DocumentController::applyChanges(const ChangeSet &changes, bool after)
 {
     if (std::any_of(changes.records.begin(), changes.records.end(), affectsSimulation))
         ++m_simulationRevision;
     ChangeNotification notification;
-    const auto applyRecord = [this, after, &notification](const ChangeRecord &record) {
-        const auto &value = after ? record.after : record.before;
-        if (value) {
-            const bool existed = m_document.find(record.id) != nullptr;
-            if (m_document.apply(*value)) {
-                if (existed)
-                    notification.updated.push_back(record.id);
-                else
-                    notification.added.push_back(record.id);
-            }
-        } else {
-            m_document.remove(record.id);
-            notification.removed.push_back(record.id);
-        }
-    };
     if (after) {
         for (const ChangeRecord &record : changes.records)
-            applyRecord(record);
+            applyRecord(record, after, notification);
     } else {
         for (auto it = changes.records.rbegin(); it != changes.records.rend(); ++it)
-            applyRecord(*it);
+            applyRecord(*it, after, notification);
     }
     notify(notification);
 }

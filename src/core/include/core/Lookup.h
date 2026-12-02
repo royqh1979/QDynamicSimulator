@@ -36,6 +36,7 @@ public:
 
 private:
     LookupDefinition(QVector<double> x, QVector<double> y, LookupKind kind);
+    double valueAt(double input, bool extrapolate) const;
     double areaImpl(double start, double end, bool extrapolate) const;
 
     LookupKind m_kind;

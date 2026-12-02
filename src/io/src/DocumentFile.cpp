@@ -29,6 +29,12 @@ constexpr int maximumEntrySize = 64 * 1024 * 1024;
 
 using UidMap = std::unordered_map<quint64, core::EntityId>;
 
+core::EntityId mappedId(const UidMap &uids, quint64 uid)
+{
+    const auto found = uids.find(uid);
+    return found == uids.end() ? core::EntityId(0) : found->second;
+}
+
 QString translate(const char *text)
 {
     return QCoreApplication::translate("DocumentFile", text);
@@ -939,17 +945,13 @@ bool parseNativeXml(const QByteArray &xml, core::Document &document, Workspace &
         }
         uids[record.uid] = nextId++;
     }
-    const auto mappedId = [&uids](quint64 uid) {
-        const auto found = uids.find(uid);
-        return found == uids.end() ? core::EntityId(0) : found->second;
-    };
     for (const NativeRecord &record : records) {
         if (record.data.kind != core::ElementKind::Flow && record.data.kind != core::ElementKind::Connector)
             continue;
         NativeRecord mapped = record;
-        mapped.data.flowEndpoints = {mappedId(mapped.data.flowEndpoints.from), mappedId(mapped.data.flowEndpoints.to)};
-        mapped.data.from = mappedId(mapped.data.from);
-        mapped.data.to = mappedId(mapped.data.to);
+        mapped.data.flowEndpoints = {mappedId(uids, mapped.data.flowEndpoints.from), mappedId(uids, mapped.data.flowEndpoints.to)};
+        mapped.data.from = mappedId(uids, mapped.data.from);
+        mapped.data.to = mappedId(uids, mapped.data.to);
         if ((record.data.kind == core::ElementKind::Flow
                 && (mapped.data.flowEndpoints.from == 0 || mapped.data.flowEndpoints.to == 0))
             || (record.data.kind == core::ElementKind::Connector && (mapped.data.from == 0 || mapped.data.to == 0))) {

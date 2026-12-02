@@ -118,9 +118,6 @@ public:
             return quotedIdentifier();
 
         ++m_position;
-        const auto simple = [this, begin](TokenType type) {
-            return Token {type, m_input.mid(begin, 1), {begin, begin + 1}};
-        };
         switch (c.unicode()) {
         case '+': return simple(TokenType::Plus);
         case '-': return simple(TokenType::Minus);
@@ -160,6 +157,12 @@ public:
     }
 
 private:
+    Token simple(TokenType type) const
+    {
+        const int begin = m_position - 1;
+        return Token {type, m_input.mid(begin, 1), {begin, begin + 1}};
+    }
+
     void skipWhitespace()
     {
         while (m_position < m_input.size() && space(m_input.at(m_position)))

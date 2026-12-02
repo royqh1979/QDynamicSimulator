@@ -331,6 +331,92 @@ bool ArrayValue::operator==(const ArrayValue &other) const
 
 namespace {
 
+ArraySelectionResult invalidArraySelection(ArraySelectionResult result)
+{
+    result.valid = false;
+    return result;
+}
+
+double rankPrimaryValue(const QVector<Value> &arguments, const QVector<double> &primaryValues, std::size_t index)
+{
+    if (std::get_if<ArrayValue>(&arguments[0]))
+        return primaryValues[index];
+    return *std::get_if<double>(&arguments[0]);
+}
+
+std::optional<double> mappedVectorValue(const ArrayValue &vector, std::size_t base, double offset)
+{
+    if (!std::isfinite(offset) || offset < 0.0 || std::floor(offset) != offset
+        || offset >= static_cast<double>(vector.values().size() - base))
+        return std::nullopt;
+    return vector.values()[base + static_cast<std::size_t>(offset)];
+}
+
+struct VectorSelectOperand {
+    const ArrayValue *array = nullptr;
+    QVector<std::size_t> positions;
+    QVector<std::size_t> steps;
+};
+
+std::size_t vectorSelectShapeOf(const ArrayValue &selection, const ArrayValue &expression, const QString &name)
+{
+    const int position = selection.dimensions().indexOf(name);
+    if (position >= 0)
+        return selection.shape()[position];
+    return expression.shape()[expression.dimensions().indexOf(name)];
+}
+
+std::optional<VectorSelectOperand> bindVectorSelectOperand(const CallNode &node,
+    const ArrayValue &selection, const ArrayValue &expression, int argument,
+    const QVector<QString> &evaluationDimensions)
+{
+    const ArrayValue *array = argument == 0 ? &selection : &expression;
+    const auto &subscriptNode = *static_cast<const SubscriptNode *>(node.argument(argument));
+    VectorSelectOperand operand {array, {}, ArrayStorage::strides(array->shape())};
+    for (std::size_t position = 0; position < array->dimensions().size(); ++position) {
+        QString name = array->dimensions()[position];
+        if (subscriptNode.isReduction(position))
+            name = QChar(0x1f) + name;
+        const int target = evaluationDimensions.indexOf(name);
+        if (target < 0)
+            return std::nullopt;
+        operand.positions.push_back(target);
+    }
+    return operand;
+}
+
+double vectorSelectOperandValue(const VectorSelectOperand &operand, const QVector<std::size_t> &coordinates)
+{
+    std::size_t flat = 0;
+    for (std::size_t index = 0; index < operand.positions.size(); ++index)
+        flat += coordinates[operand.positions[index]] * operand.steps[index];
+    return operand.array->values()[flat];
+}
+
+double evaluateVectorLookup(const LookupDefinition &table, double input, double minimum, int mode)
+{
+    switch (mode) {
+    case 0: return table.evaluate(input);
+    case 1: return table.area(minimum, input);
+    case 2: return table.evaluateBackward(input);
+    case 3: return table.evaluateExtrapolate(input);
+    case 4: return table.evaluateForward(input);
+    case 7: return table.areaExtrapolate(minimum, input);
+    default: return std::numeric_limits<double>::quiet_NaN();
+    }
+}
+
+double integratedRatio(double numerator, double denominator)
+{
+    return denominator == 0.0 ? 0.0 : numerator / denominator;
+}
+
+std::size_t delayCapacity(const DelayPlan &plan)
+{
+    return plan.initializeOrder || plan.kind == DelayKind::Fixed
+        ? std::size_t(DelayPlan::maximumOrder) : std::size_t(std::max(1, plan.order));
+}
+
 EvaluationResult success(Value value)
 {
     return {std::move(value), {}, {}};
@@ -986,10 +1072,6 @@ public:
             result.errorSpan = node.span();
             return result;
         }
-        const auto invalid = [&result] {
-            result.valid = false;
-            return result;
-        };
         for (std::size_t position = 0; position < node.indexCount(); ++position) {
             ArraySelectionItem selection {0, input.shape()[position] - 1, false};
             if (fullLastDimension && position + 1 == node.indexCount()) {
@@ -1019,7 +1101,7 @@ public:
                 if (!begin || !end || !subscriptIndex(*begin, input.shape()[position], selection.begin)
                     || !subscriptIndex(*end, input.shape()[position], selection.end)
                     || selection.begin > selection.end)
-                    return invalid();
+                    return invalidArraySelection(std::move(result));
                 selection.preserve = true;
             } else {
                 bool resolved = false;
@@ -1029,7 +1111,7 @@ public:
                     const auto *dimensionPosition = static_cast<const DimensionPositionNode *>(indexNode);
                     if (dimensionPosition->position() == 0
                         || dimensionPosition->position() > m_context.scope.dimensions.size())
-                        return invalid();
+                        return invalidArraySelection(std::move(result));
                     dimensionName = m_context.scope.dimensions[dimensionPosition->position() - 1];
                     resolved = true;
                 } else if (indexNode->kind() == FormulaNodeKind::Reference) {
@@ -1060,7 +1142,7 @@ public:
                             }
                             const double number = *std::get_if<double>(&*value.value);
                             if (!subscriptIndex(number, input.shape()[position], selection.begin))
-                                return invalid();
+                                return invalidArraySelection(std::move(result));
                             selection.end = selection.begin;
                             resolved = true;
                         }
@@ -1073,7 +1155,7 @@ public:
                         if (scopeIndex < m_context.scope.indices.size()) {
                             selection.begin = selection.end = m_context.scope.indices[scopeIndex];
                             if (selection.begin >= input.shape()[position])
-                                return invalid();
+                                return invalidArraySelection(std::move(result));
                         } else {
                             preserve = true;
                         }
@@ -1090,7 +1172,7 @@ public:
                     }
                     const auto *number = std::get_if<double>(&*value.value);
                     if (!number || !subscriptIndex(*number, input.shape()[position], selection.begin))
-                        return invalid();
+                        return invalidArraySelection(std::move(result));
                     selection.end = selection.begin;
                 }
             }
@@ -1243,11 +1325,6 @@ private:
         if (!rankValue || !subscriptIndex(*rankValue, count, rankIndex))
             return success(0.0);
         const QVector<double> primaryValues = primary ? primary->values() : QVector<double> {};
-        const auto number = [&arguments, &primaryValues](std::size_t index) {
-            if (arrayOf(arguments[0]))
-                return primaryValues[index];
-            return *std::get_if<double>(&arguments[0]);
-        };
         QVector<std::size_t> order(count);
         std::iota(order.begin(), order.end(), 0);
         EvaluationResult alignedSecondary;
@@ -1264,8 +1341,8 @@ private:
             return failure(&node, "RANK arrays must have the same number of elements");
         const QVector<double> secondaryValues = secondary ? secondary->values() : QVector<double> {};
         std::sort(order.begin(), order.end(), [&](std::size_t left, std::size_t right) {
-            if (number(left) != number(right))
-                return number(left) < number(right);
+            if (rankPrimaryValue(arguments, primaryValues, left) != rankPrimaryValue(arguments, primaryValues, right))
+                return rankPrimaryValue(arguments, primaryValues, left) < rankPrimaryValue(arguments, primaryValues, right);
             if (secondary && secondaryValues[left] != secondaryValues[right])
                 return secondaryValues[left] < secondaryValues[right];
             return left < right;
@@ -1347,20 +1424,14 @@ private:
         const ArrayValue *vector = arrayOf(arguments[0]);
         if (!vector || !validArray(*vector))
             return failure(&node, "VECTOR ELM MAP requires an array source");
-        const auto mapOne = [&vector, base](double offset) -> std::optional<double> {
-            if (!std::isfinite(offset) || offset < 0.0 || std::floor(offset) != offset
-                || offset >= static_cast<double>(vector->values().size() - base))
-                return std::nullopt;
-            return vector->values()[base + static_cast<std::size_t>(offset)];
-        };
         if (const auto *offset = std::get_if<double>(&arguments[1])) {
-            const auto value = mapOne(*offset);
+            const auto value = mappedVectorValue(*vector, base, *offset);
             return value ? success(*value) : failure(&node, "VECTOR ELM MAP offset is outside the source array");
         }
         const ArrayValue &offsets = *arrayOf(arguments[1]);
         QVector<double> values(offsets.values().size());
         for (int index = 0; index < offsets.values().size(); ++index) {
-            const auto value = mapOne(offsets.values()[index]);
+            const auto value = mappedVectorValue(*vector, base, offsets.values()[index]);
             if (!value)
                 return failure(&node, "VECTOR ELM MAP offset is outside the source array");
             values[index] = *value;
@@ -1410,52 +1481,20 @@ private:
 
         QVector<std::size_t> outputShape;
         QVector<std::size_t> evaluationShape;
-        const auto shapeOf = [&](const QString &name) {
-            const auto position = selection->dimensions().indexOf(name);
-            if (position >= 0)
-                return selection->shape()[position];
-            return expression->shape()[expression->dimensions().indexOf(name)];
-        };
         for (const QString &name : outputDimensions) {
-            const std::size_t size = shapeOf(name);
+            const std::size_t size = vectorSelectShapeOf(*selection, *expression, name);
             outputShape.push_back(size);
             evaluationShape.push_back(size);
         }
         QVector<QString> evaluationDimensions = outputDimensions;
         for (const QString &name : reductions) {
             evaluationDimensions.push_back(QChar(0x1f) + name);
-            evaluationShape.push_back(shapeOf(name));
+            evaluationShape.push_back(vectorSelectShapeOf(*selection, *expression, name));
         }
-        struct Operand {
-            const ArrayValue *array = nullptr;
-            QVector<std::size_t> positions;
-            QVector<std::size_t> steps;
-        };
-        const auto bindOperand = [&](int argument) -> std::optional<Operand> {
-            const ArrayValue *array = argument == 0 ? selection : expression;
-            const auto &subscriptNode = *static_cast<const SubscriptNode *>(node.argument(argument));
-            Operand operand {array, {}, ArrayStorage::strides(array->shape())};
-            for (std::size_t position = 0; position < array->dimensions().size(); ++position) {
-                QString name = array->dimensions()[position];
-                if (subscriptNode.isReduction(position))
-                    name = QChar(0x1f) + name;
-                const auto target = evaluationDimensions.indexOf(name);
-                if (target < 0)
-                    return std::nullopt;
-                operand.positions.push_back(target);
-            }
-            return operand;
-        };
-        const auto selectionOperand = bindOperand(0);
-        const auto expressionOperand = bindOperand(1);
+        const auto selectionOperand = bindVectorSelectOperand(node, *selection, *expression, 0, evaluationDimensions);
+        const auto expressionOperand = bindVectorSelectOperand(node, *selection, *expression, 1, evaluationDimensions);
         if (!selectionOperand || !expressionOperand)
             return failure(&node, "VECTOR SELECT array dimensions are incompatible");
-        const auto operandValue = [](const Operand &operand, const QVector<std::size_t> &coordinates) {
-            std::size_t flat = 0;
-            for (std::size_t index = 0; index < operand.positions.size(); ++index)
-                flat += coordinates[operand.positions[index]] * operand.steps[index];
-            return operand.array->values()[flat];
-        };
         const QVector<std::size_t> reductionShape = evaluationShape.mid(outputDimensions.size());
         const std::size_t outputCount = elementCount(outputShape);
         const std::size_t reductionCount = elementCount(reductionShape);
@@ -1471,13 +1510,13 @@ private:
                     combined[index] = outputCoordinates[index];
                 for (std::size_t index = 0; index < reductionCoordinates.size(); ++index)
                     combined[outputDimensions.size() + index] = reductionCoordinates[index];
-                const double selector = operandValue(*selectionOperand, combined);
+                const double selector = vectorSelectOperandValue(*selectionOperand, combined);
                 if (selector == 0.0)
                     continue;
                 ++selectedCount;
                 if (selectedCount > 1 && (errorAction == 2 || errorAction == 3))
                     return failure(&node, "VECTOR SELECT found more than one selected element");
-                const double item = operandValue(*expressionOperand, combined);
+                const double item = vectorSelectOperandValue(*expressionOperand, combined);
                 const double weighted = selector * item;
                 switch (action) {
                 case 0: result += weighted; break;
@@ -1664,24 +1703,13 @@ private:
         QVector<double> x(count);
         for (int index = 0; index < count; ++index)
             x[index] = *minimum + (*maximum - *minimum) * index / (count - 1);
-        const auto evaluateOne = [minimum = *minimum, mode](const LookupDefinition &table, double input) {
-            switch (mode) {
-            case 0: return table.evaluate(input);
-            case 1: return table.area(minimum, input);
-            case 2: return table.evaluateBackward(input);
-            case 3: return table.evaluateExtrapolate(input);
-            case 4: return table.evaluateForward(input);
-            case 7: return table.areaExtrapolate(minimum, input);
-            default: return std::numeric_limits<double>::quiet_NaN();
-            }
-        };
         const int batches = vector->values().size() / count;
         if (batches == 1) {
             auto table = LookupDefinition::create(std::move(x), vector->values(), LookupKind::Continuous);
             if (!table)
                 return failure(&node, "VECTOR LOOKUP requires at least two finite values");
-            return elementwise(arguments[1], node, [&table, &evaluateOne](double input) {
-                return evaluateOne(*table, input);
+            return elementwise(arguments[1], node, [&table, minimum = *minimum, mode](double input) {
+                return evaluateVectorLookup(*table, input, minimum, mode);
             });
         }
 
@@ -1702,7 +1730,7 @@ private:
             if (!table)
                 return failure(&node, "VECTOR LOOKUP requires at least two finite values");
             const double input = inputArray ? inputArray->values()[batch] : *std::get_if<double>(&*inputs.value);
-            output[batch] = evaluateOne(*table, input);
+            output[batch] = evaluateVectorLookup(*table, input, *minimum, mode);
         }
         return success(ArrayValue {dimensions, shape, std::move(output)});
     }
@@ -1756,6 +1784,27 @@ private:
     }
 
     template <typename Call, typename Operation>
+    EvaluationResult evaluateMappedItem(const Call &node, Operation &operation,
+        QVector<ArrayElementView> &arguments,
+        std::array<double, ExecutionStack::maximumTimeFunctionArguments> &values,
+        QVector<double> &outputValues, std::size_t outputFlat,
+        const QVector<std::size_t> *outputCoordinates)
+    {
+        for (int position = 0; position < node.argumentCount(); ++position) {
+            const auto item = outputCoordinates ? arguments[position].atCoordinates(*outputCoordinates)
+                : arguments[position].at(outputFlat);
+            if (!item)
+                return failure(&node, "Invalid function array element");
+            values[position] = *item;
+        }
+        EvaluationResult mapped = mappedResult(node, operation(values));
+        if (!mapped.value)
+            return mapped;
+        outputValues[outputFlat] = std::get<double>(*mapped.value);
+        return success(0.0);
+    }
+
+    template <typename Call, typename Operation>
     EvaluationResult mappedFunction(const Call &node, FunctionId id, Operation operation)
     {
         ExecutionStack &stack = m_context.executionStack;
@@ -1793,33 +1842,18 @@ private:
             arguments.push_back(std::move(view));
         }
         QVector<double> outputValues(elementCount(*shape));
-        const auto evaluateItem = [&](std::size_t outputFlat,
-            const QVector<std::size_t> *outputCoordinates) -> EvaluationResult {
-            for (int position = 0; position < node.argumentCount(); ++position) {
-                const auto item = outputCoordinates ? arguments[position].atCoordinates(*outputCoordinates)
-                    : arguments[position].at(outputFlat);
-                if (!item)
-                    return failure(&node, "Invalid function array element");
-                values[position] = *item;
-            }
-            EvaluationResult mapped = mappedResult(node, operation(values));
-            if (!mapped.value)
-                return mapped;
-            outputValues[outputFlat] = std::get<double>(*mapped.value);
-            return success(0.0);
-        };
         const bool ordered = id == FunctionId::Random || id == FunctionId::Normal
             || id == FunctionId::Lognormal || id == FunctionId::Poisson || id == FunctionId::Exprnd;
         if (ordered) {
             for (std::size_t flat = 0; flat < outputValues.size(); ++flat) {
                 const QVector<std::size_t> outputCoordinates = coordinates(flat, *shape);
-                EvaluationResult result = evaluateItem(flat, &outputCoordinates);
+                EvaluationResult result = evaluateMappedItem(node, operation, arguments, values, outputValues, flat, &outputCoordinates);
                 if (!result.value)
                     return result;
             }
         } else {
             for (std::size_t flat = 0; flat < outputValues.size(); ++flat) {
-                EvaluationResult result = evaluateItem(flat, nullptr);
+                EvaluationResult result = evaluateMappedItem(node, operation, arguments, values, outputValues, flat, nullptr);
                 if (!result.value)
                     return result;
             }
@@ -2233,9 +2267,6 @@ private:
             || (averageTimeView && !averageTimeView->valid()) || (parameterView && !parameterView->valid()))
             return failure(&node, "Invalid integrated state array element");
 
-        const auto ratio = [](double numerator, double denominator) {
-            return denominator == 0.0 ? 0.0 : numerator / denominator;
-        };
         const bool singleValue = currentElement || plan.dimensions.isEmpty();
         double singleOutput = 0.0;
         QVector<double> outputValues;
@@ -2282,11 +2313,11 @@ private:
                         const auto horizon = parameterView->at(flat);
                         if (!horizon)
                             return failure(&node, "Invalid forecast horizon");
-                        output = currentInput * (1.0 + ratio(currentInput - average, currentAverageTime * average)
+                        output = currentInput * (1.0 + integratedRatio(currentInput - average, currentAverageTime * average)
                             * *horizon);
                     }
                 } else {
-                    output = ratio(currentInput - average, currentAverageTime * std::abs(average));
+                    output = integratedRatio(currentInput - average, currentAverageTime * std::abs(average));
                 }
             }
             if (singleValue)
@@ -2304,10 +2335,6 @@ private:
         return ensurePlanShape(plan, value, [&](std::size_t oldCount, std::size_t newCount) {
             auto &plans = *m_context.delayPlans;
             const std::size_t target = static_cast<std::size_t>(&plan - plans.data());
-            const auto capacityOf = [](const DelayPlan &entry) {
-                return entry.initializeOrder || entry.kind == DelayKind::Fixed
-                    ? std::size_t(DelayPlan::maximumOrder) : std::size_t(std::max(1, entry.order));
-            };
             struct OldDelayState {
                 QVector<double> levels;
                 QVector<double> inputs;
@@ -2332,7 +2359,7 @@ private:
             std::size_t total = 0;
             for (DelayPlan &entry : plans) {
                 entry.base = total;
-                total += (&entry == &plan ? newCount : entry.count) * capacityOf(entry);
+                total += (&entry == &plan ? newCount : entry.count) * delayCapacity(entry);
             }
             m_context.delayLevels->fill(0.0, total);
             m_context.delayInputs->fill(0.0, total);
@@ -2348,7 +2375,7 @@ private:
                 return true;
             for (std::size_t index = 0; index < plans.size(); ++index) {
                 const std::size_t count = index == target ? newCount : oldCounts[index];
-                const std::size_t capacity = capacityOf(plans[index]);
+                const std::size_t capacity = delayCapacity(plans[index]);
                 for (std::size_t level = 0; level < capacity; ++level) {
                     for (std::size_t flat = 0; flat < count; ++flat) {
                         const std::size_t source = oldBases[index] + level * oldCounts[index]
@@ -2396,6 +2423,19 @@ private:
             plan.timeArgumentValid = true;
         }
         return queueScalarAt(success(plan.timeArgument), std::nullopt, flat, plan.dimensions, plan.shape);
+    }
+
+    std::optional<double> conveyorOutput(const ConveyorStateNode &node,
+        ConveyorStatePlan &plan, std::size_t index)
+    {
+        const std::size_t base = plan.base + index * ConveyorStatePlan::maximumOrder;
+        const int order = m_context.conveyorOrders->at(plan.base + index);
+        if (order <= 0 || !m_context.conveyorInitialized->at(plan.base + index))
+            return std::nullopt;
+        const auto time = conveyorTime(node, plan, index);
+        if (!time || !std::isfinite(*time) || *time <= 0.0)
+            return std::nullopt;
+        return m_context.conveyorLevels->at(base + order - 1) / *time;
     }
 
     EvaluationResult conveyorState(const ConveyorStateNode &node)
@@ -2446,18 +2486,8 @@ private:
                 }
             }
         }
-        const auto outputOne = [&](std::size_t index) -> std::optional<double> {
-            const std::size_t base = plan.base + index * ConveyorStatePlan::maximumOrder;
-            const int order = m_context.conveyorOrders->at(plan.base + index);
-            if (order <= 0 || !m_context.conveyorInitialized->at(plan.base + index))
-                return std::nullopt;
-            const auto time = conveyorTime(node, plan, index);
-            if (!time || !std::isfinite(*time) || *time <= 0.0)
-                return std::nullopt;
-            return m_context.conveyorLevels->at(base + order - 1) / *time;
-        };
         if (currentElement || plan.dimensions.isEmpty()) {
-            const auto output = outputOne(flat);
+            const auto output = conveyorOutput(node, plan, flat);
             if (!output)
                 return failure(&node, "Invalid conveyor state or time");
             return success(*output);
@@ -2465,7 +2495,7 @@ private:
         QVector<double> output;
         output.reserve(plan.count);
         for (std::size_t index = 0; index < plan.count; ++index) {
-            const auto value = outputOne(index);
+            const auto value = conveyorOutput(node, plan, index);
             if (!value)
                 return failure(&node, "Invalid conveyor state or time");
             output.push_back(*value);
@@ -2535,6 +2565,27 @@ private:
         return success(initialValue / initialTimeValue);
     }
 
+    EvaluationResult delayBatchOutput(const QueueStateNode &node, QueueStatePlan &plan, std::size_t index,
+        bool advance, const EvaluationResult &size, const EvaluationResult &duration,
+        const std::optional<ArrayElementView> &sizeView, const std::optional<ArrayElementView> &durationView)
+    {
+        if (!m_context.queueInitialized->at(plan.base + index))
+            return initializeDelayBatch(node, plan, index);
+        DelayBatchState &state = (*m_context.delayBatchStates)[plan.base + index];
+        if (advance) {
+            const auto sizeValue = queueScalarAt(size, sizeView, index, plan.dimensions, plan.shape);
+            const auto durationValue = queueScalarAt(duration, durationView, index, plan.dimensions, plan.shape);
+            if (!sizeValue || !durationValue || !std::isfinite(*sizeValue) || !std::isfinite(*durationValue)
+                || *sizeValue <= 0.0 || *durationValue < 0.0)
+                return failure(&node, "Invalid DELAY BATCH runtime parameters");
+            processDelayBatchBoundary(state, m_context.time, *sizeValue, *durationValue);
+            if (!std::isfinite(state.backlog) || !std::isfinite(state.activeAmount)
+                || !std::isfinite(state.completionTime) || !std::isfinite(state.outputAmount))
+                return failure(&node, "DELAY BATCH produced a non-finite state");
+        }
+        return success(state.outputAmount / m_context.dt);
+    }
+
     EvaluationResult queueState(const QueueStateNode &node)
     {
         if (!m_context.queuePlans || !m_context.queueContents || !m_context.queueTotals
@@ -2567,29 +2618,13 @@ private:
                 if ((sizeView && !sizeView->valid()) || (durationView && !durationView->valid()))
                     return failure(&node, "Invalid DELAY BATCH runtime parameters");
             }
-            const auto outputOne = [&](std::size_t index) -> EvaluationResult {
-                if (!m_context.queueInitialized->at(plan.base + index))
-                    return initializeDelayBatch(node, plan, index);
-                DelayBatchState &state = (*m_context.delayBatchStates)[plan.base + index];
-                if (advance) {
-                    const auto sizeValue = queueScalarAt(size, sizeView, index, plan.dimensions, plan.shape);
-                    const auto durationValue = queueScalarAt(duration, durationView, index, plan.dimensions, plan.shape);
-                    if (!sizeValue || !durationValue || !std::isfinite(*sizeValue) || !std::isfinite(*durationValue)
-                        || *sizeValue <= 0.0 || *durationValue < 0.0)
-                        return failure(&node, "Invalid DELAY BATCH runtime parameters");
-                    processDelayBatchBoundary(state, m_context.time, *sizeValue, *durationValue);
-                    if (!std::isfinite(state.backlog) || !std::isfinite(state.activeAmount)
-                        || !std::isfinite(state.completionTime) || !std::isfinite(state.outputAmount))
-                        return failure(&node, "DELAY BATCH produced a non-finite state");
-                }
-                return success(state.outputAmount / m_context.dt);
-            };
             if (currentElement)
-                return outputOne(flat);
+                return delayBatchOutput(node, plan, flat, advance, size, duration, sizeView, durationView);
             QVector<double> output;
             output.reserve(plan.count);
             for (std::size_t index = 0; index < plan.count; ++index) {
-                const EvaluationResult value = outputOne(index);
+                const EvaluationResult value = delayBatchOutput(node, plan, index, advance,
+                    size, duration, sizeView, durationView);
                 if (!value.value)
                     return value;
                 output.push_back(std::get<double>(*value.value));
@@ -2832,6 +2867,61 @@ private:
         return success(amount);
     }
 
+    std::optional<double> delayOutputValue(const DelayPlan &plan, std::size_t flat, double timeValue)
+    {
+        if (!std::isfinite(timeValue) || timeValue <= 0.0)
+            return std::nullopt;
+        const int order = m_context.delayOrders->at(plan.base + flat);
+        if (order <= 0)
+            return std::nullopt;
+        const std::size_t slot = plan.base + (order - 1) * plan.count + flat;
+        if (!m_context.delayInitialized->at(slot))
+            return std::nullopt;
+        if (plan.discrete && m_context.delayOutputValid->at(slot))
+            return m_context.delayOutputs->at(slot);
+        double output = m_context.delayLevels->at(slot);
+        if (plan.kind == DelayKind::Fixed) {
+            const int pointer = m_context.delayPointers->at(plan.base + flat);
+            output = m_context.delayLevels->at(plan.base + pointer * plan.count + flat);
+        } else if (plan.kind == DelayKind::Material) {
+            output = plan.discrete ? output / m_context.delayTimes->at(plan.base + flat) : output / timeValue;
+            if (plan.pipeline)
+                output *= order;
+        }
+        if (plan.discrete) {
+            (*m_context.delayOutputs)[slot] = output;
+            (*m_context.delayOutputValid)[slot] = true;
+        }
+        return output;
+    }
+
+    std::optional<EvaluationResult> writeDelayPipeline(const DelayNode &node, const DelayPlan &plan,
+        Value *pipelineTarget, std::size_t flat)
+    {
+        if (!pipelineTarget)
+            return std::nullopt;
+        const int order = m_context.delayOrders->at(plan.base + flat);
+        double pipeline = 0.0;
+        for (int level = 0; level < order; ++level)
+            pipeline += m_context.delayLevels->at(plan.base + level * plan.count + flat);
+        if (plan.count > 1) {
+            auto *array = std::get_if<ArrayValue>(pipelineTarget);
+            if (!array || flat >= array->values().size())
+                return failure(&node, "Invalid delay output target");
+            array->values()[flat] = pipeline;
+        } else {
+            *pipelineTarget = pipeline;
+        }
+        return std::nullopt;
+    }
+
+    bool delayInitializedAt(const DelayPlan &plan, std::size_t index) const
+    {
+        const int order = std::max(1, m_context.delayOrders->at(plan.base + index));
+        const std::size_t slot = plan.base + (order - 1) * plan.count + index;
+        return m_context.delayInitialized->at(slot);
+    }
+
     EvaluationResult delayOutput(const DelayNode &node)
     {
         QDS_DELAY_PROFILE(qds_delay_profile::Phase::DelayOutput);
@@ -2862,49 +2952,6 @@ private:
             if (!pipelineTarget)
                 return failure(&node, "Invalid delay output target");
         }
-        const auto outputOne = [&](std::size_t flat, double timeValue) -> std::optional<double> {
-            if (!std::isfinite(timeValue) || timeValue <= 0.0)
-                return std::nullopt;
-            const int order = m_context.delayOrders->at(plan.base + flat);
-            if (order <= 0)
-                return std::nullopt;
-            const std::size_t slot = plan.base + (order - 1) * plan.count + flat;
-            if (!m_context.delayInitialized->at(slot))
-                return std::nullopt;
-            if (plan.discrete && m_context.delayOutputValid->at(slot))
-                return m_context.delayOutputs->at(slot);
-            double output = m_context.delayLevels->at(slot);
-            if (plan.kind == DelayKind::Fixed) {
-                const int pointer = m_context.delayPointers->at(plan.base + flat);
-                output = m_context.delayLevels->at(plan.base + pointer * plan.count + flat);
-            } else if (plan.kind == DelayKind::Material) {
-                output = plan.discrete ? output / m_context.delayTimes->at(plan.base + flat) : output / timeValue;
-                if (plan.pipeline)
-                    output *= order;
-            }
-            if (plan.discrete) {
-                (*m_context.delayOutputs)[slot] = output;
-                (*m_context.delayOutputValid)[slot] = true;
-            }
-            return output;
-        };
-        const auto writePipeline = [&](std::size_t flat) -> std::optional<EvaluationResult> {
-            if (!pipelineTarget)
-                return std::nullopt;
-            const int order = m_context.delayOrders->at(plan.base + flat);
-            double pipeline = 0.0;
-            for (int level = 0; level < order; ++level)
-                pipeline += m_context.delayLevels->at(plan.base + level * plan.count + flat);
-            if (plan.count > 1) {
-                auto *array = std::get_if<ArrayValue>(pipelineTarget);
-                if (!array || flat >= array->values().size())
-                    return failure(&node, "Invalid delay output target");
-                array->values()[flat] = pipeline;
-            } else {
-                *pipelineTarget = pipeline;
-            }
-            return std::nullopt;
-        };
         const bool currentElement = !m_context.scope.indices.isEmpty();
         const std::size_t firstFlat = currentElement ? m_context.scope.elementIndex : 0;
         const std::size_t count = currentElement ? 1 : plan.count;
@@ -2931,10 +2978,10 @@ private:
                     timeValue = *item;
                 }
             }
-            const auto output = outputOne(flat, timeValue);
+            const auto output = delayOutputValue(plan, flat, timeValue);
             if (!output || !std::isfinite(*output))
                 return failure(&node, "Invalid delay state or parameters");
-            if (const auto issue = writePipeline(flat))
+            if (const auto issue = writeDelayPipeline(node, plan, pipelineTarget, flat))
                 return *issue;
             if (singleValue)
                 singleOutput = *output;
@@ -2944,6 +2991,64 @@ private:
         if (singleValue)
             return success(singleOutput);
         return success(ArrayValue {plan.dimensions, plan.shape, std::move(outputValues)});
+    }
+
+    std::optional<double> evaluateDelayOne(const DelayNode &node, DelayPlan &plan, bool sampleOnly,
+        double inputValue, double timeValue, double initialValue, double orderValue, double minimumTime)
+    {
+        const std::size_t orderSlot = plan.base + m_context.scope.elementIndex;
+        if (plan.kind == DelayKind::Fixed && !m_context.initialization) {
+            const int currentOrder = std::max(1, m_context.delayOrders->at(orderSlot));
+            timeValue = m_context.delayCurrentTimes->at(plan.base + (currentOrder - 1) * plan.count
+                + m_context.scope.elementIndex);
+        }
+        if (!std::isfinite(inputValue) || !std::isfinite(timeValue) || !std::isfinite(initialValue))
+            return std::nullopt;
+        if (plan.kind == DelayKind::Fixed)
+            timeValue = std::max(timeValue, m_context.dt);
+        if (timeValue <= 0.0)
+            return std::nullopt;
+        if (plan.initializeOrder && m_context.delayOrders->at(orderSlot) == 0) {
+            if (!std::isfinite(orderValue) || orderValue < 1.0 || orderValue > DelayPlan::maximumOrder)
+                return std::nullopt;
+            int order = static_cast<int>(orderValue);
+            while (order > 0 && order * m_context.dt > minimumTime)
+                --order;
+            if (order == 0)
+                return std::nullopt;
+            (*m_context.delayOrders)[orderSlot] = order;
+        }
+        if (plan.kind == DelayKind::Fixed && m_context.delayOrders->at(orderSlot) == 0) {
+            const int order = std::max(1, static_cast<int>(std::round(timeValue / m_context.dt + 1e-6)));
+            if (order > DelayPlan::maximumOrder)
+                return std::nullopt;
+            (*m_context.delayOrders)[orderSlot] = order;
+            (*m_context.delayPointers)[orderSlot] = 0;
+        }
+        const int order = m_context.delayOrders->at(orderSlot);
+        const std::size_t slot = plan.base + (order - 1) * plan.count + m_context.scope.elementIndex;
+        if (!m_context.delayInitialized->at(slot)) {
+            const double initial = node.argumentCount() >= 3 ? initialValue : inputValue;
+            for (int stage = 0; stage < order; ++stage) {
+                const std::size_t state = plan.base + stage * plan.count + m_context.scope.elementIndex;
+                (*m_context.delayLevels)[state] = plan.kind == DelayKind::Material
+                    ? initial * timeValue / (plan.pipeline ? order : 1) : initial;
+                if (plan.kind == DelayKind::Fixed)
+                    (*m_context.delayLevels)[state] = initial;
+                (*m_context.delayTimes)[state] = timeValue;
+            }
+            (*m_context.delayInitialized)[slot] = true;
+            if (plan.kind == DelayKind::Fixed) {
+                (*m_context.delayOutputs)[slot] = (*m_context.delayLevels)[plan.base + m_context.scope.elementIndex];
+                (*m_context.delayOutputValid)[slot] = true;
+            }
+        }
+        (*m_context.delayInputs)[slot] = inputValue;
+        (*m_context.delayCurrentTimes)[slot] = timeValue;
+        (*m_context.delayTouched)[slot] = true;
+        if (sampleOnly)
+            return 0.0;
+        return delayOutputValue(plan, m_context.scope.elementIndex, timeValue);
     }
 
     EvaluationResult delay(const DelayNode &node)
@@ -3001,15 +3106,10 @@ private:
         if (!ensureDelayShape(plan, *input.value))
             return failure(&node, "Delay array shape is invalid or changed");
         const bool currentElement = !m_context.scope.indices.isEmpty();
-        const auto initialized = [this, &plan](std::size_t index) {
-            const int order = std::max(1, m_context.delayOrders->at(plan.base + index));
-            const std::size_t slot = plan.base + (order - 1) * plan.count + index;
-            return m_context.delayInitialized->at(slot);
-        };
-        bool initialize = currentElement && !initialized(m_context.scope.elementIndex);
+        bool initialize = currentElement && !delayInitializedAt(plan, m_context.scope.elementIndex);
         if (!currentElement) {
             for (std::size_t index = 0; index < plan.count; ++index)
-                initialize = initialize || !initialized(index);
+                initialize = initialize || !delayInitializedAt(plan, index);
         }
         if (node.argumentCount() >= 3 && initialize && !initial.value) {
             initial = evaluate(node.argument(2));
@@ -3023,96 +3123,6 @@ private:
                 return requestedOrder;
         }
 
-        const auto evaluateOne = [this, &node, &plan, sampleOnly](double inputValue, double timeValue,
-            double initialValue, double orderValue, double minimumTime) -> std::optional<double> {
-            const std::size_t orderSlot = plan.base + m_context.scope.elementIndex;
-            if (plan.kind == DelayKind::Fixed && !m_context.initialization) {
-                const int currentOrder = std::max(1, m_context.delayOrders->at(orderSlot));
-                timeValue = m_context.delayCurrentTimes->at(plan.base + (currentOrder - 1) * plan.count
-                    + m_context.scope.elementIndex);
-            }
-            if (!std::isfinite(inputValue) || !std::isfinite(timeValue) || !std::isfinite(initialValue))
-                return std::nullopt;
-            if (plan.kind == DelayKind::Fixed)
-                timeValue = std::max(timeValue, m_context.dt);
-            if (timeValue <= 0.0)
-                return std::nullopt;
-            if (plan.initializeOrder && m_context.delayOrders->at(orderSlot) == 0) {
-                if (!std::isfinite(orderValue) || orderValue < 1.0 || orderValue > DelayPlan::maximumOrder)
-                    return std::nullopt;
-                int order = static_cast<int>(orderValue);
-                while (order > 0 && order * m_context.dt > minimumTime)
-                    --order;
-                if (order == 0)
-                    return std::nullopt;
-                (*m_context.delayOrders)[orderSlot] = order;
-            }
-            if (plan.kind == DelayKind::Fixed && m_context.delayOrders->at(orderSlot) == 0) {
-                const int order = std::max(1, static_cast<int>(std::round(timeValue / m_context.dt + 1e-6)));
-                if (order > DelayPlan::maximumOrder)
-                    return std::nullopt;
-                (*m_context.delayOrders)[orderSlot] = order;
-                (*m_context.delayPointers)[orderSlot] = 0;
-            }
-            const int order = m_context.delayOrders->at(orderSlot);
-            const std::size_t slot = plan.base + (order - 1) * plan.count + m_context.scope.elementIndex;
-            if (!m_context.delayInitialized->at(slot)) {
-                const double initial = node.argumentCount() >= 3 ? initialValue : inputValue;
-                for (int stage = 0; stage < order; ++stage) {
-                    const std::size_t state = plan.base + stage * plan.count + m_context.scope.elementIndex;
-                    (*m_context.delayLevels)[state] = plan.kind == DelayKind::Material
-                        ? initial * timeValue / (plan.pipeline ? order : 1) : initial;
-                    if (plan.kind == DelayKind::Fixed)
-                        (*m_context.delayLevels)[state] = initial;
-                    (*m_context.delayTimes)[state] = timeValue;
-                }
-                (*m_context.delayInitialized)[slot] = true;
-                if (plan.kind == DelayKind::Fixed) {
-                    (*m_context.delayOutputs)[slot] = (*m_context.delayLevels)[plan.base + m_context.scope.elementIndex];
-                    (*m_context.delayOutputValid)[slot] = true;
-                }
-            }
-            (*m_context.delayInputs)[slot] = inputValue;
-            (*m_context.delayCurrentTimes)[slot] = timeValue;
-            (*m_context.delayTouched)[slot] = true;
-            if (sampleOnly)
-                return 0.0;
-            if (plan.discrete && m_context.delayOutputValid->at(slot))
-                return m_context.delayOutputs->at(slot);
-            const double level = m_context.delayLevels->at(slot);
-            double output = level;
-            if (plan.kind == DelayKind::Fixed) {
-                const int pointer = m_context.delayPointers->at(orderSlot);
-                output = m_context.delayLevels->at(plan.base + pointer * plan.count + m_context.scope.elementIndex);
-            } else if (plan.kind == DelayKind::Material) {
-                output = plan.discrete ? level / m_context.delayTimes->at(plan.base + m_context.scope.elementIndex)
-                    : level / timeValue;
-                if (plan.pipeline)
-                    output *= order;
-            }
-            if (plan.discrete) {
-                (*m_context.delayOutputs)[slot] = output;
-                (*m_context.delayOutputValid)[slot] = true;
-            }
-            return output;
-        };
-        const auto writePipeline = [&](std::size_t flat) -> std::optional<EvaluationResult> {
-            if (!pipelineTarget)
-                return std::nullopt;
-            const int order = m_context.delayOrders->at(plan.base + flat);
-            double pipeline = 0.0;
-            for (int level = 0; level < order; ++level)
-                pipeline += m_context.delayLevels->at(plan.base + level * plan.count + flat);
-            if (plan.count > 1) {
-                auto *array = std::get_if<ArrayValue>(pipelineTarget);
-                if (!array || flat >= array->values().size())
-                    return failure(&node, "Invalid delay output target");
-                array->values()[flat] = pipeline;
-            } else {
-                *pipelineTarget = pipeline;
-            }
-            return std::nullopt;
-        };
 
         const ArrayValue *inputArray = arrayOf(*input.value);
         const ArrayValue *timeArray = arrayOf(*time.value);
@@ -3125,10 +3135,10 @@ private:
                 return failure(&node, "Invalid delay parameters");
             const double initialScalar = initial.value ? *std::get_if<double>(&*initial.value) : *inputScalar;
             const double orderScalar = requestedOrder.value ? *std::get_if<double>(&*requestedOrder.value) : *inputScalar;
-            const auto result = evaluateOne(*inputScalar, *timeScalar, initialScalar, orderScalar, *timeScalar);
+            const auto result = evaluateDelayOne(node, plan, sampleOnly, *inputScalar, *timeScalar, initialScalar, orderScalar, *timeScalar);
             if (!result)
                 return failure(&node, "Invalid delay parameters");
-            if (const auto issue = writePipeline(m_context.scope.elementIndex))
+            if (const auto issue = writeDelayPipeline(node, plan, pipelineTarget, m_context.scope.elementIndex))
                 return *issue;
             return success(*result);
         }
@@ -3175,12 +3185,12 @@ private:
                 m_context.scope.elementIndex = previousElement;
                 return failure(&node, "Invalid delay array element");
             }
-            const auto result = evaluateOne(*inputItem, *timeItem, *initialItem, *orderItem, minimumTime);
+            const auto result = evaluateDelayOne(node, plan, sampleOnly, *inputItem, *timeItem, *initialItem, *orderItem, minimumTime);
             if (!result) {
                 m_context.scope.elementIndex = previousElement;
                 return failure(&node, "Invalid delay parameters");
             }
-            if (const auto issue = writePipeline(flat)) {
+            if (const auto issue = writeDelayPipeline(node, plan, pipelineTarget, flat)) {
                 m_context.scope.elementIndex = previousElement;
                 return *issue;
             }

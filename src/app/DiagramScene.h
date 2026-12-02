@@ -85,6 +85,8 @@ private:
     void updateSceneRect();
     void finishMove(qds::core::EntityId id, const QPointF &position, Qt::KeyboardModifiers modifiers);
     void syncControlPoints();
+    void updateControlHandle(int handleIndex, qds::core::EntityId id, int pointIndex,
+        ControlPointHandle::Role role, const QPointF &position);
     void previewControlPoint(qds::core::EntityId id, int index, const QPointF &position);
     void finishControlPoint(qds::core::EntityId id, int index, const QPointF &position);
     void removeControlPoint(qds::core::EntityId id, int index);
