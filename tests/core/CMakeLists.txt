@@ -48,6 +48,13 @@ target_link_libraries(test-delay-batch PRIVATE QDS::IO Qt5::Test)
 add_test(NAME core-delay-batch COMMAND test-delay-batch)
 add_dependencies(all-test-targets test-delay-batch)
 
+add_executable(test-array-shift
+    TestArrayShift.cpp
+)
+target_link_libraries(test-array-shift PRIVATE QDS::IO Qt5::Test)
+add_test(NAME core-array-shift COMMAND test-array-shift)
+add_dependencies(all-test-targets test-array-shift)
+
 add_executable(test-formula
     TestFormula.cpp
 )

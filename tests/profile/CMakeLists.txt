@@ -41,6 +41,12 @@ add_executable(profile-delay-batch
 target_link_libraries(profile-delay-batch PRIVATE QDS::Core Qt5::Core)
 add_dependencies(all-profile-targets profile-delay-batch)
 
+add_executable(profile-array-shift
+    ArrayShiftProfile.cpp
+)
+target_link_libraries(profile-array-shift PRIVATE QDS::Core Qt5::Core)
+add_dependencies(all-profile-targets profile-array-shift)
+
 add_executable(profile-output-parameters
     OutputParameterProfile.cpp
 )

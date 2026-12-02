@@ -145,6 +145,23 @@ struct IntegratedStatePlan {
     bool shapeLocked = false;
 };
 
+class ArrayShiftNode;
+
+struct ArrayShiftPlan {
+    EntityId owner = 0;
+    EntityId target = 0;
+    const ArrayShiftNode *call = nullptr;
+    StateSlot ownerSlot = 0;
+    StateSlot targetSlot = 0;
+    bool targetIntegrated = false;
+    std::size_t count = 1;
+    std::size_t base = 0;
+    QVector<QString> dimensions;
+    QVector<std::size_t> shape;
+    QVector<QString> targetDimensions;
+    QVector<std::size_t> targetShape;
+};
+
 class DelayNode;
 
 struct DelayPlan {
@@ -262,6 +279,8 @@ struct EvaluationContext {
     QVector<double> *cachedValues = nullptr;
     QVector<bool> *cachedValueInitialized = nullptr;
     QVector<IntegratedStatePlan> *integratedStatePlans = nullptr;
+    QVector<ArrayShiftPlan> *arrayShiftPlans = nullptr;
+    QVector<double> *arrayShiftOutputs = nullptr;
     QVector<double> *integratedStateValues = nullptr;
     QVector<double> *integratedStateInputs = nullptr;
     QVector<double> *integratedStateAverageTimes = nullptr;
@@ -287,6 +306,22 @@ struct EvaluationResult {
     QString error;
     SourceSpan errorSpan;
 };
+
+struct ArraySelectionItem {
+    std::size_t begin = 0;
+    std::size_t end = 0;
+    bool preserve = false;
+};
+
+struct ArraySelectionResult {
+    QVector<ArraySelectionItem> selections;
+    bool valid = true;
+    QString error;
+    SourceSpan errorSpan;
+};
+
+ArraySelectionResult resolveArraySelection(const FormulaNode *target, const ArrayValue &input,
+    const EvaluationContext &context, bool fullLastDimension = false);
 
 bool ensureCachedValueShape(CachedValuePlan &plan, const Value &value, QVector<CachedValuePlan> &plans,
     QVector<double> &values, QVector<bool> &initialized);

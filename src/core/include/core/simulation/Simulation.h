@@ -149,6 +149,8 @@ private:
     std::size_t m_cachedValueSlots = 0;
     QVector<IntegratedStatePlan> m_integratedStates;
     std::size_t m_integratedStateSlots = 0;
+    QVector<ArrayShiftPlan> m_arrayShifts;
+    std::size_t m_arrayShiftSlots = 0;
     QVector<ConveyorStatePlan> m_conveyors;
     std::size_t m_conveyorSlots = 0;
     QVector<QueueStatePlan> m_queues;

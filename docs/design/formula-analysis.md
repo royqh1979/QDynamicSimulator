@@ -320,7 +320,7 @@ struct EvaluationContext {
 using EvaluationResult = std::optional<Value> + error/errorSpan;
 ```
 
-ArrayValue 的维度长度等于 shape 长度，元素数等于各维长度乘积，Document/Evaluator 在边界检查这些不变量。ArrayData 在堆上由共享句柄持有，ExecutionStack、宏参数和结果只复制句柄，不复制三组 QVector 元数据。ArrayData 类型允许可变，但函数参数只读，新结果必须创建独立对象；非 const `values()` 在句柄不唯一时克隆，保证调用方修改结果副本不会反写输入或历史 Run。Result 不保存 Document、Dimension 或栈槽的裸引用。`readVariable` 与标量阶段一样接收 nameKey，并通过现有索引定位当前值；下标和数组运算不依赖 AST 中的语义绑定。
+ArrayValue 的维度长度等于 shape 长度，元素数等于各维长度乘积，Document/Evaluator 在边界检查这些不变量。ArrayData 在堆上由共享句柄持有，ExecutionStack、宏参数和结果只复制句柄，不复制三组 QVector 元数据。ArrayData 类型允许可变，普通函数参数只读，新结果必须创建独立对象；SHIFT IF TRUE 仅通过 ArrayShiftPlan 的可写目标和完整 DT 提交修改当前状态；非 const `values()` 在句柄不唯一时克隆，保证调用方修改结果副本不会反写输入或历史 Run。Result 不保存 Document、Dimension 或栈槽的裸引用。`readVariable` 与标量阶段一样接收 nameKey，并通过现有索引定位当前值；下标和数组运算不依赖 AST 中的语义绑定。
 
 ### 10.2 下标、作用域与切片
 

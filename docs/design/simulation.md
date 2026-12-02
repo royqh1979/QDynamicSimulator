@@ -26,6 +26,7 @@
 | 数组函数与数组运算 | 已可单独求值 | 首批标量引擎不自动声称支持数组 Stock |
 | 表达式宏 | 编译期静态展开，含默认参数、内部变量和输出参数 | 每个调用实例展开为普通变量和公式；直接/间接自递归在编译期拒绝，状态函数复用普通状态协议 |
 | INTEG/INTEGR、FORCST/FORECAST、TREND | 显式/内部积分状态已实现 | IntegratedStateNode/Plan、标量/数组、分阶段依赖和 Euler/RK4；INTEG 必须作为整个右端公式 |
+| SHIFT IF TRUE | 可写 Stock/INTEG 数组移动已实现 | ArrayShiftNode/Plan、最右维起始下标、完整 DT 提交、历史 COW 和宏可写别名；重复写目标明确拒绝 |
 | DELAY N/SMOOTH N、一阶/三阶别名及 DELAYP | N 阶物料延迟/信息平滑及三阶管线输出已实现 | Plan 级联 Level、可变 delayTime、离散/连续输出和 Euler/RK4；见 [N 阶延迟设计](delay-functions.md)。其它状态函数待办 |
 | DELAY CONVEYOR | 连续物料延迟与泄漏已实现 | 独立 ConveyorStateNode/Plan、初始 profile、连续 Level、output/sample 分离和 Euler/RK4 |
 | DELAY BATCH | 单批次离散延迟已实现 | QueueStateKind::DelayBatch、初始在制/backlog、当前参数开批、守恒脉冲和实际步事件处理；RK 中间阶段只读 |

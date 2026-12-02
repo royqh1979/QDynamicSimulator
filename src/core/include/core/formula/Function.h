@@ -91,6 +91,7 @@ enum class FunctionId {
     MarketP,
     DemandAtPrice,
     ActiveInitial,
+    ShiftIfTrue,
     DelayConveyor,
     DelayBatch,
     QueueFifo,
@@ -104,6 +105,7 @@ enum class FunctionStateKind {
     CachedValue,
     Delay,
     IntegratedState,
+    ArrayShift,
     QueueState,
     ConveyorState
 };
