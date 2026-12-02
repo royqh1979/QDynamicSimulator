@@ -14,5 +14,7 @@ EvaluationResult evaluateMarketP(const FormulaNode &node, const QVector<Value> &
     const EvaluationContext &context);
 EvaluationResult evaluateDemandAtPrice(const FormulaNode &node, const QVector<Value> &arguments,
     const EvaluationContext &context);
+EvaluationResult evaluateSupplyAtPrice(const FormulaNode &node, const QVector<Value> &arguments,
+    const EvaluationContext &context);
 
 } // namespace qds::core

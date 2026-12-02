@@ -24,11 +24,11 @@
 
 已识别未实现项：
 
-- 数学/数值：POWER/MODULO 与现有运算符的关系需审查，不重复造平行语义。COSH/SINH/TANH、GAMMA LN、INTEGER、QUANTUM、ELMCOUNT、PROD、VMAX、VMIN 已实现并通过独立参考验证。
+- 数学/数值：POWER 与 ^ 共用整数/非整数指数协议；MODULO 按 A-QUANTUM，独立于 %。COSH/SINH/TANH、GAMMA LN、INTEGER、QUANTUM、ELMCOUNT、PROD、VMAX、VMIN 已实现并通过独立参考验证。
 - Lookup 调用：WITH LOOKUP、LOOKUP AREA、LOOKUP BACKWARD、LOOKUP FORWARD、LOOKUP EXTRAPOLATE 已实现；LOOKUP INVERT、LOOKUP SLOPE 及其 NA/外推边界待 Data/NA 协议。
 - 向量：VECTOR ELM MAP、VECTOR LOOKUP mode 0–4、7、VECTOR SELECT、VECTOR SORT ORDER、VECTOR RANK、VECTOR REORDER 已实现；VECTOR LOOKUP 的 mode 5、6、8、9 因 `:NA:` 协议移入 Data 阶段。
 - 矩阵：INVERT MATRIX 已实现，使用带部分主元的 Gauss–Jordan 求逆，支持末两维批量方阵；属于纯计算，不引入 Run 状态。
-- 分配与市场：ALLOCATE BY PRIORITY、ALLOCATE AVAILABLE 的连续 profile、ALLOC P、MARKETP、DEMAND AT PRICE 已实现。ALLOCATE AVAILABLE 的 `ptype+10` 整数变体待协议确认。
+- 分配与市场：ALLOCATE BY PRIORITY、ALLOCATE AVAILABLE 的连续 profile、ALLOC P、MARKETP、DEMAND AT PRICE、SUPPLY AT PRICE 已实现。ALLOCATE AVAILABLE 的 `ptype+10` 整数变体待协议确认。
 
 这些通常不需要 CachedValue、Delay 或历史状态。`inlineSafe` 只能在结果完全由当前参数和不可变定义决定时设置；外部 Data、时间、随机和状态函数不得因加入注册表而自动标记。
 
@@ -67,6 +67,20 @@
 - FIND ZERO：向量求根、Broyden 工作区、初始解及方法语义；需审计是否跨 DT 保留上次解/Jacobian，不能预设为纯函数。
 - DEMAND AT PRICE 已实现。DEPRECIATE、NPV/NPVE、INTERNAL RATE OF RETURN 已移入状态/历史表；财务/市场/RC 等其它扩展按实际模型需求排期，不与核心函数混批。
 
+### 2.6 资料不足的暂缓项
+
+完成范围不是 Summary List of Functions 全表，而是官方协议足够明确、能够建立可信验证的函数。以下条目虽有函数说明页，但当前缺少可复核的具体算法或参考输出，不凭名称和示意猜测实现：
+
+| 函数 | 暂缓原因 |
+| --- | --- |
+| DELAY INFORMATION | 只有保持/丢弃信息的文字原则和 SS1/SS2 示意，缺少无歧义的离散采样与初始化规则；示例正确性在官方论坛存在争议，且 Not PLE/PLE Plus、PySD 无实现。 |
+| DELAY MATERIAL | 可变延迟管道的合并、missval 和提交顺序缺少可复核细节及本机参考实现；Not PLE/PLE Plus，不能由 DELAY N 名称直接推导。 |
+| DELAY PROFILE | 虽有响应 profile 和初始增长说明，但时间网格、初始分布及 Euler/RK4 细节缺少参考实现和序列，Not PLE/PLE Plus。 |
+| DERIVN | 仅定义 N 阶导数，未给出差分格式、初始化、历史深度和 RK 阶段规则，PySD 无实现。 |
+| SINTEG | 量化、上下限、阈值和 NA 的组合顺序及 RK 规则资料不足，PLE/PySD 均无实现。 |
+
+FIND ZERO、SIMULTANEOUS、财务状态、外部 Data/NA、Reality Check、GAME/MESSAGE 等属于求解器、状态或专用协议，不纳入简单纯函数批次；其实施仍需独立设计和验证，不因本批次完成而宣称支持。
+
 ## 3. 推荐推进顺序
 
 每个条目或具有完全相同协议的小组分别完成设计、实现、完整测试、profile 和审核，不把整个清单当作一个大功能。
@@ -83,7 +97,7 @@
 优先完成不需要新状态的缺口：
 
 1. ~~XMILE PULSE 可选第三参数及与 Vensim 两参数形式的语义边界~~：已完成，含 PySD、Vensim、数组和导出回归。
-2. ~~COSH/SINH/TANH~~、~~GAMMA LN~~、~~INTEGER/QUANTUM~~、~~ELMCOUNT/PROD/VMAX/VMIN~~ 已完成；后续为 Lookup 与向量函数。
+2. ~~COSH/SINH/TANH~~、~~GAMMA LN~~、~~INTEGER/QUANTUM~~、~~ELMCOUNT/PROD/VMAX/VMIN~~、~~POWER/MODULO/SUPPLY AT PRICE~~ 已完成；后续为 Lookup 与向量函数。
 3. ~~WITH LOOKUP、LOOKUP AREA/BACKWARD/FORWARD/EXTRAPOLATE~~ 已完成；INVERT/SLOPE 因 `:NA:` 域外语义移入 Data 阶段。
 4. ~~VECTOR ELM MAP、VECTOR LOOKUP mode 0–4、7 和 VECTOR SELECT~~ 已完成；其余 Lookup 模式需要 `:NA:`。VECTOR SELECT 当前执行整个第二参数，尚未实现官方逐元素惰性求值和基于选择值的细粒度因果过滤。
 5. ~~VECTOR SORT ORDER、VECTOR RANK、VECTOR REORDER~~ 已完成；按最后一维分批，重复值使用稳定索引顺序，输入保持不变。

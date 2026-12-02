@@ -136,6 +136,8 @@ private slots:
     void logisticAndOscillatorBenchmarks();
     void saveIntervalsAndTimeBounds();
     void macrosAndResultAccess();
+    void powerModuloFunction();
+    void supplyAtPriceFunction();
     void macroArgumentsAreEvaluatedOnce();
     void staticMacroRungeKutta4();
     void statefulMacroArrayUsesRuntimeShape();
@@ -351,6 +353,79 @@ void TestSimulation::macrosAndResultAccess()
     defaults.setEquation(result, "Square(3)");
     defaults.setSimulationSettings({0.0, 0.0, 1.0, 1.0});
     QCOMPARE(runModel(defaults).series("result"), QVector<double> {9.0});
+}
+
+void TestSimulation::powerModuloFunction()
+{
+    Document document;
+    MacroDefinitionData power;
+    power.displayName = "PowerFn";
+    power.parameters = {{"base", {}}, {"exponent", {}}};
+    power.equations = {{"PowerFn", "POWER(base, exponent)"}};
+    QVERIFY(document.defineMacro(power));
+    const EntityId output = document.createVariable(ElementKind::Variable);
+    document.rename(output, "output");
+    document.setEquation(output, "PowerFn(2, 0.8) + MODULO(-5, 3)");
+    const EntityId direct = document.createVariable(ElementKind::Variable);
+    document.rename(direct, "direct");
+    document.setEquation(direct, "2 ^ 0.8");
+    for (const IntegrationMethod method : {IntegrationMethod::Euler, IntegrationMethod::RungeKutta4}) {
+        document.setSimulationSettings({0.0, 2.0, 1.0, 1.0, method});
+        const SimulationRun run = runModel(document);
+        QCOMPARE(run.status(), SimulationRunStatus::Completed);
+        const QVector<double> outputValues = run.series("output");
+        QCOMPARE(outputValues.size(), 3);
+        for (const double value : outputValues)
+            QVERIFY(qAbs(value + 0.2588988734077518) < 1e-12);
+        QCOMPARE(run.series("direct"), (QVector<double> {1.7411011265922482, 1.7411011265922482, 1.7411011265922482}));
+    }
+}
+
+void TestSimulation::supplyAtPriceFunction()
+{
+    Document document;
+    QVERIFY(document.defineDimension("Supplier", 3));
+    QVERIFY(document.defineDimension("PProfile", 4));
+    const EntityId capacity = document.createVariable(ElementKind::Variable);
+    document.rename(capacity, "capacity");
+    document.setDimensions(capacity, {"Supplier"});
+    document.setEquation(capacity, "500, 300, 750");
+    const EntityId profile = document.createVariable(ElementKind::Variable);
+    document.rename(profile, "profile");
+    document.setDimensions(profile, {"Supplier", "PProfile"});
+    const EntityId supply = document.createVariable(ElementKind::Variable);
+    document.rename(supply, "supply");
+    document.setDimensions(supply, {"Supplier"});
+    const QVector<double> multipliers {1.0, 0.25, 0.125, 0.5, 0.5, 0.0625};
+    for (int type = 0; type <= 5; ++type) {
+        const QStringList fields {
+            QString::number(type), type == 5 ? "4" : "2", "2", type == 5 ? "2" : "0"
+        };
+        const QString row = fields.join(',');
+        document.setEquation(profile, row + ',' + row + ',' + row);
+        document.setEquation(supply, QStringLiteral("SUPPLY_AT_PRICE(capacity, profile, %1)")
+            .arg(type == 5 ? 1.0 : (type == 3 || type == 4 ? 2.0 : 1.5)));
+        for (const IntegrationMethod method : {IntegrationMethod::Euler, IntegrationMethod::RungeKutta4}) {
+            document.setSimulationSettings({0.0, 1.0, 1.0, 1.0, method});
+            const SimulationRun run = runModel(document);
+            if (run.status() != SimulationRunStatus::Completed) {
+                for (const ModelIssue &issue : run.issues())
+                    qWarning() << issue.code << issue.message;
+            }
+            QCOMPARE(run.status(), SimulationRunStatus::Completed);
+            const QVector<ArrayValue> actual = run.arraySeries("supply");
+            QCOMPARE(actual.size(), 2);
+            const QVector<double> expected {500 * multipliers[type], 300 * multipliers[type], 750 * multipliers[type]};
+            for (const ArrayValue &values : actual) {
+                QCOMPARE(values.values().size(), 3);
+                for (int index = 0; index < 3; ++index) {
+                    QVERIFY2(qAbs(values.values()[index] - expected[index]) < 1e-9,
+                        qPrintable(QStringLiteral("type=%1 index=%2 actual=%3 expected=%4")
+                            .arg(type).arg(index).arg(values.values()[index]).arg(expected[index])));
+                }
+            }
+        }
+    }
 }
 
 void TestSimulation::macroArgumentsAreEvaluatedOnce()

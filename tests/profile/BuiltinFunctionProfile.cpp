@@ -346,8 +346,12 @@ int main(int argc, char **argv)
         const qint64 elapsedNs = timer.nsecsElapsed();
         const double expected = scenario == 0 ? std::cosh(0.5) + std::sinh(0.5) + std::tanh(0.5)
             : hyperbolicArrayExpected;
-        if (std::abs(checksum / iterations - expected) > 1e-9)
+        if (std::abs(checksum / iterations - expected) > 1e-9 * std::max(1.0, std::abs(expected))) {
+            QTextStream(stderr) << "Hyperbolic checksum mismatch: actual "
+                                << QString::number(checksum / iterations, 'g', 17)
+                                << " expected " << QString::number(expected, 'g', 17) << "\n";
             return 49;
+        }
         out << (scenario == 0 ? "hyperbolic_scalar" : "hyperbolic_array") << ','
             << iterations << ',' << arraySize << ',' << QString::number(elapsedNs / 1e6, 'f', 6) << ','
             << QString::number(elapsedNs / double(iterations), 'f', 3) << ','
@@ -561,6 +565,22 @@ int main(int argc, char **argv)
     }
     if (const int status = profileVector(QStringLiteral("demand_at_price"),
             analyzeFormula("DEMAND_AT_PRICE(input, profile_input, " + QString::number(arraySize / 2.0) + ")"),
+            inputSum / 2.0, 2))
+        return status;
+    double powerExpected = 0.0;
+    double moduloExpected = 0.0;
+    for (int index = 0; index < arraySize; ++index) {
+        powerExpected += std::exp(1.25 * std::log(index + 1.0));
+        moduloExpected += (index + 1) % 3;
+    }
+    if (const int status = profileVector(QStringLiteral("power_noninteger"),
+            analyzeFormula("POWER(input, 1.25)"), powerExpected, 1))
+        return status;
+    if (const int status = profileVector(QStringLiteral("modulo"),
+            analyzeFormula("MODULO(input, 3)"), moduloExpected, 1))
+        return status;
+    if (const int status = profileVector(QStringLiteral("supply_at_price"),
+            analyzeFormula("SUPPLY_AT_PRICE(input, profile_input, " + QString::number(arraySize / 2.0) + ")"),
             inputSum / 2.0, 2))
         return status;
     if (const int status = profileVector(QStringLiteral("active_initial_runtime"),

@@ -186,6 +186,10 @@ private slots:
     void hyperbolicModel();
     void gammaLnModel();
     void integerQuantumModel();
+    void powerModel();
+    void roundingModel();
+    void subscriptedRoundModel();
+    void supplyAtPriceModel();
     void arrayAggregationModel();
     void withLookupModel();
     void vectorMapLookupModel();
@@ -292,6 +296,58 @@ void TestSimulationResults::gammaLnModel()
 void TestSimulationResults::integerQuantumModel()
 {
     verifyMdlReferenceModel(QStringLiteral(QDS_INTEGER_QUANTUM_MDL_PATH), QStringLiteral(QDS_INTEGER_QUANTUM_OUTPUT_PATH));
+}
+
+void TestSimulationResults::powerModel()
+{
+    verifyMdlReferenceModel(QStringLiteral(QDS_POWER_MDL_PATH), QStringLiteral(QDS_POWER_OUTPUT_PATH));
+}
+
+void TestSimulationResults::roundingModel()
+{
+    verifyMdlReferenceModel(QStringLiteral(QDS_ROUNDING_MDL_PATH), QStringLiteral(QDS_ROUNDING_OUTPUT_PATH));
+}
+
+void TestSimulationResults::subscriptedRoundModel()
+{
+    verifyMdlReferenceModel(QStringLiteral(QDS_SUBSCRIPTED_ROUND_MDL_PATH),
+        QStringLiteral(QDS_SUBSCRIPTED_ROUND_OUTPUT_PATH));
+}
+
+void TestSimulationResults::supplyAtPriceModel()
+{
+    Document document;
+    QVERIFY(document.defineDimension("Supplier", 3));
+    QVERIFY(document.defineDimension("PProfile", 4));
+    const EntityId capacity = document.createVariable(ElementKind::Variable);
+    document.rename(capacity, "capacity");
+    document.setDimensions(capacity, {"Supplier"});
+    document.setEquation(capacity, "500, 300, 750");
+    const EntityId profile = document.createVariable(ElementKind::Variable);
+    document.rename(profile, "profile");
+    document.setDimensions(profile, {"Supplier", "PProfile"});
+    document.setEquation(profile, "2,2,2,0,2,2,2,0,2,2,2,0");
+    const EntityId supply = document.createVariable(ElementKind::Variable);
+    document.rename(supply, "supply");
+    document.setDimensions(supply, {"Supplier"});
+    document.setEquation(supply, "SUPPLY_AT_PRICE(capacity, profile, 1.5)");
+    document.setSimulationSettings({0.0, 1.0, 1.0, 1.0});
+    QString error;
+    const QByteArray xml = DocumentFile::toXml(document, {}, &error);
+    QVERIFY2(!xml.isEmpty(), qPrintable(error));
+    Document restored;
+    qds::io::Workspace workspace;
+    QVERIFY2(DocumentFile::fromXml(xml, restored, workspace, &error), qPrintable(error));
+    const SimulationCompileResult compiled = compileSimulation(restored);
+    QVERIFY(compiled.plan);
+    const SimulationRun run = SimulationRunner(*compiled.plan).run();
+    QCOMPARE(run.status(), SimulationRunStatus::Completed);
+    const QVector<double> actual = run.arraySeries("supply").front().values();
+    const QVector<double> expected {62.5, 37.5, 93.75};
+    for (int index = 0; index < expected.size(); ++index) {
+        QVERIFY2(qAbs(actual[index] - expected[index]) < 1e-9,
+            qPrintable(QStringLiteral("index=%1 actual=%2 expected=%3").arg(index).arg(actual[index]).arg(expected[index])));
+    }
 }
 
 void TestSimulationResults::arrayAggregationModel()
