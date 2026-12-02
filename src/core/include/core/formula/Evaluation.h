@@ -167,6 +167,25 @@ struct DelayPlan {
     const DelayNode *call = nullptr;
 };
 
+class ConveyorStateNode;
+class LookupDefinition;
+class QueueStateNode;
+
+struct ConveyorStatePlan {
+    static constexpr int maximumOrder = 64;
+
+    EntityId owner = 0;
+    const ConveyorStateNode *call = nullptr;
+    StateSlot ownerSlot = 0;
+    const LookupDefinition *profile = nullptr;
+    std::size_t count = 1;
+    std::size_t base = 0;
+    QVector<QString> dimensions;
+    QVector<std::size_t> shape;
+    Value timeArgument = 0.0;
+    bool timeArgumentValid = false;
+};
+
 class LookupDefinition;
 class QueueStateNode;
 
@@ -237,6 +256,14 @@ struct EvaluationContext {
     QVector<double> *integratedStateInputs = nullptr;
     QVector<double> *integratedStateAverageTimes = nullptr;
     QVector<bool> *integratedStateInitialized = nullptr;
+    QVector<ConveyorStatePlan> *conveyorPlans = nullptr;
+    QVector<double> *conveyorLevels = nullptr;
+    QVector<double> *conveyorInputs = nullptr;
+    QVector<double> *conveyorTimes = nullptr;
+    QVector<double> *conveyorLeaks = nullptr;
+    QVector<int> *conveyorOrders = nullptr;
+    QVector<bool> *conveyorInitialized = nullptr;
+    QVector<bool> *conveyorTouched = nullptr;
     QVector<QueueStatePlan> *queuePlans = nullptr;
     QVector<QVector<double>> *queueContents = nullptr;
     QVector<double> *queueTotals = nullptr;

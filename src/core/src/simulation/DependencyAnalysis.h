@@ -13,7 +13,8 @@ using SimulationDependencyMap = QHash<EntityId, QSet<EntityId>>;
 
 struct DelaySamplingAnalysis {
     EntityId owner = 0;
-    const DelayNode *call = nullptr;
+    const BoundCallNode *call = nullptr;
+    std::size_t state = 0;
     QSet<EntityId> dependencies;
     QSet<EntityId> initializationDependencies;
 };

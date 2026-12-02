@@ -29,6 +29,12 @@ add_executable(profile-queue-state
 target_link_libraries(profile-queue-state PRIVATE QDS::Core Qt5::Core)
 add_dependencies(all-profile-targets profile-queue-state)
 
+add_executable(profile-conveyor
+    ConveyorProfile.cpp
+)
+target_link_libraries(profile-conveyor PRIVATE QDS::Core Qt5::Core)
+add_dependencies(all-profile-targets profile-conveyor)
+
 add_executable(profile-output-parameters
     OutputParameterProfile.cpp
 )

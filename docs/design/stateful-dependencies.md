@@ -90,6 +90,7 @@ SAMPLE IF TRUE 在条件成立时返回当前 input，所以是 `Algebraic`，�
 | DELAY N | StoredState | input=`Rate`；delayTime=`Caller+alsoRate`；initial、order=`Initialization` | 阶段 3 已拆分；N 有显式 initial，不需要 input 初始化回退；离散输出协议保持不变 |
 | SMOOTH N | StoredState | input=`Rate`；delayTime=`Initialization+alsoRate`；initial、order=`Initialization` | 阶段 3 已拆分，离散输出协议保持不变 |
 | XMILE DELAY、DELAY FIXED | StoredState | input=`Rate+initializationFallback`；delayTime、可选 initial=`Initialization` | 阶段 3 已拆分；Fixed 的 delayTime 只在初始化确定管道 |
+| DELAY CONVEYOR | StoredState | input/ctime/leak=`Rate`；initprofile/inittot/initctime=`Initialization` | 连续 Level 和 output/sample 分离，leak 作用于全部 Level |
 | QUEUE FIFO | StoredState | inflow/outflow=`Commit`；profile/initial/ageRange=`Initialization` | 离散分箱和整步提交，不启用 Delay 拆分调度 |
 | QUEUE AGE AVERAGE/OLDEST/IN RANGE | StoredState | queue/quant/min/max=`Caller` | 读取同一 Run 的队列分箱，不新建缓存 |
 

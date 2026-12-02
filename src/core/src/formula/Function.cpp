@@ -111,6 +111,18 @@ constexpr FunctionDependencySpec sampleDependency {
     FunctionOutputDependency::Algebraic, false, sampleArguments.data()
 };
 
+constexpr std::array<FunctionArgumentDependency, 6> conveyorArguments {{
+    {FunctionArgumentPhase::Rate},
+    {FunctionArgumentPhase::Rate},
+    {FunctionArgumentPhase::Rate},
+    {FunctionArgumentPhase::Initialization},
+    {FunctionArgumentPhase::Initialization},
+    {FunctionArgumentPhase::Initialization}
+}};
+constexpr FunctionDependencySpec conveyorDependency {
+    FunctionOutputDependency::StoredState, true, conveyorArguments.data()
+};
+
 constexpr std::array<FunctionArgumentDependency, 5> queueFifoArguments {{
     {FunctionArgumentPhase::Commit},
     {FunctionArgumentPhase::Commit},
@@ -242,6 +254,7 @@ const FunctionSignature *findFunctionSignature(const QString &nameKey)
         {"marketp", {5, 5, Id::MarketP, State::None, true, 0, true}},
         {"demand_at_price", {3, 3, Id::DemandAtPrice, State::None, true, 0, true}},
         {"active_initial", {2, 2, Id::ActiveInitial, State::None, true, 0, false, activeInitialDependency}},
+        {"delay_conveyor", {6, 6, Id::DelayConveyor, State::ConveyorState, true, 0, false, conveyorDependency}},
         {"queue_fifo", {5, 5, Id::QueueFifo, State::QueueState, true, 0, false, queueFifoDependency}},
         {"queue_age_average", {2, 2, Id::QueueAgeAverage, State::QueueState, true, 0, false, queueAgeAverageDependency}},
         {"queue_age_oldest", {1, 1, Id::QueueAgeOldest, State::QueueState, true, 0, false, queueAgeOldestDependency}},

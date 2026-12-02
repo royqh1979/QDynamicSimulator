@@ -203,6 +203,14 @@ EvaluationContext &EvaluationContext::operator=(EvaluationContext &&other) noexc
     integratedStateInputs = other.integratedStateInputs;
     integratedStateAverageTimes = other.integratedStateAverageTimes;
     integratedStateInitialized = other.integratedStateInitialized;
+    conveyorPlans = other.conveyorPlans;
+    conveyorLevels = other.conveyorLevels;
+    conveyorInputs = other.conveyorInputs;
+    conveyorTimes = other.conveyorTimes;
+    conveyorLeaks = other.conveyorLeaks;
+    conveyorOrders = other.conveyorOrders;
+    conveyorInitialized = other.conveyorInitialized;
+    conveyorTouched = other.conveyorTouched;
     queuePlans = other.queuePlans;
     queueContents = other.queueContents;
     queueTotals = other.queueTotals;
@@ -248,6 +256,14 @@ EvaluationContext EvaluationContext::derive() const
     result.integratedStateInputs = integratedStateInputs;
     result.integratedStateAverageTimes = integratedStateAverageTimes;
     result.integratedStateInitialized = integratedStateInitialized;
+    result.conveyorPlans = conveyorPlans;
+    result.conveyorLevels = conveyorLevels;
+    result.conveyorInputs = conveyorInputs;
+    result.conveyorTimes = conveyorTimes;
+    result.conveyorLeaks = conveyorLeaks;
+    result.conveyorOrders = conveyorOrders;
+    result.conveyorInitialized = conveyorInitialized;
+    result.conveyorTouched = conveyorTouched;
     result.queuePlans = queuePlans;
     result.queueContents = queueContents;
     result.queueTotals = queueTotals;
@@ -1783,6 +1799,8 @@ private:
                 return cachedValue(static_cast<const CachedValueNode &>(node));
             case FunctionStateKind::IntegratedState:
                 return integratedState(static_cast<const IntegratedStateNode &>(node));
+            case FunctionStateKind::ConveyorState:
+                return conveyorState(static_cast<const ConveyorStateNode &>(node));
             case FunctionStateKind::QueueState:
                 return queueState(static_cast<const QueueStateNode &>(node));
             }
@@ -2274,6 +2292,155 @@ private:
         if (array && ArrayStorage::sameLayout(array->dimensions(), array->shape(), dimensions, shape))
             return array->values()[flat];
         return view->at(flat);
+    }
+
+    std::optional<double> conveyorTime(const ConveyorStateNode &node, ConveyorStatePlan &plan, std::size_t flat)
+    {
+        if (!plan.timeArgumentValid) {
+            const EvaluationResult time = evaluate(node.argument(1));
+            if (!time.value)
+                return std::nullopt;
+            plan.timeArgument = *time.value;
+            plan.timeArgumentValid = true;
+        }
+        return queueScalarAt(success(plan.timeArgument), std::nullopt, flat, plan.dimensions, plan.shape);
+    }
+
+    EvaluationResult conveyorState(const ConveyorStateNode &node)
+    {
+        if (!m_context.conveyorPlans || !m_context.conveyorLevels || !m_context.conveyorInputs
+            || !m_context.conveyorTimes || !m_context.conveyorLeaks || !m_context.conveyorOrders
+            || !m_context.conveyorInitialized || !m_context.conveyorTouched || node.state() >= m_context.conveyorPlans->size())
+            return failure(&node, "Invalid conveyor state binding");
+        ConveyorStatePlan &plan = (*m_context.conveyorPlans)[node.state()];
+        if (m_context.scope.elementIndex >= plan.count)
+            return failure(&node, "Invalid conveyor array element");
+        const bool currentElement = !m_context.scope.indices.isEmpty();
+        const std::size_t flat = m_context.scope.elementIndex;
+        if (m_context.delaySampling) {
+            EvaluationResult input = evaluate(node.argument(0));
+            if (!input.value)
+                return input;
+            EvaluationResult leak = evaluate(node.argument(2));
+            if (!leak.value)
+                return leak;
+            const auto inputScalar = queueScalarAt(input, std::nullopt, flat, plan.dimensions, plan.shape);
+            const auto leakScalar = queueScalarAt(leak, std::nullopt, flat, plan.dimensions, plan.shape);
+            const auto timeScalar = conveyorTime(node, plan, flat);
+            if (!inputScalar || !leakScalar || !timeScalar || !std::isfinite(*inputScalar)
+                || !std::isfinite(*leakScalar) || !std::isfinite(*timeScalar) || *leakScalar < 0.0 || *timeScalar <= 0.0)
+                return failure(&node, "Invalid conveyor input, time or leakage");
+            const std::size_t base = plan.base + flat * ConveyorStatePlan::maximumOrder;
+            const int order = m_context.conveyorOrders->at(plan.base + flat);
+            if (order <= 0)
+                return failure(&node, "Conveyor state was not initialized");
+            (*m_context.conveyorInputs)[base + order - 1] = *inputScalar;
+            (*m_context.conveyorTimes)[base + order - 1] = *timeScalar;
+            (*m_context.conveyorLeaks)[base + order - 1] = *leakScalar;
+            (*m_context.conveyorTouched)[base + order - 1] = true;
+            return success(0.0);
+        }
+        if (m_context.initialization) {
+            if (currentElement) {
+                if (!m_context.conveyorInitialized->at(plan.base + flat))
+                    return initializeConveyor(node, plan, flat);
+            } else {
+                for (std::size_t index = 0; index < plan.count; ++index) {
+                    if (!m_context.conveyorInitialized->at(plan.base + index)) {
+                        const EvaluationResult initialized = initializeConveyor(node, plan, index);
+                        if (!initialized.value)
+                            return initialized;
+                    }
+                }
+            }
+        }
+        const auto outputOne = [&](std::size_t index) -> std::optional<double> {
+            const std::size_t base = plan.base + index * ConveyorStatePlan::maximumOrder;
+            const int order = m_context.conveyorOrders->at(plan.base + index);
+            if (order <= 0 || !m_context.conveyorInitialized->at(plan.base + index))
+                return std::nullopt;
+            const auto time = conveyorTime(node, plan, index);
+            if (!time || !std::isfinite(*time) || *time <= 0.0)
+                return std::nullopt;
+            return m_context.conveyorLevels->at(base + order - 1) / *time;
+        };
+        if (currentElement || plan.dimensions.isEmpty()) {
+            const auto output = outputOne(flat);
+            if (!output)
+                return failure(&node, "Invalid conveyor state or time");
+            return success(*output);
+        }
+        QVector<double> output;
+        output.reserve(plan.count);
+        for (std::size_t index = 0; index < plan.count; ++index) {
+            const auto value = outputOne(index);
+            if (!value)
+                return failure(&node, "Invalid conveyor state or time");
+            output.push_back(*value);
+        }
+        return success(ArrayValue {plan.dimensions, plan.shape, std::move(output)});
+    }
+
+    EvaluationResult initializeConveyor(const ConveyorStateNode &node, ConveyorStatePlan &plan, std::size_t flat)
+    {
+        EvaluationResult initial = evaluate(node.argument(4));
+        if (!initial.value)
+            return initial;
+        EvaluationResult initialTime = evaluate(node.argument(5));
+        if (!initialTime.value)
+            return initialTime;
+        EvaluationResult currentTime = evaluate(node.argument(1));
+        if (!currentTime.value)
+            return currentTime;
+        const auto initialScalar = queueScalarAt(initial, std::nullopt, flat, plan.dimensions, plan.shape);
+        const auto initialTimeScalar = queueScalarAt(initialTime, std::nullopt, flat, plan.dimensions, plan.shape);
+        const auto currentTimeScalar = queueScalarAt(currentTime, std::nullopt, flat, plan.dimensions, plan.shape);
+        if (!initialScalar || !initialTimeScalar || !currentTimeScalar)
+            return failure(&node, "Invalid conveyor initialization parameters");
+        const double initialValue = *initialScalar;
+        const double initialTimeValue = *initialTimeScalar;
+        const double currentTimeValue = *currentTimeScalar;
+        if (!std::isfinite(initialValue) || !std::isfinite(initialTimeValue) || !std::isfinite(currentTimeValue)
+            || initialTimeValue <= 0.0 || currentTimeValue <= 0.0 || m_context.dt <= 0.0)
+            return failure(&node, "Invalid conveyor initialization parameters");
+        const double orderValue = std::ceil(initialTimeValue / m_context.dt);
+        if (orderValue <= 0.0 || orderValue > ConveyorStatePlan::maximumOrder)
+            return failure(&node, "Conveyor order is invalid or too large");
+        const int order = static_cast<int>(orderValue);
+        const LookupDefinition *profile = plan.profile;
+        if (!profile)
+            return failure(&node, "Invalid conveyor initial profile");
+        for (const double value : profile->y()) {
+            if (!std::isfinite(value) || value < 0.0)
+                return failure(&node, "Conveyor profile values must be non-negative");
+        }
+        const double area = profile->area(0.0, initialTimeValue);
+        if ((!std::isfinite(area) || area <= 0.0) && initialValue != 0.0)
+            return failure(&node, "Conveyor profile area must be positive");
+        const std::size_t base = plan.base + flat * ConveyorStatePlan::maximumOrder;
+        for (int index = 0; index < order; ++index) {
+            const double fraction = area > 0.0 ? profile->area(index * m_context.dt, (index + 1) * m_context.dt) / area : 0.0;
+            (*m_context.conveyorLevels)[base + index] = initialValue * fraction;
+        }
+        for (int index = order; index < ConveyorStatePlan::maximumOrder; ++index)
+            (*m_context.conveyorLevels)[base + index] = 0.0;
+        const EvaluationResult input = evaluate(node.argument(0));
+        if (!input.value)
+            return input;
+        const EvaluationResult leak = evaluate(node.argument(2));
+        if (!leak.value)
+            return leak;
+        const auto inputScalar = queueScalarAt(input, std::nullopt, flat, plan.dimensions, plan.shape);
+        const auto leakScalar = queueScalarAt(leak, std::nullopt, flat, plan.dimensions, plan.shape);
+        if (!inputScalar || !leakScalar || !std::isfinite(*inputScalar) || !std::isfinite(*leakScalar) || *leakScalar < 0.0)
+            return failure(&node, "Invalid conveyor input or leakage");
+        (*m_context.conveyorOrders)[plan.base + flat] = order;
+        (*m_context.conveyorInputs)[base + order - 1] = *inputScalar;
+        (*m_context.conveyorTimes)[base + order - 1] = currentTimeValue;
+        (*m_context.conveyorLeaks)[base + order - 1] = *leakScalar;
+        (*m_context.conveyorTouched)[base + order - 1] = true;
+        (*m_context.conveyorInitialized)[plan.base + flat] = true;
+        return success(initialValue / initialTimeValue);
     }
 
     EvaluationResult queueState(const QueueStateNode &node)

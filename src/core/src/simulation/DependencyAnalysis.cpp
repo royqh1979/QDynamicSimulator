@@ -14,6 +14,13 @@ enum class ReadPhase {
     Commit
 };
 
+std::size_t boundStateIndex(const BoundCallNode &call)
+{
+    if (call.stateKind() == FunctionStateKind::ConveyorState)
+        return static_cast<const ConveyorStateNode &>(call).state();
+    return static_cast<const DelayNode &>(call).state();
+}
+
 SimulationDependencyMap &dependenciesFor(SimulationDependencyAnalysis &analysis, ReadPhase phase)
 {
     switch (phase) {
@@ -111,8 +118,8 @@ private:
     void collectCall(const CallNode &call, ReadPhase phase)
     {
         const FunctionSignature *signature = findFunctionSignature(call.nameKey());
-        const DelayNode *delay = signature && signature->dependency.requiresSplitScheduling
-            && call.targetKind() == CallTargetKind::Builtin ? static_cast<const DelayNode *>(&call) : nullptr;
+        const BoundCallNode *delay = signature && signature->dependency.requiresSplitScheduling
+            && call.targetKind() == CallTargetKind::Builtin ? static_cast<const BoundCallNode *>(&call) : nullptr;
         if (delay && phase == ReadPhase::Initialization)
             m_initializedDelays.insert(delay);
         const bool registerTask = delay && phase != ReadPhase::Initialization && !m_registeredDelays.contains(delay);
@@ -123,6 +130,7 @@ private:
             m_registeredDelays.insert(delay);
             task.owner = m_owner;
             task.call = delay;
+            task.state = boundStateIndex(*delay);
             m_samplingDependencies = &task.dependencies;
             m_delayInitializationDependencies = &task.initializationDependencies;
             if (call.argumentCount() > 1)
@@ -167,8 +175,8 @@ private:
     const SimulationBindingView &m_binding;
     SimulationDependencyAnalysis &m_analysis;
     EntityId m_owner = 0;
-    QSet<const DelayNode *> m_registeredDelays;
-    QSet<const DelayNode *> m_initializedDelays;
+    QSet<const BoundCallNode *> m_registeredDelays;
+    QSet<const BoundCallNode *> m_initializedDelays;
     QSet<EntityId> *m_samplingDependencies = nullptr;
     QSet<EntityId> *m_delayInitializationDependencies = nullptr;
 };
@@ -200,7 +208,7 @@ SimulationDependencyAnalysis analyzeSimulationDependencies(const SimulationBindi
     const auto taskOrder = [](const DelaySamplingAnalysis &left, const DelaySamplingAnalysis &right) {
         if (left.owner != right.owner)
             return left.owner < right.owner;
-        return left.call->state() < right.call->state();
+        return left.state < right.state;
     };
     std::sort(analysis.delaySampling.begin(), analysis.delaySampling.end(), taskOrder);
     std::sort(analysis.delayInitialization.begin(), analysis.delayInitialization.end(), taskOrder);

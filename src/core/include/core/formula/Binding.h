@@ -170,6 +170,23 @@ private:
     std::size_t m_state;
 };
 
+class ConveyorStateNode final : public BoundCallNode
+{
+public:
+    ConveyorStateNode(QString nameKey, std::size_t state,
+        std::vector<std::unique_ptr<FormulaNode>> arguments, SourceSpan span)
+        : BoundCallNode(CallTargetKind::Builtin, FunctionStateKind::ConveyorState, std::move(nameKey),
+            std::move(arguments), span)
+        , m_state(state)
+    {
+    }
+
+    std::size_t state() const { return m_state; }
+
+private:
+    std::size_t m_state;
+};
+
 enum class QueueStateKind {
     Fifo,
     AgeAverage,

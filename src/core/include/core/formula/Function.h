@@ -91,6 +91,7 @@ enum class FunctionId {
     MarketP,
     DemandAtPrice,
     ActiveInitial,
+    DelayConveyor,
     QueueFifo,
     QueueAgeAverage,
     QueueAgeOldest,
@@ -102,7 +103,8 @@ enum class FunctionStateKind {
     CachedValue,
     Delay,
     IntegratedState,
-    QueueState
+    QueueState,
+    ConveyorState
 };
 
 enum class FunctionOutputDependency {

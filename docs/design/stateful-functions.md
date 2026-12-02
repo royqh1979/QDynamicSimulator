@@ -101,6 +101,8 @@ REINITIAL 不属于此类，仍属于 CachedValue。
 
 它们需要队列内容、年龄、属性和批次推进，不属于 CachedValue 或普通 Delay。QUEUE FIFO 已使用独立 QueueStateNode/Plan：初始化按 Lookup 面积归一化，年龄分箱上界为 `(index+1)*DT`，最老项先出，inflow/outflow 仅在完整 DT 后采样推进，RK 中间阶段只读。AGE AVERAGE/OLDEST/IN RANGE 读取同一 Run 的队列内容，quant/min/max 每次公式求值一次，异布局通过 ArrayElementView 映射，`:NA:` 表示开放边界。
 
+DELAY CONVEYOR 使用独立 ConveyorStateNode/Plan：初始化按 initprofile 归一化 inittot，初始输出为 `inittot/initctime`，运行期输出为末级 `Level/ctime`。Level 连续推进，`L1'=N/T*(input-L1/T-leak*L1)`，`Li'=N/T*(L(i-1)/T-Li/T-leak*Li)`，leak 同时作用于全部 Level，包括新 input。output/sample 分离，连续 Euler/RK4 阶段复用同一状态工作区。
+
 ## 9. 独立状态，不新增节点
 
 RANDOM/NORMAL/LOGNORMAL/POISSON/EXPRND 等使用 Run 内 RandomStreamState，按 Stream ID 管理，不需要 CachedValueNode 或其它 AST 状态类型。

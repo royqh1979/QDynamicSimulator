@@ -105,7 +105,7 @@
 ### 阶段 3：显式副作用与离散状态
 
 1. SHIFT IF TRUE 使用独立 ArrayShift 设计，验证 Euler/RK4 中间阶段不重复移动。
-2. ~~先建立 QueueState 和队列查询~~ 已完成 QUEUE FIFO、AGE AVERAGE/OLDEST/IN RANGE、开放 `:NA:` 边界、数组和整步提交；后续实现 DELAY BATCH/CONVEYOR。
+2. ~~先建立 QueueState 和队列查询~~ 已完成 QUEUE FIFO、AGE AVERAGE/OLDEST/IN RANGE、开放 `:NA:` 边界、数组和整步提交；DELAY CONVEYOR 已实现连续 Level 与泄漏，后续实现 DELAY BATCH。
 3. 队列、传送带和 Lookup 的容器下标/归约随对应容器实现，不用 ArrayValue 首元素代替。
 
 ### 阶段 4：Data 与外部资源前置
