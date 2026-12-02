@@ -56,4 +56,4 @@ NA 等值场景 `na_equality` 的候选耗时为 3.2122 ms（16 元素）和 2.8
 
 数组预扫描、非内联辅助调用和重复类型查询已消除。标量 NA 比较本身仍有成本，最终 `safe_division_scalar` 约 +5–8%，因此不能宣称全部场景低于 3%。该残余成本已明确记录并审核，不继续用局部补丁追逐微小波动。
 
-原始数据、基线 worktree 和插桩构建保留在 `/r/profile-na/`、`/r/qds-na-baseline`、`/r/build-qds-na-gprof`。实施过程见 [NA 求值检查性能计划](../history/2026-12-02-na-evaluation-performance-done.md)。
+原始数据、基线 worktree 和插桩构建保留在 `/r/profile-na/`、`/r/qds-na-baseline`、`/r/build-qds-na-gprof`。实施过程见 [NA 求值检查性能计划](../history/2026-12-02-na-evaluation-performance-done.md)。后续二元专项消融见 [Safe Division 标量回退专项分析](safe-division.md)。
