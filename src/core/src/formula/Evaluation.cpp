@@ -925,15 +925,14 @@ private:
     template <typename Operation>
     EvaluationResult elementwise(const Value &input, const FormulaNode &node, Operation operation)
     {
-        const ArrayValue *array = arrayOf(input);
-        if (!array) {
-            const double scalar = std::get<double>(input);
-            if (isMissingValue(scalar))
+        if (const auto *scalar = std::get_if<double>(&input)) {
+            if (isMissingValue(*scalar))
                 return failure(&node, "NA is not supported by this operation");
-            return success(operation(scalar));
+            return success(operation(*scalar));
         }
+        const ArrayValue &array = std::get<ArrayValue>(input);
         EvaluationResult value = broadcast(input, m_context.scope.dimensions.isEmpty() || !m_context.scope.indices.isEmpty()
-                ? array->dimensions() : m_context.scope.dimensions, node);
+                ? array.dimensions() : m_context.scope.dimensions, node);
         if (!value.value)
             return value;
         const ArrayValue &inputArray = *arrayOf(*value.value);
