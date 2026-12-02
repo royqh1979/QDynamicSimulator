@@ -2,6 +2,7 @@
 #include <core/formula/Binding.h>
 #include <core/formula/Evaluation.h>
 #include <core/formula/Formula.h>
+#include <core/MissingValue.h>
 #include <core/simulation/Simulation.h>
 
 #include <QElapsedTimer>
@@ -585,6 +586,12 @@ int main(int argc, char **argv)
         return status;
     if (const int status = profileVector(QStringLiteral("active_initial_runtime"),
             analyzeFormula("ACTIVE_INITIAL(input, 0)"), inputSum, 1))
+        return status;
+    if (const int status = profileVector(QStringLiteral("na_equality"),
+            analyzeFormula("input = :NA:"), 0.0, 1))
+        return status;
+    if (const int status = profileVector(QStringLiteral("na_conditional"),
+            analyzeFormula("IF input > 0 THEN :NA: ELSE input"), missingValue() * arraySize, 2))
         return status;
     {
         const Formula formula = analyzeFormula("VECTOR_SELECT(input[N!], input[N!], 0, 0, 0)");

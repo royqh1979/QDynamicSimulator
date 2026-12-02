@@ -1,5 +1,6 @@
 #include <core/formula/Analysis.h>
 #include <core/formula/Evaluation.h>
+#include <core/MissingValue.h>
 
 #include <algorithm>
 #include <cmath>
@@ -535,6 +536,13 @@ void TestArrayEvaluation::conditionsAndErrors()
     const ArrayValue third {{"n"}, {1}, {1.0}};
     const ArrayValue fourth {{"n"}, {1}, {1.0}};
     QVERIFY(third == fourth);
+
+    context.scope = {{"location", "n"}, {}, "result", 0};
+    setArray("a", {"location", "n"}, {3, 2}, {1.0, missingValue(), 3.0, 4.0, 5.0, 6.0});
+    expectArray(evaluate("A = :NA:"), {"location", "n"}, {3, 2}, {0.0, 1.0, 0.0, 0.0, 0.0, 0.0});
+    expectArray(evaluate("IF N = 2 THEN :NA: ELSE A"), {"location", "n"}, {3, 2},
+        {1.0, missingValue(), 3.0, missingValue(), 5.0, missingValue()});
+    QVERIFY(!evaluate("A + 1").value);
 }
 
 } // namespace

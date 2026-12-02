@@ -4,6 +4,7 @@
 #include <core/formula/Binding.h>
 #include <core/formula/Function.h>
 #include <core/Lookup.h>
+#include <core/MissingValue.h>
 
 #include "../../../tests/profile/DelayTimer.h"
 
@@ -20,6 +21,17 @@
 namespace qds::core {
 
 constexpr int maximumRandomAttempts = 2000;
+
+bool containsMissingValue(const Value &value)
+{
+    if (const auto *scalar = std::get_if<double>(&value))
+        return isMissingValue(*scalar);
+    for (const double item : std::get<ArrayValue>(value).values()) {
+        if (isMissingValue(item))
+            return true;
+    }
+    return false;
+}
 
 void processDelayBatchBoundary(DelayBatchState &state, double time, double size, double duration)
 {
@@ -945,8 +957,12 @@ private:
         case UnaryOperator::Positive:
             return operand;
         case UnaryOperator::Negative:
+            if (containsMissingValue(*operand.value))
+                return failure(&node, "NA is not supported by unary negation");
             return elementwise(*operand.value, node, [](double value) { return -value; });
         case UnaryOperator::Not:
+            if (containsMissingValue(*operand.value))
+                return failure(&node, "NA is not supported by logical NOT");
             return elementwise(*operand.value, node, [](double value) { return truth(value) ? 0.0 : 1.0; });
         case UnaryOperator::Transpose:
             break;
@@ -959,6 +975,9 @@ private:
         EvaluationResult left = evaluate(node.left());
         if (!left.value)
             return left;
+        const bool equality = node.op() == BinaryOperator::Equal || node.op() == BinaryOperator::NotEqual;
+        if (!equality && containsMissingValue(*left.value))
+            return failure(&node, "NA is not supported by this operator");
         if (const auto *scalar = std::get_if<double>(&*left.value)) {
             if (node.op() == BinaryOperator::And && !truth(*scalar))
                 return success(0.0);
@@ -968,6 +987,8 @@ private:
         EvaluationResult right = evaluate(node.right());
         if (!right.value)
             return right;
+        if (!equality && containsMissingValue(*right.value))
+            return failure(&node, "NA is not supported by this operator");
         return elementwise(*left.value, *right.value, node, [&node](double lhs, double rhs) {
             switch (node.op()) {
             case BinaryOperator::Power: return vensimPower(lhs, rhs);
@@ -997,6 +1018,8 @@ private:
     EvaluationResult select(const Value &condition, const FormulaNode *thenNode, const FormulaNode *elseNode,
         const FormulaNode &node)
     {
+        if (containsMissingValue(condition))
+            return failure(&node, "NA is not supported as a condition");
         if (const auto *scalar = std::get_if<double>(&condition))
             return evaluate(truth(*scalar) ? thenNode : elseNode);
         EvaluationResult thenValue = evaluate(thenNode);
@@ -1810,6 +1833,8 @@ private:
             if (!item)
                 return failure(&node, "Invalid function array element");
             values[position] = *item;
+            if (isMissingValue(values[position]))
+                return failure(&node, "NA is not supported by this function");
         }
         EvaluationResult mapped = mappedResult(node, operation(values));
         if (!mapped.value)
@@ -1840,8 +1865,11 @@ private:
             dimensions = m_context.scope.dimensions;
         std::array<double, ExecutionStack::maximumTimeFunctionArguments> values {};
         if (dimensions.isEmpty()) {
-            for (int position = 0; position < node.argumentCount(); ++position)
+            for (int position = 0; position < node.argumentCount(); ++position) {
                 values[position] = std::get<double>(stack.directValue(base + position));
+                if (isMissingValue(values[position]))
+                    return failure(&node, "NA is not supported by this function");
+            }
             return mappedResult(node, operation(values));
         }
         const auto shape = shapeFor(dimensions);
@@ -2969,7 +2997,7 @@ private:
         const QVector<double> &contents = m_context.queueContents->at(plan.base + flat);
         for (int index = 0; index < contents.size(); ++index) {
             const double age = (index + 1) * m_context.dt;
-            if ((std::isnan(*minScalar) || age >= *minScalar) && (std::isnan(*maxScalar) || age <= *maxScalar))
+            if ((isMissingValue(*minScalar) || age >= *minScalar) && (isMissingValue(*maxScalar) || age <= *maxScalar))
                 amount += contents[index];
         }
         return success(amount);
@@ -3500,6 +3528,9 @@ private:
                 value = evaluate(node.argument(position));
             if (!value.value)
                 return value;
+            const bool missingAllowed = position == 2 && (id == FunctionId::Xidz || id == FunctionId::VectorSelect);
+            if (!missingAllowed && containsMissingValue(*value.value))
+                return failure(&node, "NA is not supported by this function argument");
             arguments.push_back(std::move(*value.value));
         }
         if (id == FunctionId::VectorElmMap)

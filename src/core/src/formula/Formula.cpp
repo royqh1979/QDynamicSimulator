@@ -2,6 +2,7 @@
 
 #include <core/formula/Binding.h>
 #include <core/Identifier.h>
+#include <core/MissingValue.h>
 
 #include <algorithm>
 #include <limits>
@@ -476,8 +477,7 @@ private:
                 consume();
                 if (!expect(TokenType::Colon, "Expected closing NA marker"))
                     return nullptr;
-                return std::make_unique<NumberNode>(std::numeric_limits<double>::quiet_NaN(),
-                    SourceSpan {open.span.begin, m_current.span.begin});
+                return std::make_unique<NumberNode>(missingValue(), SourceSpan {open.span.begin, m_current.span.begin});
             }
             fail("Expected NA marker");
             return nullptr;

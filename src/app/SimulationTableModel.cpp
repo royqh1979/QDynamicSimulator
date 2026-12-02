@@ -1,5 +1,7 @@
 #include "SimulationTableModel.h"
 
+#include <core/MissingValue.h>
+
 #include <algorithm>
 
 using qds::core::RunVariableInfo;
@@ -68,6 +70,8 @@ QVariant SimulationTableModel::data(const QModelIndex &index, int role) const
     const int row = static_cast<int>(found - runTimes.begin());
     if (row >= column.values.size())
         return {};
+    if (qds::core::isMissingValue(column.values[row]))
+        return QString(QChar(0x2014));
     return QString::number(column.values[row], 'g', 15);
 }
 

@@ -1,5 +1,6 @@
 #include <io/DocumentFile.h>
 
+#include <core/MissingValue.h>
 #include <io/MdlFile.h>
 #include <io/XmileFile.h>
 
@@ -368,7 +369,7 @@ QString numberList(const QVector<double> &values)
 {
     QStringList parts;
     for (double value : values)
-        parts.push_back(QString::number(value, 'g', 15));
+        parts.push_back(core::isMissingValue(value) ? QStringLiteral(":NA:") : QString::number(value, 'g', 15));
     return parts.join(',');
 }
 
@@ -377,8 +378,13 @@ std::optional<QVector<double>> parseNumberList(const QString &text)
     QVector<double> values;
     const QStringList parts = text.split(',', Qt::SkipEmptyParts);
     for (const QString &part : parts) {
+        const QString token = part.trimmed();
+        if (token.compare(QStringLiteral(":NA:"), Qt::CaseInsensitive) == 0) {
+            values.push_back(core::missingValue());
+            continue;
+        }
         bool valid = false;
-        const double value = part.trimmed().toDouble(&valid);
+        const double value = token.toDouble(&valid);
         if (!valid)
             return std::nullopt;
         values.push_back(value);

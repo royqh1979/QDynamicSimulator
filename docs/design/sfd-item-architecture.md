@@ -39,7 +39,8 @@ core::Document
 ├── core::Model                  模型变量的只读门面；Stock 独立保存 initialEquation
 │   ├── Stock                    Vensim Level / XMILE stock
 │   ├── Flow                     Vensim Rate / XMILE flow
-│   └── Variable                 通用变量，XMILE 使用 aux
+│   ├── Variable                 普通仿真变量，XMILE 使用 aux
+│   └── DataVariable             原始/派生 Data（目标，待实施），XMILE 使用 aux
 ├── Dimension                    Document 级数组维度定义
 ├── MacroDefinition              Document 级自定义函数定义
 └── DiagramDefinition            当前视图的图形对象与持久布局
@@ -55,7 +56,7 @@ MainWindow / DiagramView
 
 | 对象 | 在 Document | 在 Model | 在 DiagramDefinition | 说明 |
 | --- | :---: | :---: | :---: | --- |
-| Stock、Flow、Variable | 是 | 是 | 保存其布局 | 具有名称和方程等模型语义 |
+| Stock、Flow、Variable、DataVariable（目标） | 是 | 是 | 保存其布局 | 具有名称和方程等模型语义；Data 可保存原始序列 |
 | Arrow / Connector | 是 | 否 | 是 | 保存 from/to 和 Route；不是可计算变量 |
 | Cloud | 是 | 否 | 是 | 只表示流量的源/汇 |
 | Comment / Annotation | 是 | 否 | 是 | 保存正文；作为 Arrow Junction 时可接 Connector |
@@ -113,7 +114,8 @@ ChangeSet 不需要 UUID，也不经过 XMILE save/load。EntityId 保持 uint64
 
 ```cpp
 enum class ElementKind {
-    Stock, Flow, Variable,
+    Stock, Flow, Variable, Lookup,
+    Data, // 目标扩展，待实施
     Connector, Cloud, Comment
 };
 
@@ -142,7 +144,7 @@ class Connector final : public ViewElement {
 };
 ```
 
-通用变量统一为 `ElementKind::Variable` 和 `Variable : ModelElement`，不再按 Auxiliary/Constant/Data 拆分；常量等显示角色由公式决定。Flow 因具有端点和独立路径语义而拆分。Cloud 和 Comment 继承 ViewElement，不是 Variable，也不进入仿真变量集合。
+普通仿真变量统一为 `ElementKind::Variable` 和 `Variable : ModelElement`，不按 Auxiliary/Constant/Initial 拆分；常量等显示角色由公式决定。目标扩展将 Data 作为独立 `ElementKind::Data` 和 `DataVariable : ModelElement`，因为原始序列、取数策略和 Data-only 求值不同于普通 Variable；界面仍可共用 Variable 工具和图形。Flow 因具有端点和独立路径语义而拆分。Cloud 和 Comment 继承 ViewElement，不是 Variable，也不进入仿真变量集合。
 
 `Route`、`Vec2`、`Endpoint` 和 `PortGeometry` 仍是值对象，不需要继承 DocumentElement。选中状态和控制句柄也不是 DocumentElement。
 

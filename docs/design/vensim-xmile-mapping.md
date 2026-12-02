@@ -19,7 +19,8 @@
 | --- | --- | --- | --- |
 | Stock | Level | model `<stock>` + view `<stock>` | 保留；语义变量，具有初始值及 inflow/outflow |
 | Flow | Rate；其图形中心为 Valve | model `<flow>` + view `<flow>` | 一个流量实体直接拥有路径和端点；阀门不是另一个变量；XMILE 可存在未连接 flow |
-| Variable | Vensim Variable 工具，覆盖 Auxiliary/Constant/Data | model/view `<aux>` | 统一为 ElementKind::Variable；常量和数据角色由实际公式判断，不保留平行元素类型 |
+| Variable | Vensim Auxiliary/Constant/Initial 等普通变量 | model/view `<aux>` | 统一为 ElementKind::Variable；常量等显示角色由实际公式判断 |
+| DataVariable（目标，待实施） | Vensim Data 变量类型 | model/view `<aux>`；Data 专属语义无标准表示 | 独立 ElementKind::Data 和 ModelElement 子类，保存原始/派生序列及取数策略，见 [Data 与 NA 目标设计](data-and-na.md) |
 | Cloud | Rate 的 source/sink 云团 | XMILE 1.1 无标准 `<cloud>`；不是 model 变量 | 移出语义变量集合，成为只有 EntityId 的视图对象；布局与端点绑定保存在 workspace |
 | Annotation | Sketch Comment；可为 Arrow Junction | view `<text_box>` 等 | 移出语义变量集合，不拥有模型方程；只有 content，不需要唯一名称 |
 | “依赖线” / Information | Arrow；变量间可称因果箭头 | view `<connector>` | 更名“箭头”；不使用“依赖线”作为正式术语 |
@@ -49,7 +50,7 @@ Document
 └── DiagramDefinition      位置、路径、Cloud、Comment、Connector、视图状态
 ```
 
-- XMILE 读写将 Variable 映射为 aux；常量或数据角色由实际公式和所用函数决定。
+- XMILE 读写将 Variable 映射为 aux；常量等显示角色由实际公式判断。目标 DataVariable 同样映射为 aux，但 Data 类型、原始序列和取数策略由 QDS 或登记的厂商扩展保存，不能从普通 aux 公式猜测。
 - Cloud、Comment 和 Connector 使用统一 EntityId，但不进入 Model 的变量索引，也不需要 displayName/nameKey；Comment 保存 content。
 - Stock、Flow、Variable 需要唯一 displayName，并由 Document 集中维护 `nameKey → EntityId` 索引供重名判断和公式解析。
 - XMILE uid 仅用于文件内显示对象引用，加载时映射为新 EntityId，不作为内部永久身份。Cloud 在 XMILE 1.1 中没有标准标签，其布局与端点引用只能进入 workspace。
@@ -75,9 +76,9 @@ Document
 
 ### 4.2 Vensim Sketch 工具与变量分类
 
-Vensim 内置 Sketch 工具集只提供一个 `Variable` 工具，用于创建 Constant、Auxiliary 和 Data；具体变量类型由方程和使用方式决定。这与官方 Variable Types 文档一致：Auxiliary 是动态计算变量，Constant 是不随时间改变的输入，二者不使用不同积分或求值算法。
+Vensim 内置 Sketch 工具集只提供一个 `Variable` 工具，用于创建 Constant、Auxiliary 和 Data；官方 Variable Types 文档同时明确 Data 是独立变量类型，可使用空方程表示原始数据或 `:=` 表示派生数据。画布工具和核心计算类型不必一一对应。
 
-因此，本项目已删除 Auxiliary、Constant、Data 三种平行 ElementKind，统一为 `ElementKind::Variable`，面板、工具、画布外形和模拟编译均使用同一类型。数值常量仅由实际公式识别，用于结果列表过滤等显示决策。Vensim 的 Existing Variable、Shadow Variable、Merge、Control、Reference Modes 等完整工具集也不因这份清单自动进入当前最小范围。
+当前实现将 Auxiliary、Constant、Data 统一为 `ElementKind::Variable`，这只适用于已有普通仿真变量，无法表达无方程原始 Data 及其取数策略。目标设计保留普通 `Variable`，新增独立 `DataVariable` 和 `ElementKind::Data`；面板、工具、画布外形仍共用 Variable 投影，模拟编译使用独立 DataPlan。数值常量仅由实际公式识别，用于结果列表过滤等显示决策。Vensim 的 Existing Variable、Shadow Variable、Merge、Control、Reference Modes 等完整工具集也不因这份清单自动进入当前最小范围。
 
 Vensim Sketch 工具默认 sticky，并支持键盘选择；本项目当前创建操作结束后返回选择工具。该差异与既定的拖放创建、左键拖拽连线一样，不随参考资料自动改变。
 

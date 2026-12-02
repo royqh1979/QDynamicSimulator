@@ -1,5 +1,6 @@
 #include <core/simulation/Simulation.h>
 #include <core/formula/Analysis.h>
+#include <core/MissingValue.h>
 
 #include <QtTest>
 
@@ -171,6 +172,7 @@ private slots:
     void sampleIfTrueFunction();
     void previousAndReinitialFunction();
     void integralFunction();
+    void missingValueFunction();
     void npvFunction();
     void forecastAndTrendFunctions();
     void delayPFunction();
@@ -2120,6 +2122,37 @@ void TestSimulation::integralFunction()
     QVERIFY(std::any_of(changedCompiled.issues.begin(), changedCompiled.issues.end(), [](const ModelIssue &issue) {
         return issue.code == "unsupported-conditional-dependencies";
     }));
+}
+
+void TestSimulation::missingValueFunction()
+{
+    Document document;
+    QVERIFY(document.defineDimension("N", 2));
+    const EntityId scalar = document.createVariable(ElementKind::Variable);
+    document.rename(scalar, "variable");
+    document.setEquation(scalar, "if_then_else(Time > 5, :NA:, Time)");
+    const EntityId array = document.createVariable(ElementKind::Variable);
+    document.rename(array, "array_result");
+    document.setDimensions(array, {"N"});
+    document.setEquation(array, "if_then_else(N = 2, :NA:, N)");
+    for (const EntityId id : {scalar, array}) {
+        const Formula &formula = static_cast<const ModelElement *>(document.find(id))->formula();
+        for (const FormulaIssue &issue : formula.issues())
+            qWarning() << issue.message << issue.span.begin << issue.span.end;
+        QVERIFY(formula.root());
+    }
+    for (const IntegrationMethod method : {IntegrationMethod::Euler, IntegrationMethod::RungeKutta4}) {
+        document.setSimulationSettings({0.0, 10.0, 1.0, 1.0, method});
+        const SimulationRun run = runModel(document);
+        QCOMPARE(run.status(), SimulationRunStatus::Completed);
+        QCOMPARE(run.times().size(), 11);
+        for (int index = 0; index < run.times().size(); ++index) {
+            const double expected = index <= 5 ? static_cast<double>(index) : missingValue();
+            QCOMPARE(run.series("variable")[index], expected);
+            QCOMPARE(run.arraySeries("array_result")[index].values()[0], 1.0);
+            QCOMPARE(run.arraySeries("array_result")[index].values()[1], missingValue());
+        }
+    }
 }
 
 void TestSimulation::npvFunction()
