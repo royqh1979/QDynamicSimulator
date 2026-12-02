@@ -181,3 +181,12 @@
 - `test-dependency-analysis` 为 12/12；最终 Release 和 Debug 的 all-test-targets 与 CTest 均为 19/19。
 - 初次 profile 发现采样重复组装输出导致数组分配增加，sample-only 修正后分配恢复基线。标量双任务运行仍有约 15–30% 开销，数组约 2%，未做相邻任务融合或其它运行期优化；详细原始数据和波动说明见 [依赖阶段与循环处理验证及 Profile](../profile/dependency-phases.md)。
 - 阶段 3 尚未提交、合并或推送，等待用户评审。阶段 4 只做清理、全量验证和必要 profile，不把相邻任务融合默认为必做优化。
+
+## 11. 阶段 4 清理与完成记录
+
+- 已确认生产代码中不存在 SimulationCompiler、旧 DependencyPhase、hasDelayFeedback、旧引用容器或运行期融合 Hash/映射。统一路径为 SimulationBinder → DependencyAnalyzer → 按需高级图细化 → 相邻任务合并 → 固定 Plan。
+- 最终 Runner 按任务直接执行普通变量、融合 Delay 和采样，不创建融合辅助容器。反馈、多个和嵌套 Delay 保持拆分，普通相邻单 Delay 使用 combined 执行。
+- ACTIVE INITIAL + SMOOTH 的 Vensim/PySD 全序列、SMOOTH/DELAY1 RK4 解析解、PREVIOUS 反馈、普通 Delay、数组和 DELAYP 均通过。`test-dependency-analysis` 为 13/13，参考结果为 42/42。
+- 最终标准 Release profile 已复核，material、information、数组和 ACTIVE INITIAL 的 checksum 与基线一致。详见 [依赖阶段与循环处理验证及 Profile](../profile/dependency-phases.md) 和 [Delay 输出/采样拆分性能回退分析](../profile/delay-task-split.md)。
+- Release 后 Debug 的 all-test-targets 与 CTest 均为 19/19。临时基线 worktree、gprof/插桩构建及原始输出目录已清理，标准 Release/Debug 构建和正式文档/profile 保留。
+- 依赖重构各阶段和性能优化均已完成。当前阶段 4 文档变更未提交，等待用户审核；没有遗留默认优化或功能扩展。

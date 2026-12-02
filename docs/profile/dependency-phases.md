@@ -96,3 +96,9 @@ PREVIOUS 的 input 仅保留在 Commit 和 Runtime/Causes，Scheduling 为空，
 独立 DependencyAnalyzer 的 Delay 场景由阶段 2 的约 490–503 ns 增至 1182.26/1185.61 ns，增加的是阶段参数分离、采样任务登记和初始化依赖分析；`delay_samples=1`、非循环 Delay 的 `delay_init=0`，ACTIVE INITIAL active 内 Delay 使用独立初始化任务。绝对增量约 0.68 μs/次，不用运行期数据掩盖编译成本。
 
 `active_circular` 首轮 Euler/RK4 为 58.6882/237.4692 ms，第二轮为 72.1216/281.4183 ms，负载波动明显，不作为稳定性能结论。其 Euler 全序列、RK4 解析解和 checksum 均通过正确性验证。
+
+## 阶段 4：清理与最终标准 Release 复核
+
+旧依赖收集、ACTIVE INITIAL 专用 Delay 拒绝和运行期融合辅助容器均已清除。最终标准 Release（无 gprof、无 rdtsc 插桩）执行 `profile-delay 100 1000 16`，主要结果为：material_n 61.4470 ms、information_n 52.9992 ms、continuous_delay3_rk4 155.5979 ms；material_n_array 460.4350 ms、information_n_array 368.6765 ms。ACTIVE INITIAL + SMOOTH Euler/RK4 为 52.6723/217.1789 ms。全部 checksum 与基线一致，数组分配保持 200600。
+
+独立 DependencyAnalyzer 最终数据：simple 409.25 ns、ACTIVE INITIAL 541.92 ns、FORECAST 981.70 ns、Delay 1247.65 ns、INITIAL 237.59 ns、PREVIOUS 737.09 ns、SAMPLE 558.59 ns。Delay 的采样任务数为 1，非循环 Delay 的独立初始化任务数为 0；没有新增运行期图查询。最终不再进行额外优化。
