@@ -1,6 +1,6 @@
 # Data 与 NA 目标设计
 
-状态：目标设计，尚未实施。当前代码仍把 `:NA:` 解析为普通 NaN，也没有 DataVariable、DataSeries 或 DataPlan。本文经设计评审通过后才进入对应实现阶段。
+状态：阶段 A（NA 基础）已实现并通过双配置回归，标量 NA 检查的性能成本见 [NA Profile](../profile/na.md)；DataVariable、DataSeries 和 DataPlan 尚未实施。后续阶段按本文边界推进。
 
 ## 1. 范围与依据
 
@@ -208,7 +208,7 @@ Data 在模型/视图中映射为 aux。原始序列、Data 类型和取数策�
 
 - 引入统一 missingValue，迁移 `:NA:` 和 Queue 开放边界。
 - 覆盖标量、数组等值、NA 广播拒绝、IF、普通 NaN 区分、QDS/MDL、Run 历史和 SDXorg NA 黄金文件。
-- NA 检查归入 `elementwise` 既有标量快速路径：二元保留原嵌套结构并在标量—标量内层分支判断；标量—数组中的 NA 跳过快速路径并由 broadcast 拒绝。一元入口直接使用已有 double；等值比较显式放行，数组不做 NA 预扫描，不在调用点复制检查逻辑。
+- NA 检查归入 `elementwise` 既有标量快速路径：二元先取得一次 lhs/rhs 标量指针并完成判断，再取得数组引用复用于各分支；一元入口直接使用已有 double。等值比较显式放行，数组不做 NA 预扫描，不在调用点复制检查逻辑。
 - Profile 基础标量/数组 INTEG 和普通内置函数，确认哨兵判断没有造成稳定回退；同时记录调用次数、分配和 checksum。
 
 ### 阶段 B：DataVariable 与原始序列

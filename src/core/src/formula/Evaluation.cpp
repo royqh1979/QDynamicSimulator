@@ -477,18 +477,14 @@ bool validArray(const ArrayValue &array)
 template <typename Plan, typename Resize>
 bool ensurePlanShape(Plan &plan, const Value &value, Resize resize)
 {
-    if (!arrayOf(value))
+    const ArrayValue *array = arrayOf(value);
+    if (!array)
         return true;
-    QVector<QString> dimensions;
-    QVector<std::size_t> shape;
-    std::size_t count = 1;
-    if (const auto *array = arrayOf(value)) {
-        if (!validArray(*array))
-            return false;
-        dimensions = array->dimensions();
-        shape = array->shape();
-        count = static_cast<std::size_t>(array->values().size());
-    }
+    if (!validArray(*array))
+        return false;
+    QVector<QString> dimensions = array->dimensions();
+    QVector<std::size_t> shape = array->shape();
+    const std::size_t count = static_cast<std::size_t>(array->values().size());
     if (plan.count == count && plan.dimensions == dimensions && plan.shape == shape)
         return true;
     if (ArrayStorage::compatibleDimensions(plan.dimensions, plan.shape, dimensions, shape))
@@ -839,39 +835,40 @@ private:
             shape.push_back(dimension->elements.size());
         }
         const std::size_t count = elementCount(shape);
-        if (const auto *scalar = std::get_if<double>(&value)) {
-            if (isMissingValue(*scalar))
+        const ArrayValue *input = arrayOf(value);
+        if (!input) {
+            const double scalar = std::get<double>(value);
+            if (isMissingValue(scalar))
                 return failure(&node, "NA cannot be broadcast to an array");
-            return success(ArrayValue {dimensions, shape, QVector<double>(count, *scalar)});
+            return success(ArrayValue {dimensions, shape, QVector<double>(count, scalar)});
         }
 
-        const ArrayValue &input = *arrayOf(value);
-        if (!validArray(input) || input.dimensions().size() > dimensions.size()) {
+        if (!validArray(*input) || input->dimensions().size() > dimensions.size()) {
             return failure(&node, "Array dimensions are incompatible");
         }
-        if (input.dimensions() == dimensions && input.shape() == shape)
-            return success(input);
+        if (input->dimensions() == dimensions && input->shape() == shape)
+            return success(*input);
         QVector<std::size_t> inputPositions;
-        inputPositions.reserve(input.dimensions().size());
-        for (const QString &name : input.dimensions()) {
+        inputPositions.reserve(input->dimensions().size());
+        for (const QString &name : input->dimensions()) {
             const auto found = std::find(dimensions.begin(), dimensions.end(), name);
             if (found == dimensions.end())
                 return failure(&node, "Array dimensions are incompatible");
             inputPositions.push_back(static_cast<std::size_t>(found - dimensions.begin()));
         }
-        for (std::size_t index = 0; index < input.shape().size(); ++index) {
-            const Dimension *dimension = m_context.readDimension ? m_context.readDimension(input.dimensions()[index]) : nullptr;
-            if (!dimension || input.shape()[index] != dimension->elements.size())
+        for (std::size_t index = 0; index < input->shape().size(); ++index) {
+            const Dimension *dimension = m_context.readDimension ? m_context.readDimension(input->dimensions()[index]) : nullptr;
+            if (!dimension || input->shape()[index] != dimension->elements.size())
                 return failure(&node, "Array shape does not match its dimensions");
         }
         QVector<double> outputValues(count);
-        const QVector<std::size_t> inputSteps = ArrayStorage::strides(input.shape());
+        const QVector<std::size_t> inputSteps = ArrayStorage::strides(input->shape());
         for (std::size_t flat = 0; flat < count; ++flat) {
             const QVector<std::size_t> outputCoordinates = coordinates(flat, shape);
             std::size_t inputFlat = 0;
-            for (std::size_t index = 0; index < input.shape().size(); ++index)
+            for (std::size_t index = 0; index < input->shape().size(); ++index)
                 inputFlat += outputCoordinates[inputPositions[index]] * inputSteps[index];
-            outputValues[flat] = input.values()[inputFlat];
+            outputValues[flat] = input->values()[inputFlat];
         }
         return success(ArrayValue {dimensions, shape, std::move(outputValues)});
     }
@@ -880,25 +877,23 @@ private:
     EvaluationResult elementwise(const Value &left, const Value &right, const FormulaNode &node, Operation operation,
         bool allowMissing = false)
     {
-        if (const auto *lhs = std::get_if<double>(&left)) {
-            if (const auto *rhs = std::get_if<double>(&right)) {
-                if (!allowMissing && (isMissingValue(*lhs) || isMissingValue(*rhs)))
-                    return failure(&node, "NA is not supported by this operation");
-                return success(operation(*lhs, *rhs));
-            }
-        }
+        const auto *leftScalar = std::get_if<double>(&left);
+        const auto *rightScalar = std::get_if<double>(&right);
+        if (!allowMissing && ((leftScalar && isMissingValue(*leftScalar)) || (rightScalar && isMissingValue(*rightScalar))))
+            return failure(&node, "NA is not supported by this operation");
+        if (leftScalar && rightScalar)
+            return success(operation(*leftScalar, *rightScalar));
+        const ArrayValue *leftArrayValue = leftScalar ? nullptr : &std::get<ArrayValue>(left);
+        const ArrayValue *rightArrayValue = rightScalar ? nullptr : &std::get<ArrayValue>(right);
         QVector<QString> dimensions = m_context.scope.indices.isEmpty()
             ? m_context.scope.dimensions : QVector<QString> {};
         if (dimensions.isEmpty()) {
-            if (arrayOf(left))
-                dimensions = arrayOf(left)->dimensions();
-            else if (arrayOf(right))
-                dimensions = arrayOf(right)->dimensions();
+            if (leftArrayValue)
+                dimensions = leftArrayValue->dimensions();
+            else if (rightArrayValue)
+                dimensions = rightArrayValue->dimensions();
         }
-        const auto *leftScalar = std::get_if<double>(&left);
-        const auto *rightScalar = std::get_if<double>(&right);
-        if ((leftScalar && arrayOf(right) && (allowMissing || !isMissingValue(*leftScalar)))
-            || (rightScalar && arrayOf(left) && (allowMissing || !isMissingValue(*rightScalar)))) {
+        if ((leftScalar && rightArrayValue) || (rightScalar && leftArrayValue)) {
             const Value &arrayValue = leftScalar ? right : left;
             EvaluationResult arrayResult = broadcast(arrayValue, dimensions, node);
             if (!arrayResult.value)
@@ -930,13 +925,15 @@ private:
     template <typename Operation>
     EvaluationResult elementwise(const Value &input, const FormulaNode &node, Operation operation)
     {
-        if (const auto *scalar = std::get_if<double>(&input)) {
-            if (isMissingValue(*scalar))
+        const ArrayValue *array = arrayOf(input);
+        if (!array) {
+            const double scalar = std::get<double>(input);
+            if (isMissingValue(scalar))
                 return failure(&node, "NA is not supported by this operation");
-            return success(operation(*scalar));
+            return success(operation(scalar));
         }
         EvaluationResult value = broadcast(input, m_context.scope.dimensions.isEmpty() || !m_context.scope.indices.isEmpty()
-                ? arrayOf(input)->dimensions() : m_context.scope.dimensions, node);
+                ? array->dimensions() : m_context.scope.dimensions, node);
         if (!value.value)
             return value;
         const ArrayValue &inputArray = *arrayOf(*value.value);

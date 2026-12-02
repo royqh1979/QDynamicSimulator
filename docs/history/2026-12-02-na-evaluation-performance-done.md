@@ -40,13 +40,23 @@
 
 广播边界修正后的专项测试全部通过，数组和基础 INTEG 恢复稳定，但标量仍持续回退约 6–10%。此结果与 gprof 的高频非内联辅助调用相互印证，因此仅将 `containsMissingValue` 标记为 inline，不改变第一阶段语义。首轮后半段出现无关场景同步异常，原始数据保留，结论使用后续稳定轮次复核。
 
-修改后的 gprof 和 Release 反汇编均不再包含 `containsMissingValue` 调用或独立符号，确认编译器已自动内联。后续性能对照改用 100000 次迭代和五轮基线/候选交错测量，避免 1000000 次迭代造成过长测量和环境干扰。
+修改后的 gprof 和 Release 反汇编均不再包含 `containsMissingValue` 调用或独立符号，确认编译器已自动内联。后续性能对照最终统一改用 10000 次迭代和十轮基线/候选交错测量，避免长测量造成环境干扰。
 
 ## 第三阶段：归入 elementwise 既有快速路径
 
-设计复核后，删除辅助函数及 unary、binary、builtin 参数收集处的重复检查。二元 `elementwise` 保留原有嵌套快速路径，在标量—标量内层分支判断并通过 allowMissing 放行等值比较；标量—数组中的 NA 跳过快速路径，由后续 broadcast 统一拒绝。一元 `elementwise` 只在已有 double 快速路径判断。数组不预扫描，select 的标量条件与 broadcast 的广播拒绝保持独立职责。
+设计复核后，删除辅助函数及 unary、binary、builtin 参数收集处的重复检查。二元 `elementwise` 先取得一次 lhs/rhs 标量指针，在任一侧为 double 时完成 NA 判断和标量处理，再通过 `std::get<ArrayValue>` 取得数组引用并复用于维度与标量—数组分支；等值比较通过 allowMissing 放行。一元 `elementwise` 只在已有 double 快速路径判断。数组不预扫描，select 的标量条件与 broadcast 的广播拒绝保持独立职责。
 
 此阶段取代先前手工展开调用点检查的中间方案，不以移动重复代码代替结构调整。
+
+## 第四阶段：类型查询审查
+
+- `broadcast()` 与一元 `elementwise` 只调用一次 `arrayOf`，标量直接 `std::get<double>`，不再先 `get_if<double>` 后 `arrayOf`。
+- `ensurePlanShape()` 只取一次数组指针；标量直接返回，数组继续校验。
+- 二元维度推导在条件中保存 `arrayOf` 返回值，不为同一操作数重复调用。
+- 二元 `elementwise` 后续标量—数组分支不再重复 `isMissingValue`。
+- Queue 开放边界、QDS 和 UI 的直接 double 判断保留；不把其它既有快速路径结构纳入本次重写。
+
+最终 Release、Debug 全量 CTest 均为 23/23。数组与基础 INTEG 未见稳定回退；最终 `safe_division_scalar` 仍约 +5–8%，说明标量 NA 比较本身仍有成本。结果和保留事项完整记录在 `docs/profile/na.md`，不宣称全部场景低于 3%。用户已审核并接受该标量成本及 safe/hyper 同场景对照证据。
 
 ## 验证
 
