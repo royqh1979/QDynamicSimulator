@@ -464,6 +464,8 @@ void TestXmileFile::xmileExport()
     QVERIFY(!xml.startsWith("PK"));
     QVERIFY(xml.contains("<xmile"));
     QVERIFY(xml.contains("version=\"1.1\""));
+    QVERIFY(xml.contains("<vendor>ZhiChangSim</vendor>"));
+    QVERIFY(xml.contains("<product>ZhiChangSim</product>"));
     QVERIFY(xml.contains("method=\"rk4\""));
     QVERIFY(xml.contains("time_units=\"Month\""));
     QVERIFY(xml.contains("<start>2</start>"));

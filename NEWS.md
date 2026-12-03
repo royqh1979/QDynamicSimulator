@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- 产品与仓库更名为知常仿真 / ZhiChangSim；README 改为英文并保留 `README_CN.md`，CMake 项目、应用、可执行文件及 XMILE 产品元数据同步更新。
 - 新增 SIMULTANEOUS：按 SCC 组织直接/间接代数环，组内变量固定拓扑并整体迭代，初始化使用 initval，后续从上一 DT 快照求解；支持多组、多 driver、宏、取消和 Euler/RK4，不收敛时保留中间值并发出警告，非法嵌套、随机、状态副作用和数组明确拒绝。
 - 新增 Vensim DAT 标量时间序列导入 API：支持普通两列、关系行、注释、NA、重复变量合并、UTF-8/BOM 和取消；结果可写入现有 DataVariable 并由 QDS 保存，Time Base 与数组明确拒绝，本阶段不提供 UI。
 - 新增 GET DIRECT DATA 标量外部文本加载：支持 CSV/TAB/TXT、完整 CSV 引号/BOM、横纵时间轴、NA、相对模型目录路径、取消、同次编译文件去重及 QDS/MDL 往返；Run 零文件 I/O，VDF/VDFX 和 Excel 明确不支持，DAT UI 导入另行推进。

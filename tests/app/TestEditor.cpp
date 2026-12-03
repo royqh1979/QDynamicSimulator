@@ -2887,6 +2887,7 @@ void TestEditor::documentTitlesAndSaveNames()
 {
     MainWindow first;
     MainWindow second;
+    QVERIFY(first.windowTitle().endsWith(QStringLiteral("ZhiChangSim")));
     const QRegularExpression pattern(QStringLiteral("^Untitled (\\d+)\\[\\*\\]"));
     const QRegularExpressionMatch firstMatch = pattern.match(first.windowTitle());
     const QRegularExpressionMatch secondMatch = pattern.match(second.windowTitle());

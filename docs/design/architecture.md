@@ -2,7 +2,7 @@
 
 ## 当前结构
 
-- `qdynamic-simulator`：Qt Widgets 可执行程序，负责 SFD 画布、变量编辑和后续交互。
+- `zhichangsim`：Qt Widgets 可执行程序，负责 SFD 画布、变量编辑和后续交互。
 - `DocumentController` 与 `QUndoStack` 统一处理编辑命令，并通过 ChangeNotification 驱动 Scene 增量同步。
 - `qds-core`（别名 `QDS::Core`）：独立于 UI 的核心静态库，承载稳定 ID、变量、连接、图形布局和后续仿真能力；可以使用 QtCore，容器优先采用合适的 Qt 容器。
 - `qds-io`（别名 `QDS::IO`）：QtCore I/O 静态库，负责标准 XMILE XML 和 ZIP deflate 容器读写。
