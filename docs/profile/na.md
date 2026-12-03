@@ -107,3 +107,20 @@ NA 等值场景 `na_equality` 的候选耗时为 3.2122 ms（16 元素）和 2.8
 标量条件读取每轮均为 10000 次，数组为 160000 次；update 的 input 读取分别保持 10000/160000 次，hold 的 input 读取保持 0，initial 均无运行期重复读取。所有 checksum 与基线一致，两轮未见异常回退。
 
 最终 Release 与 Debug 均构建 `all-test-targets`，CTest 各 31/31 通过；`git diff --check` 通过。
+
+## ArrayShift NA 边界
+
+`test-array-shift naBoundaries` 覆盖 SHIFT IF TRUE 的 cond/size/accum/inval、数组部分失败、NA 下标、实际移动区间含 NA、未选中区间保留 NA，以及 Euler/RK4 失败前缀。目标区间使用 const 引用完成 NA 检查后才触发 COW；当前 DT 失败时不发布部分移动结果。
+
+无 NA Release profile 使用 `profile-array-shift.exe 100 1000 16`；基线为生产代码修改前同分支工作区，候选连续运行两轮：
+
+| 场景 | 基线 run ms | 候选第 1 轮 ms | 候选第 2 轮 ms | checksum |
+| --- | ---: | ---: | ---: | --- |
+| array_shift_euler | 77.3194 | 74.2527 | 75.7846 | 9 |
+| array_shift_rk4 | 196.451 | 211.924 | 203.444 | 9 |
+| array_shift_outer | 699.314 | 734.283 | 723.494 | 144 |
+| array_shift_subscript | 850.586 | 868.154 | 893.682 | 144 |
+
+每 Run 的实际移动批次仍分别为 1000/1000/16000/16000。Euler 分配保持 200379 次/8025008 字节，标量 RK4 保持 900310 次/36023344 字节，两个 16 组场景均保持 1300610 次/52035344 字节。所有 checksum、分配计数和移动次数不变。候选耗时相对单次新取基线约有 2–8% 波动，与新增逐 cohort NA 判断相符，仍处于 [SHIFT IF TRUE Profile](array-shift.md) 的既有结果范围；不宣称该边界检查零成本。
+
+最终 Release 与 Debug 均构建 `all-test-targets`，CTest 各 31/31 通过；`git diff --check` 通过。

@@ -82,6 +82,8 @@ INTEG 必须作为整个右端公式，initial 只进入初始化依赖，rate �
 
 不得通过复制数组掩盖副作用，也不得将其视为只读缓存。普通阶段只读上一 DT 移出量，Stock/INTEG 积分完成后提交一次移动并同步发布输出；宏首参数按可写引用别名展开，INTEG 同步内部状态，重复写同一目标在编译期拒绝。可写目标、完整 DT 提交和 COW 边界见 [SHIFT IF TRUE 设计](shift-if-true.md)。
 
+SHIFT IF TRUE 的 cond/size/accum/inval 以及实际选中移动的 target 区间均拒绝 NA，在当前 DT 发布前失败；未参与移动的 target 元素不受影响。NA 下标沿用非法数组选择诊断，普通 NaN/Inf 继续使用现有错误通道。
+
 ## 6. ActiveInitial：初始化专用协议
 
 代表：ACTIVE INITIAL。
