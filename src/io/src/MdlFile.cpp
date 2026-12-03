@@ -401,6 +401,18 @@ QString normalizeExpression(const QString &expression, const QVector<Symbol> &sy
             static const Symbol pulseTrain {QStringLiteral("PULSE TRAIN"), QStringLiteral("pulse_train")};
             static const Symbol pulse {QStringLiteral("PULSE"), QStringLiteral("vensim_pulse")};
             static const Symbol gammaLn {QStringLiteral("GAMMA LN"), QStringLiteral("gamma_ln")};
+            static const QVector<Symbol> dataQueries {
+                {QStringLiteral("GET DATA AT TIME"), QStringLiteral("get_data_at_time")},
+                {QStringLiteral("GET DATA BETWEEN TIMES"), QStringLiteral("get_data_between_times")},
+                {QStringLiteral("GET DATA FIRST TIME"), QStringLiteral("get_data_first_time")},
+                {QStringLiteral("GET DATA LAST TIME"), QStringLiteral("get_data_last_time")},
+                {QStringLiteral("GET DATA TOTAL POINTS"), QStringLiteral("get_data_total_points")},
+                {QStringLiteral("GET DATA MEDIAN"), QStringLiteral("get_data_median")},
+                {QStringLiteral("GET DATA MEAN"), QStringLiteral("get_data_mean")},
+                {QStringLiteral("GET DATA MIN"), QStringLiteral("get_data_min")},
+                {QStringLiteral("GET DATA MAX"), QStringLiteral("get_data_max")},
+                {QStringLiteral("GET DATA STDV"), QStringLiteral("get_data_stdv")}
+            };
             static const QVector<Symbol> vectorOperations {
                 {QStringLiteral("VECTOR ELM MAP"), QStringLiteral("vector_elm_map")},
                 {QStringLiteral("VECTOR LOOKUP"), QStringLiteral("vector_lookup")},
@@ -451,6 +463,17 @@ QString normalizeExpression(const QString &expression, const QVector<Symbol> &sy
                 index = end;
                 continue;
             }
+            bool dataQuery = false;
+            for (const Symbol &operation : dataQueries) {
+                if (matchSymbolAt(expression, index, operation.displayName, end, true)) {
+                    result += operation.nameKey;
+                    index = end;
+                    dataQuery = true;
+                    break;
+                }
+            }
+            if (dataQuery)
+                continue;
             bool vectorOperation = false;
             for (const Symbol &operation : vectorOperations) {
                 if (matchSymbolAt(expression, index, operation.displayName, end, true)) {

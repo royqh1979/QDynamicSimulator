@@ -83,7 +83,7 @@ python tests/profile/check_random_samples.py random-samples.csv
 - [NPV / NPVE 离散递推与基础 INTEG 对照](npv.md)。
 - [NA 求值、广播与类型查询去重](na.md)。
 - [Safe Division 标量回退专项分析](safe-division.md)。
-- [Data 原始序列与取数](data.md)。
+- [Data 原始序列、派生编译与 GET DATA 查询](data.md)。
 
 `profile-delay` 和 `profile-integrated-state` 的前三个参数依次为运行次数、步数和数组元素数；后者可用第四个可选参数按场景名过滤，并在定义 `QDS_PROFILE_SIMULATION_TIMING` 时输出各执行阶段的 RDTSC 计数。输出编译/运行分阶段 CSV、状态数、checksum 和 C++ 分配计数。`profile-array` 的两个参数依次为求值迭代数和数组大小，分别覆盖身份读取、嵌套宏、广播、普通数组二元、单元素下标及逻辑行主序的异序二元；异序场景同时校验完整输出和分配数。`profile-array-operations` 使用相同参数，进一步测量 ArrayData 创建、句柄/variant 复制、可变访问和完整结果发布。
 

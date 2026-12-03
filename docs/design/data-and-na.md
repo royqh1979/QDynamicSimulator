@@ -267,6 +267,6 @@ Data 在模型/视图中映射为 aux。原始序列、Data 类型和取数策�
 
 ### 阶段 E：外部数据
 
-另行设计 VDF/TAB/XLS 等资源、重载、缓存、路径和 GET DATA/GET DIRECT 协议；接入本文 DataSeries/DataPlan，不在前四阶段伪造文件读取。
+按 [外部数据与 GET DATA 协议设计](external-data.md) 分阶段推进。外部文件在 DataCompiler 之前一次性加载，同次编译按来源去重，运行期只读取不可变 DataPlan，不在 INITIAL 或 lazy 路径执行文件 I/O。首版不引入跨编译 Plan 缓存或 mtime/size 元数据；后续与常量数值字面量编辑后的 Plan 复用共同设计。
 
 每个阶段独立完成专项测试、可重复 profile、Release 后 Debug 全量回归和自我审核，再等待评审。任何阶段都不提前创建后续空壳节点或兼容旁路。

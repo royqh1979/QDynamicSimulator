@@ -212,7 +212,7 @@ private:
             }
             if (!isWholeSeriesFunction(signature->id)
                 && (!signature->simulationSupported || signature->stateKind != FunctionStateKind::None
-                    || isTimeOrRandomFunction(signature->id))) {
+                    || isTimeOrRandomFunction(signature->id) || isDataQueryFunction(signature->id))) {
                 addIssue(owner, "Function is not valid in a Data equation: " + call.nameKey(), "invalid-data-function",
                     call.span());
                 return false;

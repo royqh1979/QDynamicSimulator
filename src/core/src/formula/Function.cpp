@@ -254,6 +254,16 @@ const FunctionSignature *findFunctionSignature(const QString &nameKey)
         {"time_shift", {2, 2, Id::TimeShift, State::None, false}},
         {"cumulate", {1, 1, Id::Cumulate, State::None, false}},
         {"cumulatef", {1, 1, Id::CumulateF, State::None, false}},
+        {"get_data_at_time", {2, 2, Id::GetDataAtTime, State::None, true}},
+        {"get_data_between_times", {3, 3, Id::GetDataBetweenTimes, State::None, true}},
+        {"get_data_first_time", {1, 1, Id::GetDataFirstTime, State::None, true}},
+        {"get_data_last_time", {1, 1, Id::GetDataLastTime, State::None, true}},
+        {"get_data_total_points", {1, 1, Id::GetDataTotalPoints, State::None, true}},
+        {"get_data_min", {3, 3, Id::GetDataMin, State::None, true}},
+        {"get_data_max", {3, 3, Id::GetDataMax, State::None, true}},
+        {"get_data_mean", {3, 3, Id::GetDataMean, State::None, true}},
+        {"get_data_median", {3, 3, Id::GetDataMedian, State::None, true}},
+        {"get_data_stdv", {3, 3, Id::GetDataStdv, State::None, true}},
         {"dt", {0, 0, Id::Dt, State::None, true}}, {"starttime", {0, 0, Id::StartTime, State::None, true}},
         {"stoptime", {0, 0, Id::StopTime, State::None, true}}, {"time", {0, 0, Id::Time, State::None, true}},
         {"init", {1, 1, Id::Initial, State::CachedValue, true, 0, false, initialDependency}},
@@ -306,6 +316,25 @@ const FunctionSignature *findFunctionSignature(const QString &nameKey)
     };
     const auto found = signatures.find(nameKey);
     return found == signatures.end() ? nullptr : &found.value();
+}
+
+bool isDataQueryFunction(FunctionId id)
+{
+    switch (id) {
+    case FunctionId::GetDataAtTime:
+    case FunctionId::GetDataBetweenTimes:
+    case FunctionId::GetDataFirstTime:
+    case FunctionId::GetDataLastTime:
+    case FunctionId::GetDataTotalPoints:
+    case FunctionId::GetDataMin:
+    case FunctionId::GetDataMax:
+    case FunctionId::GetDataMean:
+    case FunctionId::GetDataMedian:
+    case FunctionId::GetDataStdv:
+        return true;
+    default:
+        return false;
+    }
 }
 
 } // namespace qds::core

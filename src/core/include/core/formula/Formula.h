@@ -52,7 +52,8 @@ enum class ReferenceTargetKind {
 enum class CallTargetKind {
     Unresolved,
     Builtin,
-    Lookup
+    Lookup,
+    DataQuery
 };
 
 class FormulaNode

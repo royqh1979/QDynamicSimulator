@@ -62,6 +62,16 @@ enum class FunctionId {
     TimeShift,
     Cumulate,
     CumulateF,
+    GetDataAtTime,
+    GetDataBetweenTimes,
+    GetDataFirstTime,
+    GetDataLastTime,
+    GetDataTotalPoints,
+    GetDataMin,
+    GetDataMax,
+    GetDataMean,
+    GetDataMedian,
+    GetDataStdv,
     Dt,
     StartTime,
     StopTime,
@@ -156,5 +166,6 @@ struct FunctionSignature {
 };
 
 const FunctionSignature *findFunctionSignature(const QString &nameKey);
+bool isDataQueryFunction(FunctionId id);
 
 } // namespace qds::core
