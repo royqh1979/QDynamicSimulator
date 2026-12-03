@@ -14,6 +14,13 @@ set(CMAKE_AUTOUIC ON)
 
 find_package(Qt5 5.12 REQUIRED COMPONENTS Widgets Svg Charts LinguistTools)
 
+if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/eigen/Eigen/Core")
+    message(FATAL_ERROR "Eigen submodule is missing; run git submodule update --init --recursive")
+endif()
+add_library(qds-eigen INTERFACE)
+add_library(Eigen3::Eigen ALIAS qds-eigen)
+target_include_directories(qds-eigen INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/eigen")
+
 add_subdirectory(src/core)
 add_subdirectory(src/io)
 add_subdirectory(src/app)

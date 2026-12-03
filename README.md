@@ -28,19 +28,21 @@ See [requirement.md](requirement.md) for the current requirements and `docs/desi
 - CMake 3.16 or newer
 - A C++17 compiler
 - Qt 5.12 or newer with Widgets, Svg, Charts, and LinguistTools
+- Eigen 3.4.0, included as a pinned git submodule
 
 ## Build
 
 ```bash
+git submodule update --init --recursive
 cmake -S . -B build-zhichangsim-qt5-release \
   -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_PREFIX_PATH=<QT_PREFIX>
 cmake --build build-zhichangsim-qt5-release --parallel
 ```
 
-Set `CMAKE_PREFIX_PATH` to the Qt installation prefix if CMake cannot locate Qt automatically.
+Set `CMAKE_PREFIX_PATH` to the Qt installation prefix if CMake cannot locate Qt automatically. Eigen is provided by the `3rdparty/eigen` submodule; no system installation is required.
 
-The SDXorg test models are included as a fixed snapshot under `3rdparty/test-models`; no submodule initialization or upstream download is required.
+The SDXorg test models are included as ordinary project files under `3rdparty/test-models` and do not require a separate submodule or upstream download.
 
 ## Tests
 
@@ -60,6 +62,7 @@ src/io/                  QtCore-based document and external-data I/O
 docs/design/             Architecture and module designs
 translations/            Qt Linguist sources; QM files are embedded at build time
 3rdparty/test-models/    Fixed SDXorg test-model snapshot
+3rdparty/eigen/          Pinned Eigen 3.4.0 submodule
 .github/workflows/       Cross-platform CI
 ```
 
