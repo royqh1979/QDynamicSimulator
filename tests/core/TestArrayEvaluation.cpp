@@ -389,6 +389,8 @@ void TestArrayEvaluation::invertMatrix()
     QVERIFY(!evaluate("INVERT_MATRIX(A, 2)").value);
     setArray("a", {"n", "n"}, {2, 2}, {1, std::numeric_limits<double>::quiet_NaN(), 3, 4});
     QVERIFY(!evaluate("INVERT_MATRIX(A, 2)").value);
+    setArray("a", {"n", "n"}, {2, 2}, {1, std::numeric_limits<double>::infinity(), 3, 4});
+    QVERIFY(!evaluate("INVERT_MATRIX(A, 2)").value);
 }
 
 void TestArrayEvaluation::allocateByPriority()

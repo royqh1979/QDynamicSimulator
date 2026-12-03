@@ -1,5 +1,7 @@
 #include <core/formula/Evaluation.h>
 
+#include <Eigen/LU>
+
 #include <core/formula/Allocation.h>
 #include <core/formula/Binding.h>
 #include <core/formula/Function.h>
@@ -1611,47 +1613,20 @@ private:
         if (std::any_of(matrix->values().begin(), matrix->values().end(),
                 [](double value) { return !std::isfinite(value); }))
             return failure(&node, "INVERT MATRIX input is singular or non-finite");
+        using RowMajorMatrix = Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>;
         QVector<double> output(matrix->values().size(), 0.0);
         for (int batch = 0; batch < matrix->values().size(); batch += static_cast<int>(matrixSize)) {
-            QVector<double> work = matrix->values().mid(batch, static_cast<int>(matrixSize));
-            QVector<double> inverse(static_cast<int>(matrixSize), 0.0);
-            for (std::size_t index = 0; index < size; ++index)
-                inverse[index * size + index] = 1.0;
-            for (std::size_t column = 0; column < size; ++column) {
-                std::size_t pivot = column;
-                double largest = 0.0;
-                for (std::size_t row = column; row < size; ++row) {
-                    const double magnitude = std::abs(work[row * size + column]);
-                    if (magnitude > largest) {
-                        largest = magnitude;
-                        pivot = row;
-                    }
-                }
-                if (largest == 0.0 || !std::isfinite(largest))
-                    return failure(&node, "INVERT MATRIX input is singular or non-finite");
-                if (pivot != column) {
-                    for (std::size_t item = 0; item < size; ++item) {
-                        std::swap(work[column * size + item], work[pivot * size + item]);
-                        std::swap(inverse[column * size + item], inverse[pivot * size + item]);
-                    }
-                }
-                const double divisor = work[column * size + column];
-                for (std::size_t item = 0; item < size; ++item) {
-                    work[column * size + item] /= divisor;
-                    inverse[column * size + item] /= divisor;
-                }
-                for (std::size_t row = 0; row < size; ++row) {
-                    if (row == column)
-                        continue;
-                    const double factor = work[row * size + column];
-                    for (std::size_t item = 0; item < size; ++item) {
-                        work[row * size + item] -= factor * work[column * size + item];
-                        inverse[row * size + item] -= factor * inverse[column * size + item];
-                    }
-                }
-            }
-            for (std::size_t index = 0; index < matrixSize; ++index)
-                output[batch + index] = inverse[index];
+            const Eigen::Map<const RowMajorMatrix> input(matrix->values().constData() + batch,
+                static_cast<Eigen::Index>(size), static_cast<Eigen::Index>(size));
+            const Eigen::FullPivLU<RowMajorMatrix> decomposition(input);
+            if (!decomposition.isInvertible())
+                return failure(&node, "INVERT MATRIX input is singular or non-finite");
+            const RowMajorMatrix inverse = decomposition.inverse();
+            if (!inverse.allFinite())
+                return failure(&node, "INVERT MATRIX input is singular or non-finite");
+            Eigen::Map<RowMajorMatrix> destination(output.data() + batch,
+                static_cast<Eigen::Index>(size), static_cast<Eigen::Index>(size));
+            destination = inverse;
         }
         return success(ArrayValue {matrix->dimensions(), matrix->shape(), std::move(output)});
     }

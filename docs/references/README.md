@@ -13,6 +13,12 @@ VDF 二进制结构参考 Simlin 固定提交 `b85fb43824af0542226b33752327fdfa4
 
 设计引用入口为 `docs/design/vensim-xmile-mapping.md`。
 
+## 第三方数值库
+
+- Eigen 3.4.0：来源 `https://gitlab.com/libeigen/eigen.git`，以 `3rdparty/eigen` submodule 固定到标签提交 `3147391d946bb4b6c68edd901f2add6ac1f31f8c`。
+- Eigen 主体使用 MPL2，完整第三方许可说明随子模块保存；项目通过轻量 CMake 接口目标使用其头文件，不启用上游测试或可选后端。
+- 线性代数职责和构建边界见 `docs/design/linear-algebra.md`。
+
 ## 测试模型固定快照
 
 - 来源：https://github.com/SDXorg/test-models

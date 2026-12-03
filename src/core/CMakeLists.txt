@@ -58,4 +58,7 @@ target_include_directories(qds-core
         ${CMAKE_CURRENT_SOURCE_DIR}/include
 )
 
-target_link_libraries(qds-core PUBLIC Qt5::Core)
+target_link_libraries(qds-core
+    PUBLIC Qt5::Core
+    PRIVATE Eigen3::Eigen
+)

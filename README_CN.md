@@ -37,17 +37,19 @@
 - CMake 3.16 或更高版本
 - 支持 C++17 的编译器
 - Qt 5.12 或更高版本（Widgets、Svg、Charts、LinguistTools 模块）
+- Eigen 3.4.0（以固定提交的 git submodule 随项目提供）
 
 ## 构建
 
 ```bash
+git submodule update --init --recursive
 cmake -S . -B build-zhichangsim-qt5-release \
   -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_PREFIX_PATH=<QT_PREFIX>
 cmake --build build-zhichangsim-qt5-release --parallel
 ```
 
-如 CMake 无法自动找到 Qt，请在配置时通过 `CMAKE_PREFIX_PATH` 指定 Qt 安装目录。SDXorg/test-models 已作为固定快照完整包含在 `3rdparty/test-models`，全新检出和 CI 无需初始化 submodule 或访问上游仓库。
+如 CMake 无法自动找到 Qt，请在配置时通过 `CMAKE_PREFIX_PATH` 指定 Qt 安装目录。Eigen 由 `3rdparty/eigen` 子模块提供，无需安装系统软件包。SDXorg/test-models 作为普通项目文件完整包含在 `3rdparty/test-models`，不需要单独的子模块或上游下载。
 
 构建会通过 `qt5_create_translation` 更新 `translations/qds_zh_CN.ts` 并生成 QM，随后内嵌为 `:/i18n/qds_zh_CN.qm`。系统语言为中文时自动加载简体中文界面，其它语言保留英文；无需额外安装 QM 文件。
 
@@ -65,6 +67,7 @@ src/
 docs/design/             架构与模块设计文档
 translations/            Qt Linguist TS 源文件，QM 在构建目录生成并内嵌
 3rdparty/test-models/    SDXorg 测试模型固定快照（普通项目文件）
+3rdparty/eigen/          Eigen 3.4.0 固定提交子模块
 .github/workflows/       跨平台 CI
 ```
 

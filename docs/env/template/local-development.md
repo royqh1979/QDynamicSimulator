@@ -11,6 +11,7 @@
 ## 配置与构建
 
 ```bash
+git submodule update --init --recursive
 export PATH="<COMPILER_BIN>:<QT_PREFIX>/bin:$PATH"
 cmake -S . -B R:/build-zhichangsim-qt5-release \
   -G "MinGW Makefiles" \
