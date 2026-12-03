@@ -2239,10 +2239,16 @@ void TestSimulation::dataVariables()
 
     Document invalid;
     const EntityId derived = invalid.createVariable(ElementKind::Data);
+    invalid.rename(derived, "derived");
     QVERIFY(invalid.setEquation(derived, "1"));
     const SimulationCompileResult derivedCompile = compileSimulation(invalid);
-    QVERIFY(!derivedCompile.plan);
-    QVERIFY(hasIssue(derivedCompile, "unsupported-derived-data"));
+    QVERIFY(derivedCompile.plan);
+    const SimulationRun derivedRun = SimulationRunner(*derivedCompile.plan).run();
+    QCOMPARE(derivedRun.status(), SimulationRunStatus::Completed);
+    const QVector<double> derivedValues = derivedRun.series("derived");
+    QVERIFY(!derivedValues.isEmpty());
+    for (const double value : derivedValues)
+        QCOMPARE(value, missingValue());
     QVERIFY(invalid.setEquation(derived, ""));
     QVERIFY(invalid.setRawSeries(derived, *series));
     QVERIFY(!invalid.setEquation(derived, "1"));

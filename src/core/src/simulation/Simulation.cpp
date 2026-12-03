@@ -1,3 +1,4 @@
+#include "../DataCompiler.h"
 #include <core/simulation/Simulation.h>
 
 #include "../ExpandedFormulaOptimizer.h"
@@ -1770,13 +1771,8 @@ public:
         m_result = &result;
         m_owner = 0;
         for (const ExpandedVariable &element : m_model.variables()) {
-            if (element.kind() == ElementKind::Lookup)
+            if (element.kind() == ElementKind::Lookup || element.kind() == ElementKind::Data)
                 continue;
-            if (element.kind() == ElementKind::Data && element.formula().root()) {
-                addIssue(result, element.id(), "Derived Data equations are not implemented", "unsupported-derived-data",
-                    element.formula().root()->span());
-                return false;
-            }
             m_owner = element.id();
             m_arrayCount = 1;
             m_dimensions.clear();
@@ -2386,6 +2382,11 @@ SimulationCompileResult compileSimulation(const Document &document, quint64 simu
         }
     }
 
+    DataCompilationResult data = compileDataSeries(document);
+    if (!data.issues.isEmpty()) {
+        result.issues.append(data.issues);
+        return result;
+    }
     MacroExpansionResult expanded = expandSimulationModel(document);
     if (!expanded.issues.isEmpty()) {
         result.issues.append(expanded.issues);
@@ -2480,8 +2481,8 @@ SimulationCompileResult compileSimulation(const Document &document, quint64 simu
         plan.m_stateSlots.insert(outputs[index], static_cast<StateSlot>(index));
     for (const ExpandedVariable &element : model.variables()) {
         if (element.kind() == ElementKind::Data)
-            plan.m_data.push_back({element.id(), plan.m_stateSlots.value(element.id()), element.rawSeries(),
-                element.interpolationMode()});
+            plan.m_data.push_back({element.id(), plan.m_stateSlots.value(element.id()),
+                data.series.value(element.id(), element.rawSeries()), element.interpolationMode()});
     }
     for (const ModelElement &element : document.model().elements()) {
         plan.m_assignmentTargets.insert(element.id());

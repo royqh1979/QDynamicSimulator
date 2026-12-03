@@ -80,6 +80,7 @@ add_dependencies(all-profile-targets profile-array-operations)
 add_executable(profile-data
     DataProfile.cpp
 )
+target_include_directories(profile-data PRIVATE ${CMAKE_SOURCE_DIR}/src/core/src)
 target_link_libraries(profile-data PRIVATE QDS::Core Qt5::Core)
 add_dependencies(all-profile-targets profile-data)
 

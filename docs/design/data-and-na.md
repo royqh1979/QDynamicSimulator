@@ -1,6 +1,6 @@
 # Data 与 NA 目标设计
 
-状态：阶段 A（NA 基础）和阶段 B（DataVariable、原始 DataSeries、DataPlan）已实现并通过双配置回归；NA 检查性能见 [NA Profile](../profile/na.md)，Data 取数见 [Data Profile](../profile/data.md)。派生 DataCompiler 和外部数据尚未实施，后续阶段按本文边界推进。
+状态：阶段 A（NA 基础）、阶段 B（原始 DataSeries/DataPlan）和阶段 C（DataCompiler 与派生序列）已实现并通过双配置回归；性能见 [NA Profile](../profile/na.md) 和 [Data Profile](../profile/data.md)。外部数据尚未实施，后续阶段按本文边界推进。
 
 ## 1. 范围与依据
 
@@ -127,20 +127,30 @@ Plan 中的 DataDefinition 保存不可变 DataSeries 和取数策略。模型�
 在普通仿真绑定之前增加职责单一的 DataCompiler：
 
 ```text
-Document
+Document / 原始 DataSeries、Data 方程和普通仿真定义
   ↓
 DataCompiler
-  ├─ 校验 Data 类型和原始序列
+  ├─ 校验 Data 类型、原始序列和公式
   ├─ 建立 Data-only 依赖图并诊断环
-  ├─ 按原始样本时间求值派生 Data
-  └─ 生成不可变 DataPlan
+  └─ 按原始样本时间求值派生 DataSeries
   ↓
-MacroExpander → Optimizer → Simulation Binder → DependencyAnalyzer → Scheduler
+MacroExpander → Optimizer（普通仿真公式，不改变 Data 语义）
+  ↓
+DataPlan 登记：保存 series、取数策略、owner 和 ownerSlot，分配稳定索引
+  ↓
+Simulation Binder：把 Data 引用绑定到 DataPlan 索引
+  ↓
+DependencyAnalyzer：Data 只进入外生 Causes，不进入普通求值拓扑
+  ↓
+ExecutionScheduler：只调度普通初始化/运行期任务
+  ↓
+不可变 SimulationPlan
 ```
 
 - 派生 Data 只能引用 Data 和编译期常量；普通 Auxiliary、Stock、Flow、TIME、随机函数和状态函数不得进入，除非官方协议明确允许并另行审计。
 - Data-only 图与 Simulation 初始化/运行期图分离，不通过把 Data 塞进普通变量拓扑来伪造执行顺序。
-- DataCompiler 只负责数据 DAG、派生序列和诊断，不读取外部文件，也不创建运行期状态。
+- DataCompiler 只负责数据 DAG、派生序列和诊断，不读取外部文件，不做宏展开，也不创建运行期状态。
+- DataCompiler 的输出先由 Plan 取得所有权，再进入绑定；Binder 不再次计算派生序列。
 
 ### 6.2 时间轴与可用性
 
@@ -163,27 +173,53 @@ MacroExpander → Optimizer → Simulation Binder → DependencyAnalyzer → Sch
 - `TIME SHIFT(data, shift)`：仅用于整个 Data 方程，data 是单一 Data 引用，shift 是数值/常量。正 shift 让当前时间看到未来，即 `output(t)=input(t+shift)`；样本时间轴相应左移。
 - `CUMULATE(data)`：按有效数据点做纯累加，不乘时间间隔，保留对应时间点。
 - `CUMULATEF(data)`：只在最后有效数据点保留最终累加值，其余时间为 NA。
-- CUMULATE/CUMULATEF 遇到显式 NA、空序列和全 NA 时的逐点结果，实现前必须以官方 FunctionExamples 输出复核，不根据名称猜测。
+- CUMULATE 跳过无效点并保留有效点的累计值；CUMULATEF 只让最后有效输入点携带最终累计值，其余点为 NA。官方 FunctionExamples 只有 CUMULATE.mdl 而没有输出文件，因此 NA 场景使用明确的独立序列验证，不宣称存在外部输出参考。
 
 这些函数生成新的 DataSeries，不创建 Delay、CachedValue 或 SimulationRun 状态。
 
-## 7. 仿真绑定与 Run
+## 7. 仿真绑定、存储与 Run
+
+### 7.1 各层保存什么
+
+```text
+Document
+├─ DataVariable::rawSeries       原始输入，允许为空
+└─ Formula                      派生 Data 定义，不保存派生结果
+
+DataCompiler 输出
+└─ 派生 DataSeries               只在编译期存在，完成后转移给 Plan
+
+SimulationPlan::DataPlan
+├─ series                       原始或派生的不可变序列
+├─ interpolationMode            模型取数策略
+├─ owner                        原 DataVariable EntityId
+└─ ownerSlot                    输出变量在 ValueArena 中的固定下标
+
+SimulationRun / Runner
+├─ ValueArena                   当前阶段各变量的 Value，包括 Data 当前采样值
+└─ Run history                  按 SAVEPER 保存的输出历史，不是 DataSeries 的可写副本
+```
+
+- Plan 可以 COW 共享原始 DataSeries；Document 后续编辑不得修改旧 Plan 可见内容。
+- DataSeries 不存入可变 Run 状态。每个 Run 有自己的 ValueArena，Data 当前值在该 Arena 的 ownerSlot 中。
+- 每次初始化或 Euler/RK 阶段先选择当前状态，再按该阶段 time 采样 Data 并写入 ownerSlot，然后才执行普通任务。普通公式因此不会读到上一个阶段或未初始化的 Data。
+- Run 历史在输出点记录采样结果，发布后不可变；多个 Run 只读共享 Plan，不共享游标、插值临时结果或可变 DataSeries。
+- Euler/RK4 各阶段按各自时间取数，取消和短末步不改变原始序列。
+
+### 7.2 引用路径
 
 不为 Data 增加 FormulaNodeKind。使用引用目标区分：
 
 ```text
 ReferenceTargetKind::DataVariable
-BoundReferenceNode
-  └─ 编译期 DataPlan 索引
+BoundReferenceNode::element()   现有目标载荷字段保存编译期 DataPlan 索引
 EvaluationContext::readData(index, time)
 ```
 
-- 绑定阶段把 Data 引用解析为稳定 DataPlan 索引，运行期不得按 nameKey 查哈希。
-- EvaluationContext 复用当前阶段 time；读取返回 Value，数组共享不可变数据。
-- Data 是 Plan 中的外生输入，普通仿真调度无需等待逐阶段 Data 公式任务；语义 Causes 仍保留 Data 引用。
-- 普通仿真变量读取 Data 的当前值，Run 历史按 SAVEPER 记录采样结果。
-- 多个 Run 只读共享 Plan，不共享游标、插值临时结果或可变 DataSeries；历史 Run 不受后续编辑和 Run 影响。
-- Euler/RK4 各阶段按各自时间取数，取消和短末步不改变原始序列。
+- DataPlan 索引在编译期分配并同时建立 EntityId → 索引映射；运行期不再查名称或哈希。
+- `readData` 直接按索引取得 DataPlan 并调用取数函数；EvaluationContext 复用当前阶段 time，返回 Value，数组共享不可变数据。
+- Data 是普通公式中的外生输入，不需要逐阶段 Data 公式任务；DependencyAnalyzer 把引用放入外生 Causes，不进入普通求值拓扑。
+- 调用方仍使用普通变量名、`series()` 和 `arraySeries()` 读取 Data 结果，不需要另一套展示或历史接口。
 
 ## 8. 持久化与互操作
 

@@ -19,6 +19,13 @@ target_link_libraries(test-simulation PRIVATE QDS::Core Qt5::Test)
 add_test(NAME core-simulation COMMAND test-simulation)
 add_dependencies(all-test-targets test-simulation)
 
+add_executable(test-data-compiler
+    TestDataCompiler.cpp
+)
+target_link_libraries(test-data-compiler PRIVATE QDS::Core Qt5::Test)
+add_test(NAME core-data-compiler COMMAND test-data-compiler)
+add_dependencies(all-test-targets test-data-compiler)
+
 add_executable(test-dependency-analysis
     TestDependencyAnalysis.cpp
 )

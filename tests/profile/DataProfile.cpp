@@ -1,4 +1,5 @@
 #include <core/Data.h>
+#include "DataCompiler.h"
 
 #include <QElapsedTimer>
 #include <QTextStream>
@@ -86,6 +87,56 @@ DataSeries makeSeries(int samples, int elements)
     return *result;
 }
 
+void profileDerived(int iterations, QTextStream &out)
+{
+    Document document;
+    const EntityId a = document.createVariable(ElementKind::Data);
+    document.rename(a, "a");
+    document.setRawSeries(a, makeSeries(64, 1));
+    const EntityId b = document.createVariable(ElementKind::Data);
+    document.rename(b, "b");
+    document.setRawSeries(b, makeSeries(64, 1));
+    const EntityId intermediate = document.createVariable(ElementKind::Data);
+    document.rename(intermediate, "intermediate");
+    document.setEquation(intermediate, "a + b");
+    const EntityId result = document.createVariable(ElementKind::Data);
+    document.rename(result, "result");
+    document.setEquation(result, "intermediate * 2");
+    const EntityId shifted = document.createVariable(ElementKind::Data);
+    document.rename(shifted, "shifted");
+    document.setEquation(shifted, "TIME_SHIFT(result, 1)");
+    const EntityId cumulative = document.createVariable(ElementKind::Data);
+    document.rename(cumulative, "cumulative");
+    document.setEquation(cumulative, "CUMULATE(result)");
+    const EntityId filled = document.createVariable(ElementKind::Data);
+    document.rename(filled, "filled");
+    document.setEquation(filled, "X_IF_MISSING(a + b, 0)");
+    const DataCompilationResult initial = compileDataSeries(document);
+    if (!initial.issues.isEmpty() || initial.series.value(cumulative).isEmpty())
+        std::abort();
+    const double expected = checksum(initial.series.value(cumulative).values().back());
+    const quint64 allocationBase = allocationCount.load(std::memory_order_relaxed);
+    const quint64 byteBase = allocationBytes.load(std::memory_order_relaxed);
+    QElapsedTimer timer;
+    timer.start();
+    double actual = 0.0;
+    for (int iteration = 0; iteration < iterations; ++iteration) {
+        const DataCompilationResult compiled = compileDataSeries(document);
+        if (!compiled.issues.isEmpty() || compiled.series.value(cumulative).isEmpty())
+            std::abort();
+        actual += checksum(compiled.series.value(cumulative).values().back());
+    }
+    const qint64 elapsedNs = timer.nsecsElapsed();
+    if (std::abs(actual / iterations - expected) > 1e-9 * std::max(1.0, std::abs(expected)))
+        std::abort();
+    out << "derived_compile," << iterations << ",64,1,"
+        << QString::number(elapsedNs / 1e6, 'f', 6) << ','
+        << QString::number(elapsedNs / double(iterations), 'f', 3) << ','
+        << QString::number(actual / iterations, 'g', 17) << ','
+        << allocationCount.load(std::memory_order_relaxed) - allocationBase << ','
+        << allocationBytes.load(std::memory_order_relaxed) - byteBase << '\n';
+}
+
 } // namespace
 
 void *operator new(std::size_t size)
@@ -167,5 +218,6 @@ int main(int argc, char **argv)
             << allocationCount.load(std::memory_order_relaxed) - allocationBase << ','
             << allocationBytes.load(std::memory_order_relaxed) - byteBase << '\n';
     }
+    profileDerived(iterations, out);
     return 0;
 }
