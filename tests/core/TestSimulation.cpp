@@ -2379,6 +2379,7 @@ void TestSimulation::dataVariables()
 {
     const auto series = DataSeries::create({0.0, 1.0, 2.0}, {10.0, 20.0, 40.0});
     QVERIFY(series);
+    QVERIFY(!series->hasMissingArrayElements());
     QVERIFY(!DataSeries::create({0.0, 0.0}, {1.0, 2.0}));
     QVERIFY(!DataSeries::create({0.0}, {}));
     QVERIFY(!DataSeries::create({std::numeric_limits<double>::infinity()}, {1.0}));
@@ -2398,6 +2399,7 @@ void TestSimulation::dataVariables()
         Value(ArrayValue {{"n"}, {2}, {2.0, missingValue()}}),
         Value(ArrayValue {{"n"}, {2}, {4.0, 40.0}})});
     QVERIFY(partialArrays);
+    QVERIFY(partialArrays->hasMissingArrayElements());
     QCOMPARE(sampleData(*partialArrays, DataInterpolationMode::Interpolate, 0.5),
         Value(ArrayValue {{"n"}, {2}, {2.0, 17.5}}));
     QCOMPARE(sampleData(*partialArrays, DataInterpolationMode::HoldBackward, 0.5),

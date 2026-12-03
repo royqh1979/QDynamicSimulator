@@ -70,12 +70,17 @@ MEDIAN 每次形成并排序一个 QVector，复杂度为 O(n log n)；STDV 使�
 
 ## DIRECT 数组与部分 NA 采样
 
-`test-simulation dataVariables` 新增部分元素 NA 的 Interpolate/HoldBackward/LookForward、精确点和 Raw 验证；`test-external-data directArraysAndMissingValues` 覆盖 DIRECT 横纵数组及逐元素插值。无缺失路径继续使用 `profile-data.exe 10000`，修改前基线与两轮候选为：
+`test-simulation dataVariables` 覆盖部分元素 NA 的 Interpolate/HoldBackward/LookForward、精确点和 Raw；`test-external-data directArraysAndMissingValues` 覆盖 DIRECT 横纵数组及逐元素插值。初版无缺失插值出现约 9–19% 回退，因此建立 [数组插值 NA 检查性能计划](../history/2026-12-03-data-array-interpolate-na-check-done.md)。
 
-| 场景 | 基线 ms | 候选第 1 轮 ms | 候选第 2 轮 ms | checksum | 分配 |
-| --- | ---: | ---: | ---: | --- | --- |
-| array_interpolate | 0.9405 | 1.1183 | 1.0268 | 645.1384 | 14766 次/590640 字节 |
+最终对照使用 `profile-data.exe 100000`、64 点、16 元素，保留功能前、回归提交和优化候选的交错及反向顺序轮次：
 
-候选比单次基线慢约 9–19%，与新增相邻锚点 NA 检查相符；checksum 和分配完全不变，标量及其它 Data 查询未见稳定异常。该成本已明确保留，不在本功能中追加性能优化。
+| 实现 | 总耗时中位数 ms/100000 次 | ns/次中位数 | 相对功能前 |
+| --- | ---: | ---: | ---: |
+| 功能前 master | 8.6592 | 86.592 | — |
+| `ded70d3` 锚点预扫描 | 10.2602 | 102.602 | +18.49% |
+| 单次遍历检查候选 | 9.9432 | 99.432 | +14.83% |
+| DataSeries 不可变缺失元数据 | 8.9421 | 89.421 | +3.27% |
+
+最终版在 DataSeries 创建时确定 `hasMissingArrayElements`；无缺失序列进入原始插值实现，含缺失序列才使用检查版插值和逐元素锚点查找。最终比回归提交降低约 12.8%，反向顺序两轮与功能前的差约 0.5–2.0%。所有轮次 checksum 均为 645.5992，分配均为 147660 次/5906400 字节；残余约 3.3% 不再用局部改动追逐。
 
 最终 Release 与 Debug 均构建 `all-test-targets`，CTest 各 31/31 通过；`git diff --check` 通过。

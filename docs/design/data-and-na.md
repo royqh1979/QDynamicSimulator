@@ -101,6 +101,7 @@ DataSeries
 - 时间不得重复或无序；空序列合法；所有时间使用模型 Time 的时间轴。
 - 没有样本表示该时间没有数据；显式 missingValue 样本同样表示不可用数据。插值锚点只能使用有效数值样本；数组按元素独立判断有效性，不把 NA 元素送入插值算术。
 - DataSeries 发布后不可变。Plan 可以通过 COW 共享原始序列，Document 编辑必须替换值而不是修改旧 Plan 可见的内容。
+- DataSeries 创建时同时确定并保存 `hasMissingArrayElements` 元数据；它只表示序列是否包含数组元素 NA，与数值一起不可变，不是另一份样本或掩码数组。无缺失序列不需要在每次取数时逐元素检查。
 - 为让 Document 使用 Value/ArrayValue 而不依赖整个求值器，可将现有值定义提取到独立的 core 值头文件；不得复制另一套数组或 NA 表示。
 
 DataSeries 不是 SimulationRun 历史：前者是模型输入，后者是运行结果。二者不得共享可写历史容器。
@@ -118,7 +119,7 @@ Plan 中的 DataDefinition 保存不可变 DataSeries 和取数策略。模型�
 
 [Data Equations](https://www.vensim.com/documentation/dataequations.html) 明确三种非 RAW 方式在原始范围外一致，因此首个有效样本之前统一使用首值，最后有效样本之后统一使用末值，不做外推；实现以公开协议复核该端点行为。
 
-首版使用不可变序列上的二分查找，不在 Run 中保存隐藏游标。数组精确点（包括 Raw）返回原 ArrayValue，保留其中的 NA 元素；非 Raw 取数按元素独立寻找前后有效样本，并分别应用表中的端点和插值规则。某元素没有有效样本时该元素为 NA。无缺失数组沿用原有整体取数路径，只有相邻锚点含 NA 元素时才进入逐元素查找。只有 profile 证明查找是热点后，才能增加按阶段复用的游标，并保证 RK 回退、多个 Run 和取消不会读错。
+首版使用不可变序列上的二分查找，不在 Run 中保存隐藏游标。数组精确点（包括 Raw）返回原 ArrayValue，保留其中的 NA 元素；非 Raw 取数按元素独立寻找前后有效样本，并分别应用表中的端点和插值规则。某元素没有有效样本时该元素为 NA。`hasMissingArrayElements=false` 的序列以一次元数据查询进入原始插值路径，不执行逐元素 NA 分支；含缺失序列在一次结果数组遍历中同时完成 NA 检查和插值，全部有效时直接返回，发现 NA 后才转入逐元素查找。HoldBackward/LookForward 只有相邻锚点含 NA 元素时才进入逐元素查找。只有 profile 证明查找是热点后，才能增加按阶段复用的游标，并保证 RK 回退、多个 Run 和取消不会读错。
 
 ## 6. 派生 Data 与 DataCompiler
 

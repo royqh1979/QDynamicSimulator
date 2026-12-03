@@ -26,19 +26,22 @@ public:
     bool isEmpty() const { return m_times.isEmpty(); }
     const QVector<double> &times() const { return m_times; }
     const QVector<Value> &values() const { return m_values; }
+    bool hasMissingArrayElements() const { return m_hasMissingArrayElements; }
 
     bool operator==(const DataSeries &other) const { return m_times == other.m_times && m_values == other.m_values; }
     bool operator!=(const DataSeries &other) const { return !(*this == other); }
 
 private:
-    DataSeries(QVector<double> times, QVector<Value> values)
+    DataSeries(QVector<double> times, QVector<Value> values, bool hasMissingArrayElements)
         : m_times(std::move(times))
         , m_values(std::move(values))
+        , m_hasMissingArrayElements(hasMissingArrayElements)
     {
     }
 
     QVector<double> m_times;
     QVector<Value> m_values;
+    bool m_hasMissingArrayElements = false;
 };
 
 bool isAvailableData(const Value &value);
