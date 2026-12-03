@@ -51,3 +51,11 @@ exponential_output: scipy_D=0.00401320660886 grouped_D=0.00401320660886 p=0.9027
 20000 样本经 `random-samples` 与 `check_random_samples.py` 独立校验，新增连续组的 SciPy D 为：Exponential 0.004393、Gamma(order=2) 0.005741、归一化 Weibull(shape=2) 0.004668，均通过 p>0.01 门禁；原五函数和原始 MT 对照保持通过。
 
 性能采用 `profile-builtins`、扩展后的 `profile-simulation` 和同目录 stash A/B。候选轮次曾出现整体 4–5 倍变慢，但 stash 后不含 RANDOM 的 HEAD 在相同构建目录也同样缓慢，checksum 完全一致，因此不归因于代码。旧函数 mapped 参数容量保持 4，新 RANDOM 才使用容量 7。
+
+## RANDOM 正态与离散组
+
+新增 RANDOM NORMAL、BINOMIAL、NEGATIVE BINOMIAL、POISSON。`test-simulation --suite=TestSimulation extendedRandomDiscrete` 验证均值/方差、整数性、stretch/shift、常量、非法参数、NA 和数组/RK4；MDL 多词映射由同一 `extendedRandomFunctions` 用例覆盖。
+
+20000 样本的 SciPy grouped KS 均为：Random Normal 0.004936、Binomial 0.005089、Negative Binomial 0.005006、Poisson 0.002982，全部通过 0.02 门禁。Negative Binomial 明确验证标准失败次数加 N 的官方输出语义。
+
+`profile-simulation` 新增 extended_discrete 组合，记录实际取样数和 checksum；原五函数及 random_checksum_per_run=18.9226 不变。环境耗时沿用 stash A/B 审查，不把整体负载变化归因于新增函数。

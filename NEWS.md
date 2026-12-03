@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- RANDOM 新增 NORMAL 完整公共参数形式及 BINOMIAL、NEGATIVE BINOMIAL、POISSON，支持参数校验、变换/截断、固定种子和数组。
 - RANDOM 新增 RANDOM 0 1、UNIFORM、EXPONENTIAL、GAMMA、WEIBULL 公共参数形式，支持 stretch/shift/truncate、固定 Stream ID、数组和 Euler/RK4。
 - LOG 新增 `LOG(X,Y)` 任意底对数形式，覆盖定义域、标量/数组和宏；原单参数形式及 LN/LOG10 保持不变。
 - GET DATA AT TIME/BETWEEN TIMES 新增数组 Data 查询：保留输入布局，支持部分 NA、空序列和范围外全 NA 结果；其它数组统计查询仍明确拒绝。

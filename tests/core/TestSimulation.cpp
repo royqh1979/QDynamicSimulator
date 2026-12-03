@@ -169,6 +169,7 @@ private slots:
     void randomFunctionsReproducibility();
     void randomFunctionDistributionsAndErrors();
     void extendedRandomContinuous();
+    void extendedRandomDiscrete();
     void initialFunctionState();
     void activeInitialFunction();
     void conditionalDependencies();
@@ -1992,6 +1993,81 @@ void TestSimulation::extendedRandomContinuous()
     QCOMPARE(arrayRun.status(), SimulationRunStatus::Completed);
     QCOMPARE(arrayRun.arraySeries("values").front().values(), runModel(arrays).arraySeries("values").front().values());
     QVERIFY(arrayRun.arraySeries("values").front().values().size() == 4);
+}
+
+void TestSimulation::extendedRandomDiscrete()
+{
+    Document document;
+    const auto add = [&document](const QString &name, const QString &equation) {
+        const EntityId id = document.createVariable(ElementKind::Variable);
+        document.rename(id, name);
+        document.setEquation(id, equation);
+    };
+    add("normal_extended", "RANDOM_NORMAL(-100, 100, 2, 1, 0)");
+    add("binomial", "RANDOM_BINOMIAL(0, 100, 0.3, 10, 0, 1, 0)");
+    add("negative", "RANDOM_NEGATIVE_BINOMIAL(0, 100, 0.3, 4, 0)");
+    add("poisson_extended", "RANDOM_POISSON(0, 100, 3, 0, 1, 0)");
+    add("transformed", "RANDOM_BINOMIAL(0, 100, 0.3, 2, 10, 2, 0)");
+    document.setSimulationSettings({0.0, 9999.0, 1.0, 1.0});
+    const SimulationRun run = runModel(document);
+    QCOMPARE(run.status(), SimulationRunStatus::Completed);
+    QCOMPARE(runModel(document).series("negative"), run.series("negative"));
+    expectNear(meanVariance(run.series("normal_extended")).first, 2.0, 0.05);
+    expectNear(meanVariance(run.series("normal_extended")).second, 1.0, 0.08);
+    QVERIFY(ksStatistic(run.series("normal_extended"), [](double value) { return normalCdf(value, 2.0, 1.0); }) < 0.02);
+    expectNear(meanVariance(run.series("binomial")).first, 3.0, 0.05);
+    expectNear(meanVariance(run.series("binomial")).second, 2.1, 0.15);
+    expectNear(meanVariance(run.series("negative")).first, 4.0 / 0.3, 0.25);
+    expectNear(meanVariance(run.series("negative")).second, 4.0 * 0.7 / 0.09, 1.5);
+    expectNear(meanVariance(run.series("poisson_extended")).first, 3.0, 0.08);
+    expectNear(meanVariance(run.series("poisson_extended")).second, 3.0, 0.25);
+    expectNear(meanVariance(run.series("transformed")).first, 11.2, 0.08);
+    expectNear(meanVariance(run.series("transformed")).second, 1.68, 0.2);
+    for (const QString &name : {QStringLiteral("binomial"), QStringLiteral("negative"), QStringLiteral("poisson")}) {
+        for (const double value : run.series(name))
+            QVERIFY(value == std::floor(value));
+    }
+
+    Document edges;
+    const EntityId constantNormal = edges.createVariable(ElementKind::Variable);
+    edges.rename(constantNormal, "constant_normal");
+    edges.setEquation(constantNormal, "RANDOM_NORMAL(0, 10, 5, 0, 0)");
+    const EntityId constantNegative = edges.createVariable(ElementKind::Variable);
+    edges.rename(constantNegative, "constant_negative");
+    edges.setEquation(constantNegative, "RANDOM_NEGATIVE_BINOMIAL(0, 10, 1, 4, 0)");
+    const EntityId missing = edges.createVariable(ElementKind::Variable);
+    edges.rename(missing, "missing");
+    edges.setEquation(missing, "RANDOM_NORMAL(0, 1, 2, 0, 0)");
+    edges.setSimulationSettings({0.0, 1.0, 1.0, 1.0});
+    const SimulationRun edgeRun = runModel(edges);
+    QCOMPARE(edgeRun.status(), SimulationRunStatus::Completed);
+    QCOMPARE(edgeRun.series("constant_normal"), (QVector<double> {5.0, 5.0}));
+    QCOMPARE(edgeRun.series("constant_negative"), (QVector<double> {4.0, 4.0}));
+    for (const double value : edgeRun.series("missing"))
+        QVERIFY(isMissingValue(value));
+
+    for (const QString &equation : {QStringLiteral("RANDOM_NORMAL(0, 1, 0, -1, 0)"),
+             QStringLiteral("RANDOM_BINOMIAL(0, 1, -0.1, 2, 0, 1, 0)"),
+             QStringLiteral("RANDOM_NEGATIVE_BINOMIAL(0, 100, 0, 2, 0)"),
+             QStringLiteral("RANDOM_POISSON(0, 100, -1, 0, 1, 0)")}) {
+        Document invalid;
+        const EntityId output = invalid.createVariable(ElementKind::Variable);
+        invalid.rename(output, "output");
+        invalid.setEquation(output, equation);
+        invalid.setSimulationSettings({0.0, 0.0, 1.0, 1.0});
+        QCOMPARE(runModel(invalid).status(), SimulationRunStatus::Failed);
+    }
+
+    Document arrays;
+    arrays.defineDimension("N", 4);
+    const EntityId values = arrays.createVariable(ElementKind::Variable);
+    arrays.rename(values, "values");
+    arrays.setDimensions(values, {"N"});
+    arrays.setEquation(values, "RANDOM_NEGATIVE_BINOMIAL(0, 100, 0.3, 4, 0)");
+    arrays.setSimulationSettings({0.0, 1.0, 1.0, 1.0, IntegrationMethod::RungeKutta4});
+    const SimulationRun arrayRun = runModel(arrays);
+    QCOMPARE(arrayRun.status(), SimulationRunStatus::Completed);
+    QCOMPARE(arrayRun.arraySeries("values").front().values(), runModel(arrays).arraySeries("values").front().values());
 }
 
 void TestSimulation::initialFunctionState()

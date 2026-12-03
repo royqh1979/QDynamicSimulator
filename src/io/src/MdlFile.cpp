@@ -453,7 +453,11 @@ QString normalizeExpression(const QString &expression, const QVector<Symbol> &sy
                 {QStringLiteral("RANDOM EXPONENTIAL"), QStringLiteral("random_exponential")},
                 {QStringLiteral("RANDOM GAMMA"), QStringLiteral("random_gamma")},
                 {QStringLiteral("RANDOM UNIFORM"), QStringLiteral("random_uniform")},
-                {QStringLiteral("RANDOM WEIBULL"), QStringLiteral("random_weibull")}
+                {QStringLiteral("RANDOM WEIBULL"), QStringLiteral("random_weibull")},
+                {QStringLiteral("RANDOM BINOMIAL"), QStringLiteral("random_binomial")},
+                {QStringLiteral("RANDOM NEGATIVE BINOMIAL"), QStringLiteral("random_negative_binomial")},
+                {QStringLiteral("RANDOM NORMAL"), QStringLiteral("random_normal")},
+                {QStringLiteral("RANDOM POISSON"), QStringLiteral("random_poisson")}
             };
             int end = index;
             if (matchSymbolAt(expression, index, ifThenElse.displayName, end, true)) {

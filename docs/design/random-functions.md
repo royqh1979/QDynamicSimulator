@@ -71,3 +71,12 @@ value = exp(N(mu,sqrt(sigma²)))
 - `RANDOM WEIBULL(m,x,S,h,r,s)`：形状 S 必须大于 0，标准 Weibull 的 scale 设为 `1/Gamma(1+1/S)`，使拉伸前均值为 1；S=1 与 Exponential 一致。
 
 所有标量/数组参数先按现有 mapped 协议求值；数组按逻辑行主序逐元素取样。变换后的结果再检查 m/x，非法或非有限输入不会进入截断循环。
+
+### 第二组正态与离散分布
+
+- `RANDOM NORMAL(m,x,h,r,s)`：h 为均值、r 为标准差，r=0 返回位于区间内的常量 h。
+- `RANDOM BINOMIAL(m,x,P,N,h,r,s)`：P 位于 [0,1]，N 四舍五入为非负整数，使用二项样本后执行 stretch/shift/truncate。
+- `RANDOM NEGATIVE BINOMIAL(m,x,P,N,s)`：P 必须大于 0 且不超过 1，N 四舍五入为正整数。标准负二项产生的是失败次数，官方输出需要再加上 N；本组没有 h/r 参数。
+- `RANDOM POISSON(m,x,M,h,r,s)`：M 非负，Poisson 整数样本再执行 stretch/shift/truncate。
+
+离散函数的整数性只在 stretch/shift 前承诺，变换后允许非整数。标准库参数先检查并转换，不把负数、非整数 N 或无效概率传给分布对象。

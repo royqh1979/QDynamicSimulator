@@ -35,6 +35,10 @@ bool isExtendedRandomFunction(FunctionId id)
     case FunctionId::RandomGamma:
     case FunctionId::RandomUniform:
     case FunctionId::RandomWeibull:
+    case FunctionId::RandomBinomial:
+    case FunctionId::RandomNegativeBinomial:
+    case FunctionId::RandomNormal:
+    case FunctionId::RandomPoisson:
         return true;
     default:
         return false;
@@ -3516,6 +3520,48 @@ private:
             return random_functions::transformed(values[0], values[1], values[3], values[4], engine,
                 [shape, scale](std::mt19937 &engine) { return std::weibull_distribution<double>(shape, scale)(engine); });
         }
+        case FunctionId::RandomBinomial: {
+            const double probability = values[2];
+            const double rounded = std::round(values[3]);
+            if (probability < 0.0 || probability > 1.0 || rounded < 0.0
+                || rounded > static_cast<double>(std::numeric_limits<int>::max()))
+                return std::nullopt;
+            return random_functions::transformed(values[0], values[1], values[4], values[5], engine,
+                [probability, rounded](std::mt19937 &engine) {
+                    return static_cast<double>(std::binomial_distribution<int>(static_cast<int>(rounded), probability)(engine));
+                });
+        }
+        case FunctionId::RandomNegativeBinomial: {
+            const double probability = values[2];
+            const double rounded = std::round(values[3]);
+            if (probability <= 0.0 || probability > 1.0 || rounded < 1.0
+                || rounded > static_cast<double>(std::numeric_limits<int>::max()))
+                return std::nullopt;
+            return random_functions::transformed(values[0], values[1], 0.0, 1.0, engine,
+                [probability, rounded](std::mt19937 &engine) {
+                    return static_cast<double>(std::negative_binomial_distribution<int>(static_cast<int>(rounded), probability)(engine))
+                        + rounded;
+                });
+        }
+        case FunctionId::RandomNormal: {
+            const double standardDeviation = values[3];
+            if (standardDeviation < 0.0)
+                return std::nullopt;
+            if (standardDeviation == 0.0)
+                return random_functions::transformed(values[0], values[1], values[2], 0.0, engine,
+                    [](std::mt19937 &) { return 0.0; });
+            return random_functions::transformed(values[0], values[1], 0.0, 1.0, engine,
+                [mean = values[2], standardDeviation](std::mt19937 &engine) {
+                    return std::normal_distribution<double>(mean, standardDeviation)(engine);
+                });
+        }
+        case FunctionId::RandomPoisson:
+            if (values[2] < 0.0)
+                return std::nullopt;
+            return random_functions::transformed(values[0], values[1], values[3], values[4], engine,
+                [mean = values[2]](std::mt19937 &engine) {
+                    return static_cast<double>(std::poisson_distribution<int>(mean)(engine));
+                });
         default:
             return std::nullopt;
         }
@@ -3601,7 +3647,9 @@ private:
                 return values[0] * (values[2] - values[1]);
             });
         }
-        if (id == FunctionId::RandomExponential || id == FunctionId::RandomGamma || id == FunctionId::RandomWeibull)
+        if (id == FunctionId::RandomExponential || id == FunctionId::RandomGamma || id == FunctionId::RandomWeibull
+            || id == FunctionId::RandomBinomial || id == FunctionId::RandomNegativeBinomial
+            || id == FunctionId::RandomNormal || id == FunctionId::RandomPoisson)
             return extendedRandom(node, id);
         if (id == FunctionId::Random || id == FunctionId::RandomUniform || id == FunctionId::Random01) {
             return mappedFunction(node, id, [this, &node, id](const std::array<double, ExecutionStack::maximumTimeFunctionArguments> &values)

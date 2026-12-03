@@ -665,19 +665,28 @@ void TestMdlFile::extendedRandomFunctions()
         "uniform=RANDOM UNIFORM(0,10,0)~~|\n"
         "exponential=RANDOM EXPONENTIAL(0,100,0,1,0)~~|\n"
         "gamma=RANDOM GAMMA(0,100,2,0,1,0)~~|\n"
-        "weibull=RANDOM WEIBULL(0,100,2,0,1,0)~~|\n"));
+        "weibull=RANDOM WEIBULL(0,100,2,0,1,0)~~|\n"
+        "binomial=RANDOM BINOMIAL(0,100,0.3,10,0,1,0)~~|\n"
+        "negative=RANDOM NEGATIVE BINOMIAL(0,100,0.3,4,0)~~|\n"
+        "normal_extended=RANDOM NORMAL(0,100,2,1,0)~~|\n"
+        "poisson_extended=RANDOM POISSON(0,100,3,0,1,0)~~|\n"));
     QCOMPARE(document.findByName("zero")->equation(), QStringLiteral("random_01()"));
     QCOMPARE(document.findByName("uniform")->equation(), QStringLiteral("random_uniform(0,10,0)"));
     QCOMPARE(document.findByName("exponential")->equation(), QStringLiteral("random_exponential(0,100,0,1,0)"));
     QCOMPARE(document.findByName("gamma")->equation(), QStringLiteral("random_gamma(0,100,2,0,1,0)"));
     QCOMPARE(document.findByName("weibull")->equation(), QStringLiteral("random_weibull(0,100,2,0,1,0)"));
+    QCOMPARE(document.findByName("binomial")->equation(), QStringLiteral("random_binomial(0,100,0.3,10,0,1,0)"));
+    QCOMPARE(document.findByName("negative")->equation(), QStringLiteral("random_negative_binomial(0,100,0.3,4,0)"));
+    QCOMPARE(document.findByName("normal_extended")->equation(), QStringLiteral("random_normal(0,100,2,1,0)"));
+    QCOMPARE(document.findByName("poisson_extended")->equation(), QStringLiteral("random_poisson(0,100,3,0,1,0)"));
     document.setSimulationSettings({0.0, 1.0, 1.0, 1.0});
     const SimulationCompileResult compiled = compileSimulation(document);
     QVERIFY(compiled.plan);
     const SimulationRun run = SimulationRunner(*compiled.plan).run();
     QCOMPARE(run.status(), SimulationRunStatus::Completed);
     for (const QString &name : {QStringLiteral("zero"), QStringLiteral("uniform"), QStringLiteral("exponential"),
-             QStringLiteral("gamma"), QStringLiteral("weibull")})
+             QStringLiteral("gamma"), QStringLiteral("weibull"), QStringLiteral("binomial"), QStringLiteral("negative"),
+             QStringLiteral("normal_extended"), QStringLiteral("poisson_extended")})
         QVERIFY(!run.series(name).isEmpty());
 }
 

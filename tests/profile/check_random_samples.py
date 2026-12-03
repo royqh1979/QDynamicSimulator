@@ -52,9 +52,14 @@ def main(path):
         "random_exponential_output": lambda x: 1.0 - np.exp(-x),
         "random_gamma_output": lambda x: stats.gamma.cdf(x, 2.0, scale=1.0),
         "random_weibull_output": lambda x: 1.0 - np.exp(-np.power(x * math.gamma(1.5), 2.0)),
+        "random_normal_output": lambda x: stats.norm.cdf(x, loc=2.0, scale=1.0),
+        "random_binomial_output": lambda x: stats.binom.cdf(np.floor(x), 10, 0.3),
+        "random_negative_output": lambda x: stats.nbinom.cdf(np.floor(x) - 4, 4, 0.3),
+        "random_poisson_output": lambda x: stats.poisson.cdf(np.floor(x), 3.0),
     }
     for name, cdf in cases.items():
-        grouped = grouped_ks(rows[name], cdf, discrete=name == "poisson_output")
+        discrete = name in {"poisson_output", "random_binomial_output", "random_negative_output", "random_poisson_output"}
+        grouped = grouped_ks(rows[name], cdf, discrete=discrete)
         if name == "poisson_output":
             for value in range(8):
                 expected = np.exp(-3.0)
@@ -69,6 +74,9 @@ def main(path):
             chi = stats.chisquare(counts, probabilities * len(rows[name]))
             print(f"{name}: grouped_D={grouped:.12g} chi_square_p={chi.pvalue:.6g}")
             assert grouped < 0.02 and chi.pvalue > 0.01, name
+        elif discrete:
+            print(f"{name}: grouped_D={grouped:.12g}")
+            assert grouped < 0.02, name
         else:
             result = stats.kstest(rows[name], cdf, method="auto")
             print(f"{name}: scipy_D={result.statistic:.12g} grouped_D={grouped:.12g} p={result.pvalue:.6g}")

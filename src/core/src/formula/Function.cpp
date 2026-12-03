@@ -350,7 +350,11 @@ const FunctionSignature *findFunctionSignature(const QString &nameKey)
         {"random_exponential", {5, 5, Id::RandomExponential, State::None, true}},
         {"random_gamma", {6, 6, Id::RandomGamma, State::None, true}},
         {"random_uniform", {3, 3, Id::RandomUniform, State::None, true}},
-        {"random_weibull", {6, 6, Id::RandomWeibull, State::None, true}}
+        {"random_weibull", {6, 6, Id::RandomWeibull, State::None, true}},
+        {"random_binomial", {7, 7, Id::RandomBinomial, State::None, true}},
+        {"random_negative_binomial", {5, 5, Id::RandomNegativeBinomial, State::None, true}},
+        {"random_normal", {5, 5, Id::RandomNormal, State::None, true}},
+        {"random_poisson", {6, 6, Id::RandomPoisson, State::None, true}}
     };
     const auto found = signatures.find(nameKey);
     return found == signatures.end() ? nullptr : &found.value();
