@@ -47,6 +47,13 @@ target_link_libraries(test-depreciation PRIVATE QDS::IO Qt5::Test)
 add_test(NAME core-depreciation COMMAND test-depreciation)
 add_dependencies(all-test-targets test-depreciation)
 
+add_executable(test-irr
+    TestIrr.cpp
+)
+target_link_libraries(test-irr PRIVATE QDS::IO Qt5::Test)
+add_test(NAME core-irr COMMAND test-irr)
+add_dependencies(all-test-targets test-irr)
+
 add_executable(test-data-queries
     TestDataQueries.cpp
 )

@@ -45,7 +45,7 @@
 | DELAY BATCH / DELAY CONVEYOR | 均已实现：批次在制/backlog、传送带连续 Level、泄漏和整步/阶段推进 | 分别属于 QueueState/Conveyor，不是普通 Delay N |
 | DEPRECIATE BY SCHEDULE / STRAIGHTLINE | 已实现 [财期折旧](depreciation.md)：独立年龄层资产、财期累计、fs 偏移、数组/宏和整步滚动 | 不复用 NPV 单累计量或普通纯函数 |
 | NPV / NPVE | 已实现离散现金流和折现因子递推，复用 IntegratedStateNode 但不调用通用积分器 | accum 与 df 完整 DT 更新，当前输出保留 stream/factor 依赖 |
-| INTERNAL RATE OF RETURN | 保存全部现金流、财期聚合、求解与 `:NA:` | 需要独立历史/求解协议，不是普通纯函数 |
+| INTERNAL RATE OF RETURN | 已实现 [财期现金流历史与 NPV 求根](internal-rate-of-return.md)，含 NA、数组、宏和 RK 缓存 | 不检测多根，不是普通纯函数 |
 | QUEUE FIFO / QUEUE FIFO ATTRIB | 队列内容、年龄、属性、初始分布和输入/输出推进 | 独立 QueueState |
 | QUEUE AGE/ATTRIB 查询 | 读取队列年龄、属性、范围、均值、最老项和数量 | 查询必须读取同一 Run 的队列状态，不另建缓存副本 |
 

@@ -5,12 +5,14 @@
 #include "DependencyAnalysis.h"
 #include "FindZeroSolver.h"
 #include "../formula/Depreciation.h"
+#include "../formula/Irr.h"
 
 #include "../../../tests/profile/DelayTimer.h"
 #include "../../../tests/profile/AdvanceTimer.h"
 #include "../../../tests/profile/SimultaneousProfile.h"
 #include "../../../tests/profile/FindZeroProfile.h"
 #include "../../../tests/profile/DepreciationProfile.h"
+#include "../../../tests/profile/IrrProfile.h"
 
 #include <core/formula/Analysis.h>
 #include <core/formula/Function.h>
@@ -446,6 +448,11 @@ bool checkStatefulPlacement(const Formula &formula, EntityId owner, SimulationCo
         && (!call || (call->nameKey() != "depreciate_by_schedule"
             && call->nameKey() != "depreciate_straightline"))) {
         addIssue(result, owner, "DEPRECIATE must be the whole equation", "invalid-depreciation-placement", root->span());
+        return false;
+    }
+    if (hasCallNamed(root, QStringLiteral("internal_rate_of_return"))
+        && (!call || call->nameKey() != "internal_rate_of_return")) {
+        addIssue(result, owner, "INTERNAL RATE OF RETURN must be the whole equation", "invalid-irr-placement", root->span());
         return false;
     }
     if (hasGenericDelay(root)) {
@@ -1756,6 +1763,7 @@ std::optional<ModelIssue> evaluateScheduled(const SimulationFormulaRuntime &runt
     context.time = time;
     context.dt = dt;
     context.depreciationSampling = !restorePreviousTime;
+    context.irrSampling = !restorePreviousTime;
     selectSimulationState(resolved, target, delays, integrated, queues, conveyors);
     if (const auto issue = sampleDataValues(context, target))
         return issue;
@@ -1928,6 +1936,22 @@ std::optional<ModelIssue> advancePreviousValues(const SimulationFormulaRuntime &
             }
             return std::nullopt;
         });
+}
+
+std::optional<ModelIssue> advanceIrrs(const QVector<IrrPlan> &plans, QVector<IrrState> &states, double time, double dt)
+{
+    for (int index = 0; index < plans.size(); ++index) {
+        const IrrPlan &plan = plans[index];
+        if (index >= states.size() || states[index].elements.size() != static_cast<int>(plan.count))
+            return ModelIssue {plan.owner, IssueSeverity::Error, "Invalid INTERNAL RATE OF RETURN run state",
+                "simulation-evaluation", {}};
+        for (IrrElementState &element : states[index].elements) {
+            const QString error = advanceIrrElement(element, time, dt);
+            if (!error.isEmpty())
+                return ModelIssue {plan.owner, IssueSeverity::Error, error, "simulation-evaluation", plan.call->span()};
+        }
+    }
+    return std::nullopt;
 }
 
 std::optional<ModelIssue> advanceDepreciations(const QVector<DepreciationPlan> &plans,
@@ -2735,6 +2759,28 @@ private:
         return compiled;
     }
 
+    std::unique_ptr<FormulaNode> irr(const CallNode &node,
+        std::vector<std::unique_ptr<FormulaNode>> arguments)
+    {
+        const ExpandedVariable *owner = static_cast<const ExpandedModel &>(m_model).find(m_owner);
+        if (m_inElementEquation || (owner && owner->kind() == ElementKind::Stock)) {
+            addIssue(*m_result, m_owner, "INTERNAL RATE OF RETURN requires a whole non-Stock variable equation",
+                "invalid-irr-placement", node.span());
+            return nullptr;
+        }
+        const std::size_t state = m_plan.m_irrs.size();
+        auto compiled = std::make_unique<IrrNode>(node.nameKey(), state, std::move(arguments), node.span());
+        IrrPlan plan;
+        plan.owner = m_owner;
+        plan.call = compiled.get();
+        plan.ownerSlot = m_plan.m_stateSlots.value(m_owner);
+        plan.count = m_arrayCount;
+        plan.dimensions = m_dimensions;
+        plan.shape = m_shape;
+        m_plan.m_irrs.push_back(std::move(plan));
+        return compiled;
+    }
+
     std::unique_ptr<FormulaNode> dataQuery(const CallNode &node, const FunctionSignature &signature)
     {
         if (node.outputCount() != 0) {
@@ -2816,6 +2862,8 @@ private:
         }
         if (signature && signature->stateKind != FunctionStateKind::None) {
             const FunctionId id = signature->id;
+            if (signature->stateKind == FunctionStateKind::Irr)
+                return irr(node, std::move(arguments));
             if (signature->stateKind == FunctionStateKind::Depreciation) {
                 return depreciation(node, id == FunctionId::DepreciateBySchedule
                     ? DepreciationKind::BySchedule : DepreciationKind::Straightline, std::move(arguments));
@@ -3727,6 +3775,8 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
     QVector<IntegratedStatePlan> integratedStatePlans = m_plan.m_integratedStates;
     QVector<DepreciationPlan> depreciationPlans = m_plan.m_depreciations;
     QVector<DepreciationState> depreciationState(m_plan.m_depreciations.size());
+    QVector<IrrPlan> irrPlans = m_plan.m_irrs;
+    QVector<IrrState> irrState(m_plan.m_irrs.size());
     QVector<SimultaneousRunState> simultaneousState(m_plan.m_simultaneousGroups.size());
     QVector<FindZeroRunState> findZeroState(m_plan.m_findZeroGroups.size());
     if (m_plan.settings().integrationMethod() == IntegrationMethod::RungeKutta4) {
@@ -3784,6 +3834,8 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
     context.integratedStatePlans = &integratedStatePlans;
     context.depreciationPlans = &depreciationPlans;
     context.depreciationStates = &depreciationState;
+    context.irrPlans = &irrPlans;
+    context.irrStates = &irrState;
     context.arrayShiftPlans = &arrayShiftPlans;
     context.arrayShiftOutputs = &arrayShiftOutputs;
     context.integratedStateValues = &integratedState.values;
@@ -4109,6 +4161,8 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
         context.time = currentTime;
         context.dt = dt;
         selectSimulationState(resolved, values, delayState, integratedState, nextQueues, nextConveyors);
+        if (const auto issue = advanceIrrs(irrPlans, irrState, currentTime, dt))
+            return failEvaluation(std::move(run), *issue, evaluationTime);
         if (const auto issue = advanceDepreciations(depreciationPlans, depreciationState, currentTime, dt))
             return failEvaluation(std::move(run), *issue, evaluationTime);
         if (const auto issue = advanceNetPresentValues(formulaRuntime, integratedStatePlans, nextIntegrated, dt))

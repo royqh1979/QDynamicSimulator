@@ -274,6 +274,7 @@ const FunctionSignature *findFunctionSignature(const QString &nameKey)
         {"npve", {4, 4, Id::Npve, State::IntegratedState, true, 0, false, netPresentValueDependency}},
         {"depreciate_by_schedule", {5, 5, Id::DepreciateBySchedule, State::Depreciation, true, 0, false, depreciateScheduleDependency}},
         {"depreciate_straightline", {4, 4, Id::DepreciateStraightline, State::Depreciation, true, 0, false, depreciateStraightlineDependency}},
+        {"internal_rate_of_return", {4, 4, Id::InternalRateOfReturn, State::Irr, true, 0, false, depreciateStraightlineDependency}},
         {"pulse", {2, 3, Id::Pulse, State::None, true}},
         {"vensim_pulse", {2, 2, Id::VensimPulse, State::None, true}},
         {"pulse_train", {4, 4, Id::PulseTrain, State::None, true}},

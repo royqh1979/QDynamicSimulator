@@ -331,6 +331,21 @@ private:
     std::optional<StateSlot> m_initialSlot;
 };
 
+class IrrNode final : public BoundCallNode
+{
+public:
+    IrrNode(QString nameKey, std::size_t state, std::vector<std::unique_ptr<FormulaNode>> arguments, SourceSpan span)
+        : BoundCallNode(CallTargetKind::Builtin, FunctionStateKind::Irr, std::move(nameKey), std::move(arguments), span)
+        , m_state(state)
+    {
+    }
+
+    std::size_t state() const { return m_state; }
+
+private:
+    std::size_t m_state = 0;
+};
+
 class CompiledFormula
 {
 public:

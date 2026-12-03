@@ -426,6 +426,7 @@ QString normalizeExpression(const QString &expression, const QVector<Symbol> &sy
                 {QStringLiteral("FIND ZERO"), QStringLiteral("find_zero")},
                 {QStringLiteral("DEPRECIATE BY SCHEDULE"), QStringLiteral("depreciate_by_schedule")},
                 {QStringLiteral("DEPRECIATE STRAIGHTLINE"), QStringLiteral("depreciate_straightline")},
+                {QStringLiteral("INTERNAL RATE OF RETURN"), QStringLiteral("internal_rate_of_return")},
                 {QStringLiteral("ALLOCATE BY PRIORITY"), QStringLiteral("allocate_by_priority")},
                 {QStringLiteral("ALLOCATE AVAILABLE"), QStringLiteral("allocate_available")},
                 {QStringLiteral("ALLOC P"), QStringLiteral("alloc_p")},

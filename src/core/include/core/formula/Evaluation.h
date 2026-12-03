@@ -151,6 +151,35 @@ struct DepreciationState {
     QVector<DepreciationElementState> elements;
 };
 
+class IrrNode;
+
+struct IrrPlan {
+    EntityId owner = 0;
+    const IrrNode *call = nullptr;
+    StateSlot ownerSlot = 0;
+    std::size_t count = 1;
+    QVector<QString> dimensions;
+    QVector<std::size_t> shape;
+};
+
+struct IrrElementState {
+    QVector<double> fiscalCash;
+    double fiscalPeriod = 0.0;
+    double initialAmount = 0.0;
+    double initialTime = 0.0;
+    double anchorTime = 0.0;
+    double nextBoundary = 0.0;
+    double currentCash = 0.0;
+    double input = 0.0;
+    double output = 0.0;
+    bool initialized = false;
+    bool outputValid = false;
+};
+
+struct IrrState {
+    QVector<IrrElementState> elements;
+};
+
 class ArrayShiftNode;
 
 struct ArrayShiftPlan {
@@ -270,6 +299,7 @@ struct EvaluationContext {
     bool simultaneousIteration = false;
     bool findZeroIteration = false;
     bool depreciationSampling = false;
+    bool irrSampling = false;
     int simultaneousGroup = -1;
     const std::function<bool()> *cancelled = nullptr;
     int combinedDelayState = -1;
@@ -301,6 +331,8 @@ struct EvaluationContext {
     QVector<IntegratedStatePlan> *integratedStatePlans = nullptr;
     QVector<DepreciationPlan> *depreciationPlans = nullptr;
     QVector<DepreciationState> *depreciationStates = nullptr;
+    QVector<IrrPlan> *irrPlans = nullptr;
+    QVector<IrrState> *irrStates = nullptr;
     QVector<ArrayShiftPlan> *arrayShiftPlans = nullptr;
     QVector<double> *arrayShiftOutputs = nullptr;
     QVector<double> *integratedStateValues = nullptr;
