@@ -713,7 +713,7 @@ void MainWindow::showCompilationIssues(const QVector<qds::core::ModelIssue> &iss
         const auto *element = dynamic_cast<const qds::core::ModelElement *>(m_controller->document().find(issue.entityId));
         const QString name = element ? element->displayName() : tr("Model");
         auto *item = new QListWidgetItem(tr("%1: %2").arg(name, issue.message), m_issueList);
-        item->setData(Qt::UserRole, issue.entityId);
+        item->setData(Qt::UserRole, static_cast<qulonglong>(issue.entityId));
     }
     if (!issues.isEmpty()) {
         m_issueList->setCurrentRow(0);
