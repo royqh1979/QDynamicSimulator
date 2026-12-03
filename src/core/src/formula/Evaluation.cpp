@@ -1801,6 +1801,32 @@ private:
         });
     }
 
+    EvaluationResult lookupSlope(const LookupCallNode &node)
+    {
+        EvaluationResult input = evaluate(node.argument(1));
+        EvaluationResult mode = evaluate(node.argument(2));
+        if (!input.value)
+            return input;
+        if (!mode.value)
+            return mode;
+        const auto *modeArray = std::get_if<ArrayValue>(&*mode.value);
+        if (modeArray) {
+            for (const double value : modeArray->values()) {
+                if (!isMissingValue(value) && (!std::isfinite(value) || (value != -1.0 && value != 0.0 && value != 1.0)))
+                    return failure(&node, "LOOKUP SLOPE mode must be -1, 0 or 1");
+            }
+        } else {
+            const double value = *std::get_if<double>(&*mode.value);
+            if (!isMissingValue(value) && (!std::isfinite(value) || (value != -1.0 && value != 0.0 && value != 1.0)))
+                return failure(&node, "LOOKUP SLOPE mode must be -1, 0 or 1");
+        }
+        return elementwise(*input.value, *mode.value, node, [&node](double value, double modeValue) {
+            if (isMissingValue(value) || isMissingValue(modeValue))
+                return missingValue();
+            return node.lookup()->slope(value, static_cast<int>(modeValue));
+        }, true);
+    }
+
     EvaluationResult mappedResult(const FormulaNode &node, double value)
     {
         return success(value);
@@ -2046,6 +2072,12 @@ private:
                 }, 1);
             case FunctionId::LookupArea:
                 return lookupArea(lookupCall);
+            case FunctionId::LookupInvert:
+                return lookup(lookupCall, [&lookupCall](double value) -> std::optional<double> {
+                    return lookupCall.lookup()->invert(value);
+                }, 1);
+            case FunctionId::LookupSlope:
+                return lookupSlope(lookupCall);
             default:
                 return failure(&node, "Unsupported Lookup operation: " + node.nameKey());
             }

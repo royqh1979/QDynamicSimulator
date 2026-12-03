@@ -479,6 +479,35 @@ int main(int argc, char **argv)
             << QString::number(elapsedNs / double(iterations), 'f', 3) << ','
             << QString::number(checksum / iterations, 'g', 17) << ",\n";
     }
+    Document lookupNaDocument;
+    const EntityId lookupNa = lookupNaDocument.createLookup();
+    lookupNaDocument.setLookup(lookupNa,
+        LookupDefinition::create({0.0, 1.0, 2.0}, {1.0, 1.0, 2.0}, LookupKind::Continuous));
+    const EntityId lookupNaOutput = lookupNaDocument.createVariable(ElementKind::Variable);
+    lookupNaDocument.rename(lookupNaOutput, "output");
+    lookupNaDocument.setEquation(lookupNaOutput, "lookup_invert(Lookup1,1) + lookup_slope(Lookup1,1.5,0)");
+    lookupNaDocument.setSimulationSettings({0.0, 0.0, 1.0, 1.0});
+    const SimulationCompileResult lookupNaCompiled = compileSimulation(lookupNaDocument);
+    if (!lookupNaCompiled.plan)
+        return 59;
+    {
+        QElapsedTimer timer;
+        timer.start();
+        double checksum = 0.0;
+        for (int iteration = 0; iteration < iterations; ++iteration) {
+            const SimulationRun run = SimulationRunner(*lookupNaCompiled.plan).run();
+            if (run.status() != SimulationRunStatus::Completed)
+                return 60;
+            checksum += run.series("output").front();
+        }
+        const qint64 elapsedNs = timer.nsecsElapsed();
+        if (std::abs(checksum / iterations - 1.0) > 1e-9)
+            return 61;
+        out << "lookup_na_operations," << iterations << ',' << arraySize << ','
+            << QString::number(elapsedNs / 1e6, 'f', 6) << ','
+            << QString::number(elapsedNs / double(iterations), 'f', 3) << ','
+            << QString::number(checksum / iterations, 'g', 17) << ",\n";
+    }
     const auto profileVector = [&](const QString &name, const Formula &formula, double expected, int expectedReads) {
         const int readsBefore = inputReads;
         QElapsedTimer timer;

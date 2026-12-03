@@ -54,7 +54,7 @@
 以下功能依赖尚未完成的 Data/NA/外部输入协议，不能先做成普通数值函数：
 
 - X IF MISSING：已实现 Data 叶节点替换、全缺失 NA 和单引用原序列保留，不作为普通 IF 使用。
-- LOOKUP INVERT、LOOKUP SLOPE：需要 `:NA:` 表示域外或重复点无有效结果，不能映射为普通 NaN/失败。
+- LOOKUP INVERT、LOOKUP SLOPE：已实现首个反解、分段/顶点斜率、三种域外 mode 和 `:NA:`，见 [Lookup 设计](lookup.md)。
 - TIME SHIFT、CUMULATE/CUMULATEF：已实现 DataSeries 变换，属于 DataCompiler，不是 PREVIOUS/Delay。
 - GET DATA AT TIME/BETWEEN TIMES 和 FIRST/LAST/TOTAL POINTS、MIN/MAX/MEAN/MEDIAN/STDV：标量原始/派生 Data 查询已实现；数组语义另行审计。
 - GET DIRECT DATA：标量 CSV/TAB/TXT 编译期加载已实现，含完整 CSV、路径、取消、去重和 Plan/Run 隔离；数组另行审计，DAT 使用独立导入 API 而非 DIRECT 参数。
