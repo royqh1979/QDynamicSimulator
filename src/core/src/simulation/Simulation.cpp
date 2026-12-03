@@ -4,11 +4,13 @@
 #include "../ExpandedFormulaOptimizer.h"
 #include "DependencyAnalysis.h"
 #include "FindZeroSolver.h"
+#include "../formula/Depreciation.h"
 
 #include "../../../tests/profile/DelayTimer.h"
 #include "../../../tests/profile/AdvanceTimer.h"
 #include "../../../tests/profile/SimultaneousProfile.h"
 #include "../../../tests/profile/FindZeroProfile.h"
+#include "../../../tests/profile/DepreciationProfile.h"
 
 #include <core/formula/Analysis.h>
 #include <core/formula/Function.h>
@@ -437,6 +439,13 @@ bool checkStatefulPlacement(const Formula &formula, EntityId owner, SimulationCo
     }
     if (hasCallNamed(root, QStringLiteral("find_zero")) && (!call || call->nameKey() != "find_zero")) {
         addIssue(result, owner, "FIND ZERO must be the whole equation", "invalid-find-zero-placement", root->span());
+        return false;
+    }
+    if ((hasCallNamed(root, QStringLiteral("depreciate_by_schedule"))
+            || hasCallNamed(root, QStringLiteral("depreciate_straightline")))
+        && (!call || (call->nameKey() != "depreciate_by_schedule"
+            && call->nameKey() != "depreciate_straightline"))) {
+        addIssue(result, owner, "DEPRECIATE must be the whole equation", "invalid-depreciation-placement", root->span());
         return false;
     }
     if (hasGenericDelay(root)) {
@@ -1746,6 +1755,7 @@ std::optional<ModelIssue> evaluateScheduled(const SimulationFormulaRuntime &runt
     evaluationTime = time;
     context.time = time;
     context.dt = dt;
+    context.depreciationSampling = !restorePreviousTime;
     selectSimulationState(resolved, target, delays, integrated, queues, conveyors);
     if (const auto issue = sampleDataValues(context, target))
         return issue;
@@ -1918,6 +1928,23 @@ std::optional<ModelIssue> advancePreviousValues(const SimulationFormulaRuntime &
             }
             return std::nullopt;
         });
+}
+
+std::optional<ModelIssue> advanceDepreciations(const QVector<DepreciationPlan> &plans,
+    QVector<DepreciationState> &states, double time, double dt)
+{
+    for (int index = 0; index < plans.size(); ++index) {
+        const DepreciationPlan &plan = plans[index];
+        if (index >= states.size() || states[index].elements.size() != static_cast<int>(plan.count))
+            return ModelIssue {plan.owner, IssueSeverity::Error, "Invalid DEPRECIATE run state",
+                "simulation-evaluation", {}};
+        for (DepreciationElementState &element : states[index].elements) {
+            const QString error = advanceDepreciationElement(element, time, dt);
+            if (!error.isEmpty())
+                return ModelIssue {plan.owner, IssueSeverity::Error, error, "simulation-evaluation", plan.call->span()};
+        }
+    }
+    return std::nullopt;
 }
 
 std::optional<ModelIssue> advanceNetPresentValues(const SimulationFormulaRuntime &runtime,
@@ -2636,6 +2663,78 @@ private:
         return compiled;
     }
 
+    std::optional<StateSlot> depreciationArraySlot(const FormulaNode *node)
+    {
+        if (!node || node->kind() != FormulaNodeKind::Subscript)
+            return std::nullopt;
+        const auto *subscript = static_cast<const SubscriptNode *>(node);
+        if (subscript->indexCount() != 1)
+            return std::nullopt;
+        const FormulaNode *index = subscript->index(0);
+        bool first = index->kind() == FormulaNodeKind::Number
+            && static_cast<const NumberNode *>(index)->value() == 1.0;
+        if (index->kind() == FormulaNodeKind::DimensionPosition)
+            first = static_cast<const DimensionPositionNode *>(index)->position() == 1;
+        if (index->kind() == FormulaNodeKind::Reference) {
+            const QString name = static_cast<const ReferenceNode *>(index)->nameKey();
+            const int separator = name.indexOf('.');
+            const Dimension *dimension = separator > 0 ? m_model.findDimension(name.left(separator)) : nullptr;
+            const DimensionElement *element = dimension ? dimension->findElement(name.mid(separator + 1)) : nullptr;
+            first = dimension && element && element == &dimension->elements.front();
+        }
+        if (!first)
+            return std::nullopt;
+        const FormulaNode *target = subscript->target();
+        if (!target || target->kind() != FormulaNodeKind::Reference)
+            return std::nullopt;
+        const auto *reference = static_cast<const ReferenceNode *>(target);
+        const ExpandedVariable *model = m_model.findByName(reference->nameKey());
+        return model ? std::optional<StateSlot>(m_plan.m_stateSlots.value(model->id())) : std::nullopt;
+    }
+
+    std::unique_ptr<FormulaNode> depreciation(const CallNode &node, DepreciationKind kind,
+        std::vector<std::unique_ptr<FormulaNode>> arguments)
+    {
+        const ExpandedVariable *owner = static_cast<const ExpandedModel &>(m_model).find(m_owner);
+        if (m_inElementEquation || (owner && owner->kind() == ElementKind::Stock)) {
+            addIssue(*m_result, m_owner, "DEPRECIATE requires a whole non-Stock variable equation",
+                "invalid-depreciation-placement", node.span());
+            return nullptr;
+        }
+        std::optional<StateSlot> scheduleSlot;
+        std::optional<StateSlot> initialSlot;
+        if (kind == DepreciationKind::BySchedule) {
+            scheduleSlot = depreciationArraySlot(node.argument(1));
+            initialSlot = depreciationArraySlot(node.argument(2));
+            const FormulaNode *initial = node.argument(2);
+            if (!scheduleSlot || (!initialSlot && initial->kind() != FormulaNodeKind::Reference)) {
+                addIssue(*m_result, m_owner, "DEPRECIATE BY SCHEDULE requires schedule and initial variable references",
+                    "invalid-depreciation-schedule", node.span());
+                return nullptr;
+            }
+            if (!initialSlot) {
+                const auto *reference = static_cast<const ReferenceNode *>(initial);
+                if (!m_model.findByName(reference->nameKey())) {
+                    addIssue(*m_result, m_owner, "DEPRECIATE initial variable is undefined",
+                        "invalid-depreciation-schedule", initial->span());
+                    return nullptr;
+                }
+            }
+        }
+        const std::size_t state = m_plan.m_depreciations.size();
+        auto compiled = std::make_unique<DepreciationNode>(node.nameKey(), kind, state, scheduleSlot, initialSlot,
+            std::move(arguments), node.span());
+        DepreciationPlan plan;
+        plan.owner = m_owner;
+        plan.call = compiled.get();
+        plan.ownerSlot = m_plan.m_stateSlots.value(m_owner);
+        plan.count = m_arrayCount;
+        plan.dimensions = m_dimensions;
+        plan.shape = m_shape;
+        m_plan.m_depreciations.push_back(std::move(plan));
+        return compiled;
+    }
+
     std::unique_ptr<FormulaNode> dataQuery(const CallNode &node, const FunctionSignature &signature)
     {
         if (node.outputCount() != 0) {
@@ -2717,6 +2816,10 @@ private:
         }
         if (signature && signature->stateKind != FunctionStateKind::None) {
             const FunctionId id = signature->id;
+            if (signature->stateKind == FunctionStateKind::Depreciation) {
+                return depreciation(node, id == FunctionId::DepreciateBySchedule
+                    ? DepreciationKind::BySchedule : DepreciationKind::Straightline, std::move(arguments));
+            }
             if (signature->stateKind == FunctionStateKind::FindZero)
                 return findZero(node, std::move(arguments));
             if (signature->stateKind == FunctionStateKind::Simultaneous)
@@ -3622,6 +3725,8 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
     QVector<ArrayShiftPlan> arrayShiftPlans = m_plan.m_arrayShifts;
     QVector<CachedValuePlan> cachedValuePlans = m_plan.m_cachedValues;
     QVector<IntegratedStatePlan> integratedStatePlans = m_plan.m_integratedStates;
+    QVector<DepreciationPlan> depreciationPlans = m_plan.m_depreciations;
+    QVector<DepreciationState> depreciationState(m_plan.m_depreciations.size());
     QVector<SimultaneousRunState> simultaneousState(m_plan.m_simultaneousGroups.size());
     QVector<FindZeroRunState> findZeroState(m_plan.m_findZeroGroups.size());
     if (m_plan.settings().integrationMethod() == IntegrationMethod::RungeKutta4) {
@@ -3677,6 +3782,8 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
     context.cachedValues = &cachedValueState.values;
     context.cachedValueInitialized = &cachedValueState.initialized;
     context.integratedStatePlans = &integratedStatePlans;
+    context.depreciationPlans = &depreciationPlans;
+    context.depreciationStates = &depreciationState;
     context.arrayShiftPlans = &arrayShiftPlans;
     context.arrayShiftOutputs = &arrayShiftOutputs;
     context.integratedStateValues = &integratedState.values;
@@ -4002,6 +4109,8 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
         context.time = currentTime;
         context.dt = dt;
         selectSimulationState(resolved, values, delayState, integratedState, nextQueues, nextConveyors);
+        if (const auto issue = advanceDepreciations(depreciationPlans, depreciationState, currentTime, dt))
+            return failEvaluation(std::move(run), *issue, evaluationTime);
         if (const auto issue = advanceNetPresentValues(formulaRuntime, integratedStatePlans, nextIntegrated, dt))
             return failEvaluation(std::move(run), *issue, evaluationTime);
         QDS_ADVANCE_PROFILE_PHASE(qds_advance_profile::Phase::Previous);

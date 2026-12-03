@@ -71,6 +71,7 @@ void TestAnalysis::functionSignatures()
         " + LOOKUP_EXTRAPOLATE(Variable1, 1) + LOOKUP_FORWARD(Variable1, 1) + LOOKUP_BACKWARD(Variable1, 1)"
         " + LOOKUP_AREA(Variable1, 0, 1) + VECTOR_ELM_MAP(Variable1, 0) + VECTOR_LOOKUP(Variable1, 0, 0, 1, 0)"
         " + FIND_ZERO(Variable1, Variable1, Variable1, Variable1, 1, 0, 0.1, 10,0)"
+        " + DEPRECIATE_BY_SCHEDULE(Variable1, Variable1, Variable1, 10,0) + DEPRECIATE_STRAIGHTLINE(Variable1, 10,1,0)"
         " + VECTOR_SELECT(Variable1, Variable1, 0, 0, 0) + VECTOR_SORT_ORDER(Variable1, 1)"
         " + VECTOR_RANK(Variable1, 1) + VECTOR_REORDER(Variable1, Variable1) + INVERT_MATRIX(Variable1, 2)"
         " + ALLOCATE_BY_PRIORITY(Variable1, Variable1, 1, 1, 1) + ALLOCATE_AVAILABLE(Variable1, Variable1, 1)"
@@ -93,7 +94,7 @@ void TestAnalysis::functionSignatures()
     const QVector<QString> invalidCalls {
         "POISSON()", "POISSON(1, 2, 3)", "RANK(Variable1)", "RANK(Variable1, 1, 2, 3)",
         "ABS()", "ABS(1, 2)", "GAMMA_LN()", "GAMMA_LN(1, 2)", "INTEGER()", "INTEGER(1, 2)", "QUANTUM(1)", "QUANTUM(1, 2, 3)", "PROD()", "ELMCOUNT()", "VMAX()", "VMIN(1, 2)", "LOOKUP_EXTRAPOLATE(1)", "LOOKUP_FORWARD(1)",
-        "LOOKUP_BACKWARD(1)", "LOOKUP_AREA(1, 2)", "FIND_ZERO(1,2,3,4,5,6,7,8)", "FIND_ZERO(1,2,3,4,5,6,7,8,9,10)", "VECTOR_ELM_MAP(1)", "VECTOR_ELM_MAP(1, 2, 3)",
+        "LOOKUP_BACKWARD(1)", "LOOKUP_AREA(1, 2)", "DEPRECIATE_BY_SCHEDULE(1,2,3,4)", "DEPRECIATE_BY_SCHEDULE(1,2,3,4,5,6)", "DEPRECIATE_STRAIGHTLINE(1,2,3)", "DEPRECIATE_STRAIGHTLINE(1,2,3,4,5)", "FIND_ZERO(1,2,3,4,5,6,7,8)", "FIND_ZERO(1,2,3,4,5,6,7,8,9,10)", "VECTOR_ELM_MAP(1)", "VECTOR_ELM_MAP(1, 2, 3)",
         "VECTOR_LOOKUP(1, 2, 3, 4)", "VECTOR_LOOKUP(1, 2, 3, 4, 5, 6)", "VECTOR_SELECT(1, 2, 3, 4)",
         "VECTOR_SELECT(1, 2, 3, 4, 5, 6)", "VECTOR_SORT_ORDER(1)", "VECTOR_SORT_ORDER(1, 2, 3)",
         "VECTOR_RANK(1)", "VECTOR_RANK(1, 2, 3)", "VECTOR_REORDER(1)", "VECTOR_REORDER(1, 2, 3)",

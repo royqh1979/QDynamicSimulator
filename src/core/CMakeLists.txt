@@ -35,6 +35,8 @@ add_library(qds-core STATIC
     src/ExpandedFormulaOptimizer.h
     src/formula/Allocation.cpp
     src/formula/Analysis.cpp
+    src/formula/Depreciation.cpp
+    src/formula/Depreciation.h
     src/formula/Evaluation.cpp
     src/formula/Formula.cpp
     src/formula/Function.cpp

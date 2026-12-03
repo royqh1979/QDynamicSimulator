@@ -35,6 +35,7 @@ M1 先交付 SFD 建模、方程编辑、Euler/RK4、折线图和文件保存，
 - [线性代数与 Eigen 设计](linear-algebra.md)：固定 Eigen 子模块、Core 私有依赖、矩阵边界、行主序批处理和 INVERT MATRIX 迁移。
 - [简单 Vensim 函数协议](simple-vensim-functions.md)：POWER、MODULO、SUPPLY AT PRICE 的纯函数语义、运算符边界及统一验证。
 - [NPV / NPVE 离散状态协议](npv.md)：现金流与折现因子的完整 DT 递推、当前输出和分阶段验证。
+- [DEPRECIATE 财期折旧设计](depreciation.md)：年龄层资产、schedule 归一化、财期投资归并、边界滚动和完整 DT 提交。
 - [Lookup 模型与求解器设计](lookup.md)：不可变 X–Y 定义、独立/内联 Lookup、插值/外推、编译求值与持久化。
 - [分配函数设计](allocation.md)：ALLOCATE BY PRIORITY 的批维映射、优先级分段分配和只读执行协议。
 - [纯时间输入函数设计](time-functions.md)：STEP/PULSE/PULSE TRAIN/RAMP、测试输入冻结、数组广播及参考验证。

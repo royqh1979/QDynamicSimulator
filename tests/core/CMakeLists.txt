@@ -40,6 +40,13 @@ target_link_libraries(test-find-zero PRIVATE QDS::IO Qt5::Test)
 add_test(NAME core-find-zero COMMAND test-find-zero)
 add_dependencies(all-test-targets test-find-zero)
 
+add_executable(test-depreciation
+    TestDepreciation.cpp
+)
+target_link_libraries(test-depreciation PRIVATE QDS::IO Qt5::Test)
+add_test(NAME core-depreciation COMMAND test-depreciation)
+add_dependencies(all-test-targets test-depreciation)
+
 add_executable(test-data-queries
     TestDataQueries.cpp
 )
