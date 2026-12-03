@@ -26,6 +26,8 @@ add_library(qds-core STATIC
     include/core/Validation.h
     include/core/Value.h
     src/Data.cpp
+    src/DataCompiler.cpp
+    src/DataCompiler.h
     src/Diagram.cpp
     src/Dimension.cpp
     src/Document.cpp

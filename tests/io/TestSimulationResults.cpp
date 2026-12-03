@@ -345,6 +345,10 @@ void TestSimulationResults::dataModel()
     QVERIFY(scalarSeries);
     QVERIFY(document.setRawSeries(scalar, *scalarSeries));
     QVERIFY(document.setDataInterpolationMode(scalar, DataInterpolationMode::Raw));
+    const EntityId derived = document.createVariable(ElementKind::Data);
+    document.rename(derived, "derived_data");
+    document.setDimensions(derived, {"N"});
+    document.setEquation(derived, "array_data * 2");
     document.setSimulationSettings({0.0, 1.0, 1.0, 1.0});
 
     QString error;
@@ -376,6 +380,8 @@ void TestSimulationResults::dataModel()
     QCOMPARE(run.status(), SimulationRunStatus::Completed);
     QCOMPARE(run.arraySeries("array_data")[0].values(), (QVector<double> {1.0, 2.0}));
     QCOMPARE(run.arraySeries("array_data")[1].values(), (QVector<double> {3.0, 4.0}));
+    QCOMPARE(run.arraySeries("derived_data")[0].values(), (QVector<double> {2.0, 4.0}));
+    QCOMPARE(run.arraySeries("derived_data")[1].values(), (QVector<double> {6.0, 8.0}));
     QCOMPARE(run.series("scalar_data")[0], 5.0);
     QCOMPARE(run.series("scalar_data")[1], missingValue());
     QTemporaryDir directory;

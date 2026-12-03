@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- 新增派生 DataCompiler：独立 Data-only DAG 和样本时间并集，支持普通派生公式、数组、缺失传播、X IF MISSING、TIME SHIFT、CUMULATE/CUMULATEF，并与 QDS 往返和现有 DataPlan/Run 集成。
 - 新增独立 DataVariable 和原始 DataSeries：支持 Interpolate、Hold Backward、Look Forward、Raw 四种取数、数组、NA、Euler/RK4、Run 隔离及画布投影；QDS 无损保存，MDL 支持 `:=` 和取数关键字，含 Data 的 XMILE 导出明确拒绝；派生 Data 和外部文件加载留待后续阶段。
 - 新增 Vensim `:NA:` 基础协议：使用官方 `-2^109` 哨兵并与普通 NaN 区分，支持等值判断和 IF、QDS 数值往返、Run 历史及图表/表格缺失值展示；未定义运算和 NA 数组广播明确报错，通过 SDXorg Vensim 输出验证。
 - 新增 NPV/NPVE：现金流累计与折现因子按完整 DT 离散递推，不调用通用积分器；支持变折现率、数组、宏、Euler/RK4、短末步和 QDS，使用官方方程逐项验证，基础 INTEG profile 无超过 3% 回退。

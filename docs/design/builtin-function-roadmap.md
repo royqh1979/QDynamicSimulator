@@ -53,9 +53,9 @@
 
 以下功能依赖尚未完成的 Data/NA/外部输入协议，不能先做成普通数值函数：
 
-- X IF MISSING：需要 `:NA:` 与 Data 传播规则，不是普通 IF 的等价替换。
+- X IF MISSING：已实现 Data 叶节点替换、全缺失 NA 和单引用原序列保留，不作为普通 IF 使用。
 - LOOKUP INVERT、LOOKUP SLOPE：需要 `:NA:` 表示域外或重复点无有效结果，不能映射为普通 NaN/失败。
-- TIME SHIFT、CUMULATE/CUMULATEF：产生或变换数据时间序列，属于 DataSeries，不是 PREVIOUS/Delay。
+- TIME SHIFT、CUMULATE/CUMULATEF：已实现 DataSeries 变换，属于 DataCompiler，不是 PREVIOUS/Delay。
 - GET DATA AT TIME/BETWEEN TIMES、GET DATA 统计、GET DIRECT/VDF/XLS CONSTANTS/DATA/LOOKUPS/SUBSCRIPT、GET TIME VALUE：需要外部资源、时间点、缓存所有权和错误协议。
 - TIME BASE 与 datetime 函数：需要日期时间映射及值类型审查，不能默认都是当前 double 公式。
 - GAME：需要 Gaming/交互输入会话，不是普通无状态函数。
@@ -124,7 +124,7 @@ FIND ZERO、SIMULTANEOUS、财务状态、外部 Data/NA、Reality Check、GAME/
 
 ### 阶段 4：Data 与外部资源前置
 
-按 [Data 与 NA 目标设计](data-and-na.md) 依次实现 NA 基础、DataVariable 与原始序列、派生 Data、NA 相关现有函数，再推进外部 GET、TIME BASE/datetime。GAME/MESSAGE 分别需要交互和诊断输出协议，不因注册成功就视为可运行。
+按 [Data 与 NA 目标设计](data-and-na.md)，NA 基础、DataVariable、原始序列和派生 Data 已完成。后续先审计 NA 相关现有函数，再推进外部 GET、TIME BASE/datetime。GAME/MESSAGE 分别需要交互和诊断输出协议，不因注册成功就视为可运行。
 
 ### 阶段 5：专用求解器和扩展库
 

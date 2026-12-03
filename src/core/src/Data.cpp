@@ -13,12 +13,6 @@ bool validArraySample(const ArrayValue &array)
         && ArrayStorage::elementCount(array.shape()) == array.values().size();
 }
 
-bool available(const Value &value)
-{
-    const auto *scalar = std::get_if<double>(&value);
-    return !scalar || !isMissingValue(*scalar);
-}
-
 Value interpolate(const Value &left, const Value &right, double leftTime, double rightTime, double time)
 {
     if (rightTime == leftTime)
@@ -38,6 +32,12 @@ Value interpolate(const Value &left, const Value &right, double leftTime, double
 
 } // namespace
 
+bool isAvailableData(const Value &value)
+{
+    const auto *scalar = std::get_if<double>(&value);
+    return !scalar || !isMissingValue(*scalar);
+}
+
 std::optional<DataSeries> DataSeries::create(QVector<double> times, QVector<Value> values)
 {
     if (times.size() != values.size())
@@ -47,7 +47,7 @@ std::optional<DataSeries> DataSeries::create(QVector<double> times, QVector<Valu
     for (int index = 0; index < times.size(); ++index) {
         if (!std::isfinite(times[index]) || (index > 0 && times[index] <= times[index - 1]))
             return std::nullopt;
-        if (!available(values[index]))
+        if (!isAvailableData(values[index]))
             continue;
         if (const auto *array = std::get_if<ArrayValue>(&values[index])) {
             if (!validArraySample(*array) || hasScalar)
@@ -70,7 +70,7 @@ Value sampleData(const DataSeries &series, DataInterpolationMode mode, double ti
     const int upperIndex = static_cast<int>(upper - series.times().begin());
     if (upperIndex < series.size() && *upper == time) {
         const Value &value = series.values()[upperIndex];
-        if (available(value))
+        if (isAvailableData(value))
             return value;
         if (mode == DataInterpolationMode::Raw)
             return missingValue();
@@ -79,10 +79,10 @@ Value sampleData(const DataSeries &series, DataInterpolationMode mode, double ti
         return missingValue();
 
     int left = upperIndex - 1;
-    while (left >= 0 && !available(series.values()[left]))
+    while (left >= 0 && !isAvailableData(series.values()[left]))
         --left;
     int right = upperIndex;
-    while (right < series.size() && !available(series.values()[right]))
+    while (right < series.size() && !isAvailableData(series.values()[right]))
         ++right;
     if (mode == DataInterpolationMode::HoldBackward) {
         if (left >= 0)

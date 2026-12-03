@@ -41,6 +41,7 @@ private:
     QVector<Value> m_values;
 };
 
+bool isAvailableData(const Value &value);
 Value sampleData(const DataSeries &series, DataInterpolationMode mode, double time);
 
 } // namespace qds::core
