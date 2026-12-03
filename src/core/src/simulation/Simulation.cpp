@@ -2030,7 +2030,7 @@ std::optional<ModelIssue> advanceQueues(const SimulationFormulaRuntime &runtime,
                 const auto inputValue = evaluatedScalar(input, dimensions, indices, plan.owner, issue);
                 if (!inputValue)
                     return issue;
-                if (!queues.initialized.at(plan.base + flat) || !std::isfinite(*inputValue))
+                if (!queues.initialized.at(plan.base + flat) || !std::isfinite(*inputValue) || isMissingValue(*inputValue))
                     return ModelIssue {plan.owner, IssueSeverity::Error, "Invalid DELAY BATCH input",
                         "simulation-evaluation", {}};
                 DelayBatchState &state = queues.batches[plan.base + flat];
@@ -2063,7 +2063,7 @@ std::optional<ModelIssue> advanceQueues(const SimulationFormulaRuntime &runtime,
             if (!output)
                 return issue;
             if (!input || !output || !std::isfinite(*input) || !std::isfinite(*output)
-                || !queues.initialized.at(plan.base + flat))
+                || isMissingValue(*input) || isMissingValue(*output) || !queues.initialized.at(plan.base + flat))
                 return ModelIssue {plan.owner, IssueSeverity::Error, "Invalid queue flow parameters",
                     "simulation-evaluation", {}};
             const double inputRate = std::max(0.0, *input) + std::max(0.0, -*output);

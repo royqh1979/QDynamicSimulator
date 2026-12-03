@@ -261,7 +261,7 @@ Data 在模型/视图中映射为 aux。原始序列、Data 类型和取数策�
 
 ### 阶段 D：NA 相关现有函数
 
-- 实现 LOOKUP INVERT/SLOPE 和 VECTOR LOOKUP 剩余模式，并审计 XIDZ 等明确 NA 参数及 Delay/IntegratedState 等状态函数的 NA 输入边界。LOOKUP INVERT/SLOPE、VECTOR LOOKUP mode 0–9 和 Delay/IntegratedState NA 输入拒绝已完成，其余状态类别继续独立审计。
+- 实现 LOOKUP INVERT/SLOPE 和 VECTOR LOOKUP 剩余模式，并审计 XIDZ 等明确 NA 参数及 Delay/IntegratedState 等状态函数的 NA 输入边界。LOOKUP、VECTOR LOOKUP、Delay/IntegratedState 和 Queue/Conveyor/DelayBatch 的 NA 边界已完成，其余 CachedValue/ArrayShift 类别继续独立审计。
 - 每项使用官方方程或示例结果，不把普通 NaN 当 NA。
 - 无 NA 场景必须保持现有 checksum 和性能边界。
 

@@ -2673,7 +2673,7 @@ private:
         if (order <= 0 || !m_context.conveyorInitialized->at(plan.base + index))
             return std::nullopt;
         const auto time = conveyorTime(node, plan, index);
-        if (!time || !std::isfinite(*time) || *time <= 0.0)
+        if (!time || !finiteStateValue(*time) || *time <= 0.0)
             return std::nullopt;
         return m_context.conveyorLevels->at(base + order - 1) / *time;
     }
@@ -2699,8 +2699,8 @@ private:
             const auto inputScalar = queueScalarAt(input, std::nullopt, flat, plan.dimensions, plan.shape);
             const auto leakScalar = queueScalarAt(leak, std::nullopt, flat, plan.dimensions, plan.shape);
             const auto timeScalar = conveyorTime(node, plan, flat);
-            if (!inputScalar || !leakScalar || !timeScalar || !std::isfinite(*inputScalar)
-                || !std::isfinite(*leakScalar) || !std::isfinite(*timeScalar) || *leakScalar < 0.0 || *timeScalar <= 0.0)
+            if (!inputScalar || !leakScalar || !timeScalar || !finiteStateValue(*inputScalar)
+                || !finiteStateValue(*leakScalar) || !finiteStateValue(*timeScalar) || *leakScalar < 0.0 || *timeScalar <= 0.0)
                 return failure(&node, "Invalid conveyor input, time or leakage");
             const std::size_t base = plan.base + flat * ConveyorStatePlan::maximumOrder;
             const int order = m_context.conveyorOrders->at(plan.base + flat);
@@ -2762,7 +2762,7 @@ private:
         const double initialValue = *initialScalar;
         const double initialTimeValue = *initialTimeScalar;
         const double currentTimeValue = *currentTimeScalar;
-        if (!std::isfinite(initialValue) || !std::isfinite(initialTimeValue) || !std::isfinite(currentTimeValue)
+        if (!finiteStateValue(initialValue) || !finiteStateValue(initialTimeValue) || !finiteStateValue(currentTimeValue)
             || initialTimeValue <= 0.0 || currentTimeValue <= 0.0 || m_context.dt <= 0.0)
             return failure(&node, "Invalid conveyor initialization parameters");
         const double orderValue = std::ceil(initialTimeValue / m_context.dt);
@@ -2773,7 +2773,7 @@ private:
         if (!profile)
             return failure(&node, "Invalid conveyor initial profile");
         for (const double value : profile->y()) {
-            if (!std::isfinite(value) || value < 0.0)
+            if (!finiteStateValue(value) || value < 0.0)
                 return failure(&node, "Conveyor profile values must be non-negative");
         }
         const double area = profile->area(0.0, initialTimeValue);
@@ -2794,7 +2794,7 @@ private:
             return leak;
         const auto inputScalar = queueScalarAt(input, std::nullopt, flat, plan.dimensions, plan.shape);
         const auto leakScalar = queueScalarAt(leak, std::nullopt, flat, plan.dimensions, plan.shape);
-        if (!inputScalar || !leakScalar || !std::isfinite(*inputScalar) || !std::isfinite(*leakScalar) || *leakScalar < 0.0)
+        if (!inputScalar || !leakScalar || !finiteStateValue(*inputScalar) || !finiteStateValue(*leakScalar) || *leakScalar < 0.0)
             return failure(&node, "Invalid conveyor input or leakage");
         (*m_context.conveyorOrders)[plan.base + flat] = order;
         (*m_context.conveyorInputs)[base + order - 1] = *inputScalar;
@@ -2815,12 +2815,12 @@ private:
         if (advance) {
             const auto sizeValue = queueScalarAt(size, sizeView, index, plan.dimensions, plan.shape);
             const auto durationValue = queueScalarAt(duration, durationView, index, plan.dimensions, plan.shape);
-            if (!sizeValue || !durationValue || !std::isfinite(*sizeValue) || !std::isfinite(*durationValue)
+            if (!sizeValue || !durationValue || !finiteStateValue(*sizeValue) || !finiteStateValue(*durationValue)
                 || *sizeValue <= 0.0 || *durationValue < 0.0)
                 return failure(&node, "Invalid DELAY BATCH runtime parameters");
             processDelayBatchBoundary(state, m_context.time, *sizeValue, *durationValue);
-            if (!std::isfinite(state.backlog) || !std::isfinite(state.activeAmount)
-                || !std::isfinite(state.completionTime) || !std::isfinite(state.outputAmount))
+            if (!finiteStateValue(state.backlog) || !finiteStateValue(state.activeAmount)
+                || !finiteStateValue(state.completionTime) || !finiteStateValue(state.outputAmount))
                 return failure(&node, "DELAY BATCH produced a non-finite state");
         }
         return success(state.outputAmount / m_context.dt);
@@ -2991,15 +2991,15 @@ private:
         const auto sizeValue = queueScalarAt(size, sizeView, flat, plan.dimensions, plan.shape);
         const auto durationValue = queueScalarAt(duration, durationView, flat, plan.dimensions, plan.shape);
         if (!initialValue || !initialTimeValue || !backlogValue || !sizeValue || !durationValue
-            || !std::isfinite(*initialValue) || !std::isfinite(*initialTimeValue) || !std::isfinite(*backlogValue)
-            || !std::isfinite(*sizeValue) || !std::isfinite(*durationValue) || *initialValue < 0.0
+            || !finiteStateValue(*initialValue) || !finiteStateValue(*initialTimeValue) || !finiteStateValue(*backlogValue)
+            || !finiteStateValue(*sizeValue) || !finiteStateValue(*durationValue) || *initialValue < 0.0
             || *backlogValue < 0.0 || *sizeValue <= 0.0 || *durationValue < 0.0)
             return failure(&node, "Invalid DELAY BATCH initialization parameters");
         DelayBatchState &state = (*m_context.delayBatchStates)[plan.base + flat];
         state = {*backlogValue, *initialValue, *initialTimeValue, 0.0};
         processDelayBatchBoundary(state, m_context.time, *sizeValue, *durationValue);
-        if (!std::isfinite(state.backlog) || !std::isfinite(state.activeAmount)
-            || !std::isfinite(state.completionTime) || !std::isfinite(state.outputAmount))
+        if (!finiteStateValue(state.backlog) || !finiteStateValue(state.activeAmount)
+            || !finiteStateValue(state.completionTime) || !finiteStateValue(state.outputAmount))
             return failure(&node, "Invalid DELAY BATCH initialization state");
         (*m_context.queueInitialized)[plan.base + flat] = true;
         return success(state.outputAmount / m_context.dt);
@@ -3025,7 +3025,7 @@ private:
             return failure(&node, "Invalid queue initialization parameters");
         const double initialValue = queueScalarAt(initial, initialView, flat, plan.dimensions, plan.shape).value_or(0.0);
         const double rangeValue = queueScalarAt(range, rangeView, flat, plan.dimensions, plan.shape).value_or(0.0);
-        if (!std::isfinite(initialValue) || !std::isfinite(rangeValue) || rangeValue <= 0.0 || m_context.dt <= 0.0)
+        if (!finiteStateValue(initialValue) || !finiteStateValue(rangeValue) || rangeValue <= 0.0 || m_context.dt <= 0.0)
             return failure(&node, "Invalid queue initialization parameters");
         const double binCountValue = std::ceil(rangeValue / m_context.dt);
         if (binCountValue <= 0.0 || binCountValue > QueueStatePlan::maximumAgeBins)
@@ -3035,7 +3035,7 @@ private:
         if (!profile)
             return failure(&node, "Invalid queue age profile");
         for (const double value : profile->y()) {
-            if (!std::isfinite(value) || value < 0.0)
+            if (!finiteStateValue(value) || value < 0.0)
                 return failure(&node, "Queue profile values must be non-negative");
         }
         const double area = profile->area(0.0, rangeValue);
@@ -3057,8 +3057,8 @@ private:
     {
         std::optional<double> scalar;
         scalar = queueScalarAt(quant, quantView, flat, plan.dimensions, plan.shape);
-        if (!scalar)
-            return failure(&node, "QUEUE AGE AVERAGE quant must be scalar per element");
+        if (!scalar || !finiteStateValue(*scalar))
+            return failure(&node, "QUEUE AGE AVERAGE quant must be finite and non-NA");
         const double total = m_context.queueTotals->at(plan.base + flat);
         if (total <= 0.0)
             return success(m_context.dt);
@@ -3095,8 +3095,10 @@ private:
         std::optional<double> maxScalar;
         minScalar = queueScalarAt(minimum, minimumView, flat, plan.dimensions, plan.shape);
         maxScalar = queueScalarAt(maximum, maximumView, flat, plan.dimensions, plan.shape);
-        if (!minScalar || !maxScalar)
-            return failure(&node, "QUEUE AGE IN RANGE bounds must be scalar per element");
+        if (!minScalar || !maxScalar
+            || (!isMissingValue(*minScalar) && !finiteStateValue(*minScalar))
+            || (!isMissingValue(*maxScalar) && !finiteStateValue(*maxScalar)))
+            return failure(&node, "QUEUE AGE IN RANGE bounds must be finite, NA or scalar per element");
         double amount = 0.0;
         const QVector<double> &contents = m_context.queueContents->at(plan.base + flat);
         for (int index = 0; index < contents.size(); ++index) {
