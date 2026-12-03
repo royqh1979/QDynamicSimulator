@@ -84,6 +84,12 @@ target_include_directories(profile-data PRIVATE ${CMAKE_SOURCE_DIR}/src/core/src
 target_link_libraries(profile-data PRIVATE QDS::Core Qt5::Core)
 add_dependencies(all-profile-targets profile-data)
 
+add_executable(profile-external-data
+    ExternalDataProfile.cpp
+)
+target_link_libraries(profile-external-data PRIVATE QDS::IO Qt5::Core)
+add_dependencies(all-profile-targets profile-external-data)
+
 add_executable(profile-builtins
     BuiltinFunctionProfile.cpp
 )

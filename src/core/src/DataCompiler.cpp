@@ -18,6 +18,14 @@ bool isWholeSeriesFunction(FunctionId id)
         || id == FunctionId::Cumulate || id == FunctionId::CumulateF;
 }
 
+bool isExternalDataFormula(const Formula &formula)
+{
+    const auto *call = formula.root() && formula.root()->kind() == FormulaNodeKind::Call
+        ? static_cast<const CallNode *>(formula.root()) : nullptr;
+    const FunctionSignature *signature = call ? findFunctionSignature(call->nameKey()) : nullptr;
+    return signature && isExternalDataFunction(signature->id);
+}
+
 bool isTimeOrRandomFunction(FunctionId id)
 {
     switch (id) {
@@ -65,8 +73,9 @@ bool addDataValues(const Value &left, const Value &right, Value &output)
 class DataCompiler
 {
 public:
-    explicit DataCompiler(const Document &document)
+    DataCompiler(const Document &document, const QHash<EntityId, DataSeries> *externalSeries)
         : m_document(document)
+        , m_externalSeries(externalSeries)
     {
     }
 
@@ -77,6 +86,11 @@ public:
                 continue;
             const auto *data = static_cast<const DataVariable *>(&element);
             bool valid = collectFormula(data->formula(), data->id());
+            if (isExternalDataFormula(data->formula()) && !data->elementEquations().empty()) {
+                addIssue(data->id(), "External Data must be an apply-to-all equation", "invalid-data-placement",
+                    data->formula().root()->span());
+                valid = false;
+            }
             for (const ArrayElementFormula &entry : data->elementEquations())
                 valid = collectFormula(entry.formula(), data->id()) && valid;
             if (!valid)
@@ -104,6 +118,15 @@ private:
             addIssue(owner, issue.message, "invalid-data-formula", issue.span);
         if (!formula.root())
             return formula.issues().isEmpty();
+        if (isExternalDataFormula(formula)) {
+            const auto *element = dynamic_cast<const ModelElement *>(m_document.find(owner));
+            if (element && !element->dimensions().isEmpty()) {
+                addIssue(owner, "External Data arrays are not supported", "unsupported-external-data-array",
+                    formula.root()->span());
+                return false;
+            }
+            return true;
+        }
         QSet<EntityId> dependencies;
         return collectNode(formula.root(), formula.root(), owner, dependencies);
     }
@@ -113,6 +136,9 @@ private:
         if (!node)
             return false;
         switch (node->kind()) {
+        case FormulaNodeKind::StringLiteral:
+            addIssue(owner, "String literal requires an external Data function", "invalid-data-string", node->span());
+            return false;
         case FormulaNodeKind::Number:
         case FormulaNodeKind::Wildcard:
         case FormulaNodeKind::DimensionPosition:
@@ -240,7 +266,13 @@ private:
             if (!visit(dependency))
                 return false;
         }
-        if (!data->formula().root() && data->elementEquations().empty()) {
+        if (isExternalDataFormula(data->formula())) {
+            if (!m_externalSeries || !m_externalSeries->contains(id)) {
+                addIssue(id, "External Data was not loaded", "missing-external-data", data->formula().root()->span());
+                return false;
+            }
+            m_result.series.insert(id, m_externalSeries->value(id));
+        } else if (!data->formula().root() && data->elementEquations().empty()) {
             m_result.series.insert(id, data->rawSeries());
         } else {
             const auto series = derive(*data);
@@ -544,6 +576,7 @@ private:
     }
 
     const Document &m_document;
+    const QHash<EntityId, DataSeries> *m_externalSeries = nullptr;
     DataCompilationResult m_result;
     QHash<EntityId, QSet<EntityId>> m_dependencies;
     QHash<EntityId, int> m_marks;
@@ -558,9 +591,10 @@ private:
 
 } // namespace
 
-DataCompilationResult compileDataSeries(const Document &document)
+DataCompilationResult compileDataSeries(const Document &document,
+    const QHash<EntityId, DataSeries> *externalSeries)
 {
-    return DataCompiler(document).run();
+    return DataCompiler(document, externalSeries).run();
 }
 
 } // namespace qds::core

@@ -162,6 +162,10 @@ private:
             const auto *number = static_cast<const NumberNode *>(node);
             return std::make_unique<NumberNode>(number->value(), node->span());
         }
+        case FormulaNodeKind::StringLiteral: {
+            const auto *literal = static_cast<const StringLiteralNode *>(node);
+            return std::make_unique<StringLiteralNode>(literal->value(), node->span());
+        }
         case FormulaNodeKind::Reference: {
             const auto *source = static_cast<const ReferenceNode *>(node);
             const auto local = context.locals.constFind(source->nameKey());

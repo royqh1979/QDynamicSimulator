@@ -153,8 +153,12 @@ void resolveNode(const Document &document, AnalysisBuilder &result, ResolutionTa
             result.addIssue(target.ownerId, IssueSeverity::Error, "Unknown function: " + call->nameKey(),
                 "unknown-function", call->span());
         }
-        for (int position = 0; position < call->argumentCount(); ++position)
+        for (int position = 0; position < call->argumentCount(); ++position) {
+            if (signature && isExternalDataFunction(signature->id)
+                && call->argument(position)->kind() == FormulaNodeKind::StringLiteral)
+                continue;
             resolveNode(document, result, target, call->argument(position));
+        }
         for (std::size_t position = 0; position < call->outputCount(); ++position) {
             const FormulaNode *output = call->output(position);
             if (output->kind() != FormulaNodeKind::Reference) {
@@ -209,6 +213,10 @@ void resolveNode(const Document &document, AnalysisBuilder &result, ResolutionTa
             resolveNode(document, result, target, literal->value(position));
         return;
     }
+    case FormulaNodeKind::StringLiteral:
+        result.addIssue(target.ownerId, IssueSeverity::Error, "String literal is only valid in external Data arguments",
+            "invalid-string-literal", node->span());
+        return;
     case FormulaNodeKind::Number:
     case FormulaNodeKind::Wildcard:
     case FormulaNodeKind::DimensionPosition:

@@ -9,6 +9,8 @@
 
 XMILE 文件为原始 HTML。Vensim 官方文档默认不提交下载副本；用户提供的求值顺序摘录和 `Vensim.chm` 仅保存于本地 `docs/references/vensim/`，该目录由 gitignore 排除。CHM 可通过 `hh.exe -decompile <输出目录> <CHM路径>` 解包核对函数协议；`22300.htm` 的 Summary List of Functions 已转换为 UTF-8 并保存为同目录的 `summary-list-of-functions.html`，供后续函数审计离线使用。原始 URL 未提供时明确标记为未知，不猜测来源地址。ALLOC P/MARKETP 所需的公开 Wood 算法正文摘要例外保存为 `vensim/allocation-by-priority.md`，来源和获取日期随文件记录，供后续审查复用。
 
+VDF 二进制结构参考 Simlin 固定提交 `b85fb43824af0542226b33752327fdfa41fa6fd1`，来源为 `https://github.com/bpowers/simlin`。本地 `docs/references/vensim/simlin/` 保存 `vdf-format.md`、独立检查工具 `vdf_xray.py` 和 Apache-2.0 `LICENSE`，供格式审计和样例数值提取复用；该目录按上述本地参考资料规则不入库，不作为生产依赖。
+
 设计引用入口为 `docs/design/vensim-xmile-mapping.md`。
 
 ## 测试模型固定快照

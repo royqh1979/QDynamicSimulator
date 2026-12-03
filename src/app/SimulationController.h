@@ -37,7 +37,7 @@ public:
     explicit SimulationController(DocumentController *documentController, QObject *parent = nullptr);
     ~SimulationController() override;
 
-    bool start(const QString &runName, bool overwrite = false);
+    bool start(const QString &runName, bool overwrite = false, const QString &externalDataBaseDirectory = {});
     void cancel();
     void reset();
 

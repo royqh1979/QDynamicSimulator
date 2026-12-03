@@ -264,6 +264,8 @@ const FunctionSignature *findFunctionSignature(const QString &nameKey)
         {"get_data_mean", {3, 3, Id::GetDataMean, State::None, true}},
         {"get_data_median", {3, 3, Id::GetDataMedian, State::None, true}},
         {"get_data_stdv", {3, 3, Id::GetDataStdv, State::None, true}},
+        {"get_vdf_data", {4, 4, Id::GetVdfData, State::None, false}},
+        {"get_direct_data", {4, 4, Id::GetDirectData, State::None, false}},
         {"dt", {0, 0, Id::Dt, State::None, true}}, {"starttime", {0, 0, Id::StartTime, State::None, true}},
         {"stoptime", {0, 0, Id::StopTime, State::None, true}}, {"time", {0, 0, Id::Time, State::None, true}},
         {"init", {1, 1, Id::Initial, State::CachedValue, true, 0, false, initialDependency}},
@@ -316,6 +318,11 @@ const FunctionSignature *findFunctionSignature(const QString &nameKey)
     };
     const auto found = signatures.find(nameKey);
     return found == signatures.end() ? nullptr : &found.value();
+}
+
+bool isExternalDataFunction(FunctionId id)
+{
+    return id == FunctionId::GetVdfData || id == FunctionId::GetDirectData;
 }
 
 bool isDataQueryFunction(FunctionId id)

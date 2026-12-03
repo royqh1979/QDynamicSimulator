@@ -1,14 +1,15 @@
 # 外部数据与 GET DATA 协议设计
 
-状态：E1 标量 GET DATA 查询已实现；外部加载、字符串参数和数组查询尚未实施。本文是 [Data 与 NA 目标设计](data-and-na.md) 阶段 E 的展开；外部加载、Data 查询和字符串参数分开推进，不作为一个大功能同时修改。
+状态：E1 标量 GET DATA 查询和 E2 CSV/TAB/TXT DIRECT 加载已实现；DAT UI 导入、数组查询、VDF/VDFX 和 Excel 不在当前实现范围。本文是 [Data 与 NA 目标设计](data-and-na.md) 阶段 E 的展开；外部加载、Data 查询和字符串参数分开推进，不作为一个大功能同时修改。
 
 ## 1. 范围与依据
 
 覆盖：
 
 1. 已有 DataSeries 的 `GET DATA AT TIME/BETWEEN TIMES` 和统计查询。
-2. `GET VDF DATA` 的编译期外部序列加载。
-3. `GET DIRECT DATA` 的 delimited text 加载，首批必须支持 CSV、TAB 和 TXT；当前明确不支持 `.xls/.xlsx`，不引入 Excel 解析或写入依赖。
+2. `GET DIRECT DATA` 的编译期 delimited text 加载，首批必须支持 CSV、TAB 和 TXT；当前明确不支持 `.xls/.xlsx`，不引入 Excel 解析或写入依赖。
+3. Vensim `.dat` 的标量时间序列 UI 导入，使用独立 DatReader 生成模型内 DataSeries。
+4. `GET VDF DATA` 的协议识别和明确的不支持诊断；不实现非公开 VDF/VDFX 二进制格式。
 4. 上述功能所需的路径、来源、取消、诊断、持久化和编译期字符串字面量协议。
 
 暂不覆盖 GET VDF/DIRECT CONSTANTS、LOOKUPS、SUBSCRIPT、GET XLS DATA、TIME BASE、间接 `?Tag` 文件引用和 String Variable。这些不是实现 DATA 后自然免费获得的能力，必须分别审查返回值和参数协议。
@@ -30,10 +31,12 @@
 ```text
 Document + ExternalDataLoadContext
   ↓
-ExternalDataLoader
+qds-io ExternalDataLoader
   ├─ 识别整个 Data 方程上的外部取数调用
   ├─ 解析路径、读取文件、校验并生成原始 DataSeries
   └─ 同次编译内按来源去重
+  ↓
+qds-core compileSimulation(document, revision, externalSeries)
   ↓
 DataCompiler
   ├─ 把已加载序列作为对应外部 Data 的终端输入
@@ -54,7 +57,8 @@ Run 初始化及 Euler/RK4：只读取 DataPlan，不访问外部文件
 - `INITIAL` 是普通仿真初始化协议，无法向之前的 DataCompiler 提供输入。
 - lazy load 会让不同变量、时间点或 RK 阶段触发 I/O，可能重复读取，甚至让同一 Run 读到不同文件版本。
 - `GET DATA ...` 只查询 Plan 中已经存在的不可变序列，不是文件加载入口。
-- 外部加载在现有编译 Worker 中同步执行；首版不再引入另一套异步资源任务。
+- 文件 Reader 属于 `qds-io`，Core 不得反向依赖 IO。IO 编排入口先得到 `QHash<EntityId, DataSeries>`，再以只读参数调用 Core `compileSimulation`；没有外部序列供应时，外部 Data 方程必须诊断，不能按普通派生公式执行。
+- 当前编译在 SimulationController 调用线程同步完成，Worker 只执行 Run。首版保持该生命周期，不虚构编译 Worker 或另一套异步资源任务。
 
 ### 2.2 所有权与单一事实
 
@@ -79,12 +83,12 @@ Plan 取得最终序列后，加载器和文件句柄即可释放。多个 Run �
 
 ### 2.3 与 Lookup 和 UI 导入共享格式读取
 
-DATA 与 LOOKUPS 的外部文件读取不得形成平行实现。官方 DIRECT 样例对两者使用完全相同的文件、工作表、时间行/列和起始单元格；VDF 数据集也同时保存普通时间序列和 Lookup。共享层次为：
+DATA 与 LOOKUPS 的外部文件读取不得形成平行实现。官方 DIRECT 样例对两者使用完全相同的文件、时间行/列和起始单元格。共享层次为：
 
 ```text
 路径解析 / 编码 / 取消 / 诊断
   ↓
-VDF Reader / Delimited Text Reader
+Delimited Text Reader / Dat Reader
   ↓
 中立的表格或数据集表示
   ↓
@@ -144,7 +148,7 @@ cancellation        现有 Worker 取消检查通道
 - 不把取消写成 missing file、NA 序列或普通格式错误；
 - 已发布 Plan 和历史 Run 不受取消的新编译影响。
 
-首版同步加载不代表不可取消；长文件解析必须能响应现有 Worker 取消请求。
+首版同步加载仍通过显式取消回调支持取消；长文件解析必须响应调用方请求。现有 UI 的 Cancel 只覆盖 Worker Run，同步编译期间没有事件循环可处理点击，本阶段不宣称已经支持 UI 编译取消。若需该交互，应另立“编译移入 Worker”的线程生命周期重构。
 
 ## 5. 编译期字符串协议
 
@@ -211,23 +215,11 @@ DataQueryNode
 
 官方建议把这些较慢查询放在 `INITIAL` 中，但首版不因此禁止动态使用，也不增加隐式缓存；每次实际调用按序列二分或区间扫描执行。只有 profile 证明有必要，才另立优化设计。
 
-## 7. GET VDF DATA
+## 7. GET VDF DATA 暂不支持
 
-仅允许作为 Data `:=` 后的整个方程：
+VDF/VDFX 是非公开二进制格式，当前不实现读取或写入。保留固定提交的 [Simlin VDF 格式说明](../references/vensim/simlin/vdf-format.md)、独立检查工具和许可证，供未来确有需求时审计；这些资料不构成生产依赖。
 
-```text
-data := GET VDF DATA('file', 'varname', start, slope)
-```
-
-- 在 simulation setup 对应的编译加载阶段执行，不生成运行期调用。
-- `slope > 0` 时使用 `modelTime = start + slope * vdfTime`；转换后必须满足 DataSeries 的有限、严格递增时间约束。
-- `slope <= 0` 时忽略 start/slope，保留 VDF 时间。
-- 空文件名按官方特殊协议生成唯一样本：time=start、value=slope。
-- 文件不存在时，该 Data 表现为不可用序列：普通取数得到 NA，并给出可定位的来源警告；不得把缺失文件当作数值 0。
-- 文件存在但损坏、无法解码或结构不合法属于加载错误，不能与“文件不存在”混为一谈。
-- 变量不存在、数组名称展开、LHS 与 varname 元素数量及顺序，按官方说明和配套 VDF 样例逐项验证；不得用当前模型变量名替代 varname，也不得未经审计启用数组映射。
-
-VDF/VDFX 解析器只负责把文件内容转换为来源数据，不参与 Data 插值、派生 DAG 或 Run 调度。格式支持范围以实际样例和格式审计为准，不因扩展名相同就假定 VDF 与 VDFX 编码一致。
+编译器可以识别函数签名和参数形式，但加载阶段必须返回明确的 `unsupported-vdf-data` 诊断，不生成空序列冒充成功，也不进入运行期。VDF 的空文件名、缺失文件 NA、时间映射和数组规则均不在当前实现中宣称支持。
 
 ## 8. GET DIRECT DATA 文本协议
 
@@ -243,13 +235,27 @@ data := GET DIRECT DATA('file', 'tab', 'time row or col', 'cell')
 2. `time row or col` 为从 1 开始的行号字符串或从 A 开始的列字母；时间横向时读取该行的其它列，时间纵向时读取该列的其它行。
 3. `cell` 为首个数据值位置；数组在另一方向扩展的协议与数组 GET DATA 一起单独验证。
 4. 时间轴忽略空白或非数值单元格；有效时间上的空数据值形成 NA 样本。非法单元格引用、无效时间轴和重复时间必须诊断。
-5. 输出先排序为满足 DataSeries 的递增时间轴，还是直接拒绝无序来源，需要以官方输入行为验证；不能悄悄重排后掩盖重复或错位。
+5. 保留来源时间顺序，要求有效时间有限且严格递增；无序或重复时间直接诊断，不排序后掩盖重复或错位。
 6. UTF-8/BOM、带引号字段、转义引号、换行和数值 locale 必须由完整 delimited-text reader 处理；不能用 `QString::split()` 假装完整 CSV。
 7. 文件缺失、无法读取或格式错误均给出包含原始来源和 Data owner 的诊断。官方未规定 DIRECT 缺失文件返回 NA，因此不套用 VDF 的缺失文件规则。
 
 `?Tag` 间接引用和 String Variable 暂不支持，遇到时明确诊断。`.xls/.xlsx` 当前不在支持范围内，必须直接给出不支持格式诊断，不得按文本尝试解析、静默增加第三方库或启动外部 Excel 进程。
 
-## 9. 持久化与互操作
+## 9. DAT 时间序列导入
+
+DAT 使用独立 `DatReader`，不套用到 DIRECT 的 `time row or col` 和 `cell` 参数。首版供 UI 显式导入，成功后通过 DocumentController 替换目标 DataVariable 的 rawSeries，参与撤销/重做和 QDS 持久化；后续编译与 Run 不再读取来源文件。
+
+首版标量协议：
+
+- 变量名单独占一行，后续每行是 `time value` 两个数值；变量名后的 `/` 开头为注释，数值行首个有效数值之后允许注释。
+- 相同变量的多个块按来源顺序合并，再统一校验时间；同一时间的冲突值明确诊断，不静默覆盖。
+- 支持关系形式 `variable | time value`，与普通两列形式共用数值和 DataSeries 校验。
+- 首版只接受不含下标的标量变量；数组、子范围和按元素映射明确拒绝。
+- 暂不支持 `<TIME BASE>` 或其它时间基映射；出现时明确拒绝，不按模型时间直接猜测。
+- 文件级或变量级 Time Base、非法数值、空变量名、缺失数值和非递增/重复时间均给出可定位诊断。
+- UI 导入是编辑操作，不进入 ExternalDataLoader 编译缓存；格式 Reader 和 DataSeries 转换仍与编译期文本加载共享基础设施。
+
+## 10. 持久化与互操作
 
 - QDS 保存 Data 类型、原始外部公式及其字符串/数值参数、取数模式和模型布局；首版不保存已加载序列作为第二份权威数据。
 - 重新打开 QDS 后，只有新编译才访问外部文件；打开模型本身不触发隐式 I/O。
@@ -257,7 +263,7 @@ data := GET DIRECT DATA('file', 'tab', 'time row or col', 'cell')
 - 手工原始 Data 仍保存 rawSeries。若未来提供来源快照，其权威性和重载转换必须另行设计。
 - 含 Data 的 XMILE 导出继续明确拒绝或按已审核的信息丢失协议处理；不得把外部来源静默导成普通 aux。
 
-## 10. 分阶段实施与验收
+## 11. 分阶段实施与验收
 
 ### E1：GET DATA 查询
 
@@ -267,20 +273,18 @@ data := GET DIRECT DATA('file', 'tab', 'time row or col', 'cell')
 
 Profile：区分序列定位、区间扫描和统计计算，记录调用次数、分配与 checksum；与普通 Data 采样、基础标量/数组 INTEG 对照，不通过隐藏全局缓存美化结果。
 
-### E2：字符串字面量、加载框架与 VDF DATA
+### E2：字符串字面量、加载框架与 DIRECT DATA 文本
 
-先评审并实现 StringLiteralNode 和 ExternalDataLoader，再接入 VDF DATA。覆盖相对/绝对路径、未保存模型、同文件多变量去重、时间转换、空文件名、缺失/损坏文件、取消、QDS/MDL 往返和 Plan/Run 隔离。
+实现 StringLiteralNode、IO 加载编排和 delimited-text reader，覆盖横/纵时间轴、相对/绝对路径、未保存模型、TAB/CSV/显式分隔符、引号、空值、非法单元格、非数值时间、错误编码、同文件去重、取消、QDS/MDL 往返和 Plan/Run 隔离。VDF 函数只验证明确的不支持诊断。
 
-Profile 记录文件打开/读取次数、解析次数、DataCompiler 耗时、同来源去重效果和 Run 阶段零文件 I/O；取消路径不得留下部分 Plan。
+Profile 记录每文件读取/解析次数、DataCompiler 耗时、同来源去重效果和 Run 阶段零文件 I/O，并测量逐行取消开销；取消路径不得留下部分 Plan。
 
-### E3：DIRECT DATA 文本
+### E3：DAT UI 导入
 
-独立实现定位与 delimited-text reader，覆盖横/纵时间轴、TAB/CSV/显式分隔符、引号、空值、非法单元格、非数值时间、错误编码、取消及持久化。
-
-Profile 记录每文件读取/解析次数和逐行取消开销，并验证不同 Data 选择器共享解析文档而不是重复读文件。
+实现独立 DatReader、DocumentController 导入命令和属性/菜单入口，覆盖普通两列、关系形式、重复变量、注释、非法数值、Time Base/数组拒绝、撤销/重做和 QDS 往返。Profile 记录文件读取、块合并和 DataSeries 校验次数；导入后运行阶段零文件 I/O。
 
 ### E4：数组映射（另行评审）
 
-先补齐官方数组语义和参考输入，再实现 VDF/DIRECT 数组。`.xls/.xlsx` 不属于当前计划；未来若确有需求，再单独评审依赖、格式范围、错误和性能。
+先补齐官方数组语义和参考输入，再实现 DIRECT 数组。`.xls/.xlsx` 和 VDF/VDFX 不属于当前计划；未来若确有需求，再分别评审格式、依赖、错误和性能。
 
 每个阶段完成后必须执行专项测试、可重复 Release profile、Release 后 Debug 全量回归和自我审核，然后停止等待评审；不提前创建后续阶段的空壳节点或兼容旁路。

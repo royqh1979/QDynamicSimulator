@@ -59,6 +59,7 @@ void collectReferences(const FormulaNode *node, QSet<QString> &references)
         return;
     }
     case FormulaNodeKind::Number:
+    case FormulaNodeKind::StringLiteral:
     case FormulaNodeKind::Wildcard:
     case FormulaNodeKind::DimensionPosition:
         return;
