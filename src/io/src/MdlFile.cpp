@@ -892,13 +892,41 @@ bool parseVariableRecord(const QString &record, VariableDef &definition, bool &s
     const QString right = cleanExpression(assignment.right);
     if (right.isEmpty() && assignment.operation != QStringLiteral(":="))
         return fail(errorMessage, QStringLiteral("Empty equation: %1").arg(assignment.left));
+    QString left = assignment.left;
+    const QRegularExpression dataModePattern(QStringLiteral(":(interpolate|hold\\s+backward|look\\s+forward|raw):"),
+        QRegularExpression::CaseInsensitiveOption);
+    QRegularExpressionMatchIterator modeMatches = dataModePattern.globalMatch(left);
+    int modeCount = 0;
+    QRegularExpressionMatch modeMatch;
+    while (modeMatches.hasNext()) {
+        modeMatch = modeMatches.next();
+        ++modeCount;
+    }
+    if (modeCount > 1)
+        return fail(errorMessage, QStringLiteral("Duplicate Data interpolation mode: %1").arg(assignment.left));
+    if (modeCount == 1) {
+        if (assignment.operation != QStringLiteral(":="))
+            return fail(errorMessage, QStringLiteral("Data interpolation mode requires a Data equation: %1").arg(assignment.left));
+        const QString mode = normalizeIdentifier(modeMatch.captured(1));
+        if (mode == QStringLiteral("interpolate"))
+            definition.data.dataInterpolation = DataInterpolationMode::Interpolate;
+        else if (mode == QStringLiteral("hold_backward"))
+            definition.data.dataInterpolation = DataInterpolationMode::HoldBackward;
+        else if (mode == QStringLiteral("look_forward"))
+            definition.data.dataInterpolation = DataInterpolationMode::LookForward;
+        else if (mode == QStringLiteral("raw"))
+            definition.data.dataInterpolation = DataInterpolationMode::Raw;
+        left.remove(modeMatch.capturedStart(), modeMatch.capturedLength());
+        left = left.trimmed();
+    }
     stock = right.startsWith(QStringLiteral("INTEG"), Qt::CaseInsensitive)
         && right.mid(5).trimmed().startsWith('(');
-    if (!parseSubscript(assignment.left, definition.baseName, definition.subscripts, errorMessage))
+    if (!parseSubscript(left, definition.baseName, definition.subscripts, errorMessage))
         return false;
     definition.data.displayName = definition.baseName;
     definition.data.dimensions = definition.subscripts;
-    definition.data.kind = stock ? ElementKind::Stock : ElementKind::Variable;
+    definition.data.kind = stock ? ElementKind::Stock
+        : assignment.operation == QStringLiteral(":=") ? ElementKind::Data : ElementKind::Variable;
     if (parts.size() > 1)
         definition.data.unit = unitAndRange(parts[1], hasRange);
     if (parts.size() > 2)

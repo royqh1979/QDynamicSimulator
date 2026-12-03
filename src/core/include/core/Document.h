@@ -28,6 +28,8 @@ struct ElementData {
     QString unit;
     QString comment;
     std::optional<LookupDefinition> lookup;
+    DataInterpolationMode dataInterpolation = DataInterpolationMode::Interpolate;
+    DataSeries rawSeries;
     QString content;
     FlowEndpoints flowEndpoints;
     EntityId from = 0;
@@ -40,7 +42,8 @@ struct ElementData {
     {
         return id == other.id && kind == other.kind && displayName == other.displayName && equation == other.equation
             && dimensions == other.dimensions && elementEquations == other.elementEquations && initialEquation == other.initialEquation
-            && unit == other.unit && comment == other.comment && lookup == other.lookup && content == other.content
+            && unit == other.unit && comment == other.comment && lookup == other.lookup
+            && dataInterpolation == other.dataInterpolation && rawSeries == other.rawSeries && content == other.content
             && flowEndpoints == other.flowEndpoints && from == other.from && to == other.to
             && position == other.position && route == other.route && font == other.font;
     }
@@ -96,6 +99,8 @@ public:
     bool setElementEquation(EntityId id, const QVector<std::size_t> &indices, const QString &equation);
     bool setUnit(EntityId id, const QString &unit);
     bool setComment(EntityId id, const QString &comment);
+    bool setDataInterpolationMode(EntityId id, DataInterpolationMode mode);
+    bool setRawSeries(EntityId id, const DataSeries &series);
     bool setCommentContent(EntityId id, const QString &content);
     bool setLookup(EntityId id, const std::optional<LookupDefinition> &lookup);
     bool setPosition(EntityId id, Vec2 position);

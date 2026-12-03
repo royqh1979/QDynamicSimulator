@@ -102,6 +102,11 @@ public:
 private:
     void collectReference(const ReferenceNode &reference, ReadPhase phase)
     {
+        if (reference.targetKind() == ReferenceTargetKind::DataVariable) {
+            const auto &bound = static_cast<const BoundReferenceNode &>(reference);
+            m_analysis.exogenous[m_owner].insert(bound.entityId());
+            return;
+        }
         if (reference.targetKind() != ReferenceTargetKind::ModelVariable)
             return;
         const auto &bound = static_cast<const BoundReferenceNode &>(reference);
@@ -204,6 +209,8 @@ SimulationDependencyAnalysis analyzeSimulationDependencies(const SimulationBindi
         analysis.scheduling[it.key()].unite(it.value());
     analysis.runtime = analysis.scheduling;
     for (auto it = analysis.commit.constBegin(); it != analysis.commit.constEnd(); ++it)
+        analysis.runtime[it.key()].unite(it.value());
+    for (auto it = analysis.exogenous.constBegin(); it != analysis.exogenous.constEnd(); ++it)
         analysis.runtime[it.key()].unite(it.value());
     const auto taskOrder = [](const DelaySamplingAnalysis &left, const DelaySamplingAnalysis &right) {
         if (left.owner != right.owner)

@@ -19,6 +19,8 @@ QString defaultName(ElementKind kind)
         return "Flow";
     case ElementKind::Variable:
         return "Variable";
+    case ElementKind::Data:
+        return "Data";
     case ElementKind::Lookup:
         return "Lookup";
     default:
@@ -124,6 +126,40 @@ bool validLookupData(ElementKind kind, const std::optional<LookupDefinition> &lo
     if (kind == ElementKind::Lookup)
         return lookup.has_value();
     return !lookup || kind == ElementKind::Variable || kind == ElementKind::Flow;
+}
+
+bool validDataSeries(const Document &document, const DataSeries &series, const QVector<QString> &dimensions)
+{
+    QVector<QString> normalizedDimensions;
+    QVector<std::size_t> shape;
+    for (const QString &name : dimensions) {
+        const QString normalized = normalizeIdentifier(name);
+        const Dimension *dimension = document.findDimension(normalized);
+        if (!dimension)
+            return false;
+        normalizedDimensions.push_back(normalized);
+        shape.push_back(dimension->elements.size());
+    }
+    for (const Value &value : series.values()) {
+        if (const auto *scalar = std::get_if<double>(&value)) {
+            if (isMissingValue(*scalar))
+                continue;
+            if (!normalizedDimensions.isEmpty())
+                return false;
+            continue;
+        }
+        const ArrayValue &array = std::get<ArrayValue>(value);
+        if (normalizedDimensions.isEmpty() || array.dimensions() != normalizedDimensions || array.shape() != shape)
+            return false;
+    }
+    return true;
+}
+
+bool validDataDefinition(const Document &document, ElementKind kind, const QString &equation,
+    const QVector<QString> &dimensions, const DataSeries &series)
+{
+    return kind != ElementKind::Data
+        || ((equation.trimmed().isEmpty() || series.isEmpty()) && validDataSeries(document, series, dimensions));
 }
 
 } // namespace
@@ -413,11 +449,13 @@ EntityId Document::insert(std::unique_ptr<T> element, Vec2 position)
 
 EntityId Document::createVariable(ElementKind kind, Vec2 position)
 {
-    if (kind != ElementKind::Stock && kind != ElementKind::Variable)
+    if (kind != ElementKind::Stock && kind != ElementKind::Variable && kind != ElementKind::Data)
         return 0;
     std::unique_ptr<ModelElement> variable;
     if (kind == ElementKind::Stock)
         variable = std::make_unique<Stock>(m_nextId++);
+    else if (kind == ElementKind::Data)
+        variable = std::make_unique<DataVariable>(m_nextId++);
     else
         variable = std::make_unique<Variable>(m_nextId++, kind);
     const QString name = uniqueName(kind);
@@ -539,6 +577,10 @@ std::optional<ElementData> Document::capture(EntityId id) const
         data.unit = model->unit();
         data.comment = model->comment();
         data.lookup = model->lookup();
+        if (const auto *dataVariable = dynamic_cast<const DataVariable *>(model)) {
+            data.dataInterpolation = dataVariable->interpolationMode();
+            data.rawSeries = dataVariable->rawSeries();
+        }
     }
     if (const auto *stock = dynamic_cast<const Stock *>(element))
         data.initialEquation = stock->initialEquation();
@@ -563,7 +605,8 @@ bool Document::restore(const ElementData &data)
             || !validArrayData(data.dimensions, data.elementEquations,
                 data.kind == ElementKind::Stock ? data.initialEquation : data.equation)))
         return false;
-    if (!validFontData(data.kind, data.font) || !validLookupData(data.kind, data.lookup))
+    if (!validFontData(data.kind, data.font) || !validLookupData(data.kind, data.lookup)
+        || !validDataDefinition(*this, data.kind, data.equation, data.dimensions, data.rawSeries))
         return false;
     if ((data.kind == ElementKind::Flow || data.kind == ElementKind::Connector)
         && !validRouteData(data.kind, data.route))
@@ -587,6 +630,8 @@ bool Document::restore(const ElementData &data)
         element = std::make_unique<Comment>(id);
     } else if (data.kind == ElementKind::Stock) {
         element = std::make_unique<Stock>(id);
+    } else if (data.kind == ElementKind::Data) {
+        element = std::make_unique<DataVariable>(id);
     } else if (data.kind == ElementKind::Lookup) {
         element = std::make_unique<Lookup>(id);
     } else if (data.kind <= ElementKind::Lookup) {
@@ -606,6 +651,10 @@ bool Document::restore(const ElementData &data)
         model->setLookup(data.lookup);
         if (auto *stock = dynamic_cast<Stock *>(element.get()))
             stock->setInitialEquation(data.initialEquation);
+        if (auto *dataVariable = dynamic_cast<DataVariable *>(element.get())) {
+            dataVariable->setInterpolationMode(data.dataInterpolation);
+            dataVariable->setRawSeries(data.rawSeries);
+        }
     }
     if (auto *comment = dynamic_cast<Comment *>(element.get()))
         comment->setContent(data.content);
@@ -637,7 +686,8 @@ bool Document::apply(const ElementData &data)
     if (dynamic_cast<ModelElement *>(element)
         && (!validArrayData(data.dimensions, data.elementEquations,
                 data.kind == ElementKind::Stock ? data.initialEquation : data.equation)
-            || !validRename(data.id, data.displayName)))
+            || !validRename(data.id, data.displayName)
+            || !validDataDefinition(*this, data.kind, data.equation, data.dimensions, data.rawSeries)))
         return false;
     if (dynamic_cast<Flow *>(element)
         && !validFlowConnection(data.id, data.flowEndpoints.from, data.flowEndpoints.to))
@@ -656,6 +706,10 @@ bool Document::apply(const ElementData &data)
         model->setLookup(data.lookup);
         if (auto *stock = dynamic_cast<Stock *>(element))
             stock->setInitialEquation(data.initialEquation);
+        if (auto *dataVariable = dynamic_cast<DataVariable *>(element)) {
+            dataVariable->setInterpolationMode(data.dataInterpolation);
+            dataVariable->setRawSeries(data.rawSeries);
+        }
     }
     if (auto *comment = dynamic_cast<Comment *>(element))
         comment->setContent(data.content);
@@ -718,6 +772,10 @@ bool Document::setEquation(EntityId id, const QString &equation)
     auto *model = dynamic_cast<ModelElement *>(findMutable(id));
     if (!model || model->kind() == ElementKind::Stock || model->kind() == ElementKind::Lookup)
         return false;
+    if (const auto *data = dynamic_cast<const DataVariable *>(model)) {
+        if (!validDataDefinition(*this, ElementKind::Data, equation, model->dimensions(), data->rawSeries()))
+            return false;
+    }
     model->setEquation(equation);
     return true;
 }
@@ -743,6 +801,10 @@ bool Document::setDimensions(EntityId id, const QVector<QString> &dimensions)
     if (!validArrayData(keys, {}, model->kind() == ElementKind::Stock
             ? static_cast<Stock *>(model)->initialEquation() : model->equation()))
         return false;
+    if (const auto *data = dynamic_cast<const DataVariable *>(model)) {
+        if (!validDataSeries(*this, data->rawSeries(), keys))
+            return false;
+    }
     model->setDimensions(std::move(keys));
     return true;
 }
@@ -781,6 +843,24 @@ bool Document::setComment(EntityId id, const QString &comment)
     if (!model)
         return false;
     model->setComment(comment);
+    return true;
+}
+
+bool Document::setDataInterpolationMode(EntityId id, DataInterpolationMode mode)
+{
+    auto *data = dynamic_cast<DataVariable *>(findMutable(id));
+    if (!data)
+        return false;
+    data->setInterpolationMode(mode);
+    return true;
+}
+
+bool Document::setRawSeries(EntityId id, const DataSeries &series)
+{
+    auto *data = dynamic_cast<DataVariable *>(findMutable(id));
+    if (!data || !validDataDefinition(*this, ElementKind::Data, data->equation(), data->dimensions(), series))
+        return false;
+    data->setRawSeries(series);
     return true;
 }
 

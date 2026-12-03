@@ -143,6 +143,7 @@ private:
     QHash<EntityId, QSet<EntityId>> m_sourceReferences;
     QVector<StockFlows> m_stockFlows;
     QHash<EntityId, ArrayLayout> m_arrayLayouts;
+    QVector<DataPlan> m_data;
     QVector<DelayPlan> m_delays;
     std::size_t m_delaySlots = 0;
     QVector<CachedValuePlan> m_cachedValues;

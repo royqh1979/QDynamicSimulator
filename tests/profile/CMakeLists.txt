@@ -77,6 +77,12 @@ add_executable(profile-array-operations
 target_link_libraries(profile-array-operations PRIVATE QDS::Core Qt5::Core)
 add_dependencies(all-profile-targets profile-array-operations)
 
+add_executable(profile-data
+    DataProfile.cpp
+)
+target_link_libraries(profile-data PRIVATE QDS::Core Qt5::Core)
+add_dependencies(all-profile-targets profile-data)
+
 add_executable(profile-builtins
     BuiltinFunctionProfile.cpp
 )

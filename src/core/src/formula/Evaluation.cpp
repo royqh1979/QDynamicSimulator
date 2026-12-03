@@ -210,6 +210,7 @@ EvaluationContext &EvaluationContext::operator=(EvaluationContext &&other) noexc
     combinedDelayState = other.combinedDelayState;
     readVariable = std::move(other.readVariable);
     readState = std::move(other.readState);
+    readData = std::move(other.readData);
     writeStateSlot = std::move(other.writeStateSlot);
     readLookup = std::move(other.readLookup);
     readDimension = std::move(other.readDimension);
@@ -217,6 +218,7 @@ EvaluationContext &EvaluationContext::operator=(EvaluationContext &&other) noexc
     valueArena = std::move(other.valueArena);
     stateBase = other.stateBase;
     randomStreams = std::move(other.randomStreams);
+    dataPlans = other.dataPlans;
     delayPlans = other.delayPlans;
     delayLevels = other.delayLevels;
     delayInputs = other.delayInputs;
@@ -269,8 +271,10 @@ EvaluationContext EvaluationContext::derive() const
     result.discreteBoundary = discreteBoundary;
     result.combinedDelayState = combinedDelayState;
     result.stateBase = stateBase;
+    result.dataPlans = dataPlans;
     result.readVariable = readVariable;
     result.readState = readState;
+    result.readData = readData;
     result.writeStateSlot = writeStateSlot;
     result.readLookup = readLookup;
     result.readDimension = readDimension;
@@ -777,6 +781,10 @@ private:
             if (!m_context.readState)
                 return failure(&node, "No variable reader for: " + node.nameKey());
             return checkedValue(m_context.readState(node.stateSlot()), node.nameKey(), node);
+        case ReferenceTargetKind::DataVariable:
+            if (!m_context.readData)
+                return failure(&node, "No data reader for: " + node.nameKey());
+            return checkedValue(m_context.readData(node.element(), m_context.time), node.nameKey(), node);
         case ReferenceTargetKind::Dimension:
             return dimensionValue(node);
         case ReferenceTargetKind::DimensionElement:

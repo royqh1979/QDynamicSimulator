@@ -1,0 +1,171 @@
+#include <core/Data.h>
+
+#include <QElapsedTimer>
+#include <QTextStream>
+
+#include <algorithm>
+#include <atomic>
+#include <cmath>
+#include <cstdlib>
+#include <new>
+
+using namespace qds::core;
+
+namespace {
+
+std::atomic<quint64> allocationCount = 0;
+std::atomic<quint64> allocationBytes = 0;
+
+void recordAllocation(std::size_t size)
+{
+    allocationCount.fetch_add(1, std::memory_order_relaxed);
+    allocationBytes.fetch_add(static_cast<quint64>(size), std::memory_order_relaxed);
+}
+
+Value referenceSample(const DataSeries &series, DataInterpolationMode mode, double time)
+{
+    if (series.isEmpty())
+        return missingValue();
+    const auto upper = std::lower_bound(series.times().begin(), series.times().end(), time);
+    const int right = static_cast<int>(upper - series.times().begin());
+    if (right < series.size() && series.times()[right] == time)
+        return series.values()[right];
+    if (mode == DataInterpolationMode::Raw)
+        return missingValue();
+    if (time <= series.times().front())
+        return series.values().front();
+    if (time >= series.times().back())
+        return series.values().back();
+    if (mode == DataInterpolationMode::HoldBackward)
+        return series.values()[right - 1];
+    if (mode == DataInterpolationMode::LookForward)
+        return series.values()[right];
+    const Value &leftValue = series.values()[right - 1];
+    const Value &rightValue = series.values()[right];
+    const double fraction = (time - series.times()[right - 1]) / (series.times()[right] - series.times()[right - 1]);
+    if (const auto *leftScalar = std::get_if<double>(&leftValue)) {
+        const auto *rightScalar = std::get_if<double>(&rightValue);
+        return *leftScalar + (*rightScalar - *leftScalar) * fraction;
+    }
+    const ArrayValue &leftArray = std::get<ArrayValue>(leftValue);
+    const ArrayValue &rightArray = std::get<ArrayValue>(rightValue);
+    QVector<double> values(leftArray.values().size());
+    for (int index = 0; index < values.size(); ++index)
+        values[index] = leftArray.values()[index] + (rightArray.values()[index] - leftArray.values()[index]) * fraction;
+    return ArrayValue {leftArray.dimensions(), leftArray.shape(), std::move(values)};
+}
+
+double checksum(const Value &value)
+{
+    if (const auto *scalar = std::get_if<double>(&value))
+        return isMissingValue(*scalar) ? 0.0 : *scalar;
+    double result = 0.0;
+    for (const double item : std::get<ArrayValue>(value).values())
+        result += item;
+    return result;
+}
+
+DataSeries makeSeries(int samples, int elements)
+{
+    QVector<double> times;
+    QVector<Value> values;
+    for (int sample = 0; sample < samples; ++sample) {
+        times.push_back(sample);
+        if (elements == 1) {
+            values.push_back(sample + 1.0);
+        } else {
+            QVector<double> items(elements);
+            for (int index = 0; index < elements; ++index)
+                items[index] = sample + index + 1.0;
+            values.push_back(ArrayValue {{"n"}, {static_cast<std::size_t>(elements)}, std::move(items)});
+        }
+    }
+    const auto result = DataSeries::create(std::move(times), std::move(values));
+    if (!result)
+        std::abort();
+    return *result;
+}
+
+} // namespace
+
+void *operator new(std::size_t size)
+{
+    recordAllocation(size);
+    void *result = std::malloc(size);
+    if (!result)
+        throw std::bad_alloc();
+    return result;
+}
+
+void *operator new[](std::size_t size)
+{
+    recordAllocation(size);
+    void *result = std::malloc(size);
+    if (!result)
+        throw std::bad_alloc();
+    return result;
+}
+
+void operator delete(void *pointer) noexcept
+{
+    std::free(pointer);
+}
+
+void operator delete[](void *pointer) noexcept
+{
+    std::free(pointer);
+}
+
+void operator delete(void *pointer, std::size_t) noexcept
+{
+    std::free(pointer);
+}
+
+void operator delete[](void *pointer, std::size_t) noexcept
+{
+    std::free(pointer);
+}
+
+int main(int argc, char **argv)
+{
+    const int iterations = argc > 1 ? std::atoi(argv[1]) : 10000;
+    if (iterations <= 0)
+        return 2;
+    QTextStream out(stdout);
+    out << "scenario,iterations,samples,elements,total_ms,ns_per_iteration,checksum,allocations,allocated_bytes\n";
+    const DataInterpolationMode modes[] = {DataInterpolationMode::Interpolate, DataInterpolationMode::HoldBackward,
+        DataInterpolationMode::LookForward, DataInterpolationMode::Raw};
+    const char *names[] = {"interpolate", "hold_backward", "look_forward", "raw"};
+    for (int scenario = 0; scenario < 5; ++scenario) {
+        const int elements = scenario == 4 ? 16 : 1;
+        const DataSeries series = makeSeries(64, elements);
+        const DataInterpolationMode mode = scenario == 4 ? DataInterpolationMode::Interpolate : modes[scenario];
+        const char *name = scenario == 4 ? "array_interpolate" : names[scenario];
+        sampleData(series, mode, 0.25);
+        const quint64 allocationBase = allocationCount.load(std::memory_order_relaxed);
+        const quint64 byteBase = allocationBytes.load(std::memory_order_relaxed);
+        QElapsedTimer timer;
+        timer.start();
+        double actualChecksum = 0.0;
+        for (int iteration = 0; iteration < iterations; ++iteration) {
+            const double time = (iteration % 256) / 4.0;
+            const Value value = sampleData(series, mode, time);
+            actualChecksum += checksum(value);
+        }
+        const qint64 elapsedNs = timer.nsecsElapsed();
+        double expectedChecksum = 0.0;
+        for (int iteration = 0; iteration < iterations; ++iteration) {
+            const double time = (iteration % 256) / 4.0;
+            expectedChecksum += checksum(referenceSample(series, mode, time));
+        }
+        if (std::abs(actualChecksum - expectedChecksum) > 1e-6 * std::max(1.0, std::abs(expectedChecksum)))
+            return 3;
+        out << name << ',' << iterations << ",64," << elements << ','
+            << QString::number(elapsedNs / 1e6, 'f', 6) << ','
+            << QString::number(elapsedNs / double(iterations), 'f', 3) << ','
+            << QString::number(actualChecksum / iterations, 'g', 17) << ','
+            << allocationCount.load(std::memory_order_relaxed) - allocationBase << ','
+            << allocationBytes.load(std::memory_order_relaxed) - byteBase << '\n';
+    }
+    return 0;
+}

@@ -173,6 +173,7 @@ private slots:
     void previousAndReinitialFunction();
     void integralFunction();
     void missingValueFunction();
+    void dataVariables();
     void npvFunction();
     void forecastAndTrendFunctions();
     void delayPFunction();
@@ -2153,6 +2154,98 @@ void TestSimulation::missingValueFunction()
     QVERIFY(std::any_of(arrayRun.issues().begin(), arrayRun.issues().end(), [](const ModelIssue &issue) {
         return issue.message == "NA cannot be broadcast to an array";
     }));
+}
+
+void TestSimulation::dataVariables()
+{
+    const auto series = DataSeries::create({0.0, 1.0, 2.0}, {10.0, 20.0, 40.0});
+    QVERIFY(series);
+    QVERIFY(!DataSeries::create({0.0, 0.0}, {1.0, 2.0}));
+    QVERIFY(!DataSeries::create({0.0}, {}));
+    QVERIFY(!DataSeries::create({std::numeric_limits<double>::infinity()}, {1.0}));
+    QVERIFY(!DataSeries::create({0.0, 1.0}, {1.0, Value(ArrayValue {{"n"}, {1}, {2.0}})}));
+    const DataSeries empty;
+    for (const DataInterpolationMode mode : {DataInterpolationMode::Interpolate, DataInterpolationMode::HoldBackward,
+             DataInterpolationMode::LookForward, DataInterpolationMode::Raw})
+        QCOMPARE(sampleData(empty, mode, 1.0), Value(missingValue()));
+    QCOMPARE(sampleData(*series, DataInterpolationMode::Interpolate, -1.0), Value(10.0));
+    QCOMPARE(sampleData(*series, DataInterpolationMode::Interpolate, 3.0), Value(40.0));
+    QCOMPARE(sampleData(*series, DataInterpolationMode::HoldBackward, -1.0), Value(10.0));
+    QCOMPARE(sampleData(*series, DataInterpolationMode::LookForward, 3.0), Value(40.0));
+    QCOMPARE(sampleData(*series, DataInterpolationMode::Raw, -1.0), Value(missingValue()));
+
+    Document emptyDocument;
+    const EntityId emptyInput = emptyDocument.createVariable(ElementKind::Data);
+    emptyDocument.rename(emptyInput, "empty");
+    emptyDocument.setSimulationSettings({0.0, 0.0, 1.0, 1.0});
+    const SimulationRun emptyRun = runModel(emptyDocument);
+    QCOMPARE(emptyRun.status(), SimulationRunStatus::Completed);
+    QCOMPARE(emptyRun.series("empty"), QVector<double> {missingValue()});
+
+    Document document;
+    const EntityId input = document.createVariable(ElementKind::Data);
+    QVERIFY(input);
+    document.rename(input, "input");
+    QVERIFY(document.setRawSeries(input, *series));
+    const EntityId output = document.createVariable(ElementKind::Variable);
+    document.rename(output, "output");
+    document.setEquation(output, "input");
+    document.setSimulationSettings({0.0, 2.0, 0.5, 0.5});
+    const QVector<QVector<double>> expected {
+        {10.0, 15.0, 20.0, 30.0, 40.0},
+        {10.0, 10.0, 20.0, 20.0, 40.0},
+        {10.0, 20.0, 20.0, 40.0, 40.0},
+        {10.0, missingValue(), 20.0, missingValue(), 40.0}
+    };
+    const DataInterpolationMode modes[] = {DataInterpolationMode::Interpolate, DataInterpolationMode::HoldBackward,
+        DataInterpolationMode::LookForward, DataInterpolationMode::Raw};
+    for (const IntegrationMethod method : {IntegrationMethod::Euler, IntegrationMethod::RungeKutta4}) {
+        document.setSimulationSettings({0.0, 2.0, 0.5, 0.5, method});
+        for (int index = 0; index < 4; ++index) {
+            QVERIFY(document.setDataInterpolationMode(input, modes[index]));
+            const SimulationCompileResult compiled = compileSimulation(document);
+            QVERIFY(compiled.plan);
+            QCOMPARE(compiled.plan->references(output), QVector<EntityId> {input});
+            const SimulationRun run = SimulationRunner(*compiled.plan).run();
+            if (run.status() != SimulationRunStatus::Completed) {
+                for (const ModelIssue &issue : run.issues())
+                    qWarning() << issue.code << issue.message;
+            }
+            QCOMPARE(run.status(), SimulationRunStatus::Completed);
+            QCOMPARE(run.series("output"), expected[index]);
+            QCOMPARE(run.series("input"), expected[index]);
+        }
+    }
+
+    const auto captured = document.capture(input);
+    QVERIFY(captured);
+    Document restored;
+    QVERIFY(restored.restore(*captured));
+    const auto *restoredData = dynamic_cast<const DataVariable *>(restored.find(input));
+    QVERIFY(restoredData);
+    QCOMPARE(restoredData->rawSeries(), *series);
+    QCOMPARE(restoredData->interpolationMode(), DataInterpolationMode::Raw);
+
+    QVERIFY(document.setDataInterpolationMode(input, DataInterpolationMode::HoldBackward));
+    const SimulationRun firstRun = runModel(document);
+    QCOMPARE(firstRun.status(), SimulationRunStatus::Completed);
+    const auto doubled = DataSeries::create({0.0, 1.0, 2.0}, {20.0, 40.0, 80.0});
+    QVERIFY(doubled);
+    QVERIFY(document.setRawSeries(input, *doubled));
+    const SimulationRun secondRun = runModel(document);
+    QCOMPARE(secondRun.status(), SimulationRunStatus::Completed);
+    QCOMPARE(firstRun.series("input"), expected[1]);
+    QCOMPARE(secondRun.series("input"), (QVector<double> {20.0, 20.0, 40.0, 40.0, 80.0}));
+
+    Document invalid;
+    const EntityId derived = invalid.createVariable(ElementKind::Data);
+    QVERIFY(invalid.setEquation(derived, "1"));
+    const SimulationCompileResult derivedCompile = compileSimulation(invalid);
+    QVERIFY(!derivedCompile.plan);
+    QVERIFY(hasIssue(derivedCompile, "unsupported-derived-data"));
+    QVERIFY(invalid.setEquation(derived, ""));
+    QVERIFY(invalid.setRawSeries(derived, *series));
+    QVERIFY(!invalid.setEquation(derived, "1"));
 }
 
 void TestSimulation::npvFunction()

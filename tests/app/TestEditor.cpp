@@ -135,6 +135,7 @@ class TestEditor : public QObject
 
 private slots:
     void createUndoRedo();
+    void dataVariableProjection();
     void renameAndEquationUndo();
     void inlineRenameUndoRedo();
     void flowAndCommentInlineEditing();
@@ -224,6 +225,19 @@ void TestEditor::createUndoRedo()
     controller.undoStack().redo();
     QVERIFY(scene.item(id));
     QCOMPARE(controller.document().find(id)->id(), id);
+}
+
+void TestEditor::dataVariableProjection()
+{
+    DocumentController controller;
+    DiagramScene scene(&controller);
+    const EntityId id = controller.createVariable(ElementKind::Data, QPointF(10.0, 20.0));
+    QVERIFY(id);
+    QVERIFY(dynamic_cast<VariableItem *>(scene.item(id)));
+    controller.undoStack().undo();
+    QVERIFY(!scene.item(id));
+    controller.undoStack().redo();
+    QVERIFY(dynamic_cast<VariableItem *>(scene.item(id)));
 }
 
 void TestEditor::renameAndEquationUndo()

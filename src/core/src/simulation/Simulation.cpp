@@ -1220,6 +1220,24 @@ std::optional<ModelIssue> evaluateVariable(const SimulationFormulaRuntime &runti
     return std::nullopt;
 }
 
+std::optional<ModelIssue> sampleDataValues(const EvaluationContext &context, VariableState &target)
+{
+    if (!context.dataPlans)
+        return std::nullopt;
+    for (std::size_t index = 0; index < context.dataPlans->size(); ++index) {
+        const DataPlan &plan = context.dataPlans->at(index);
+        auto value = context.readData ? context.readData(index, context.time) : std::nullopt;
+        if (!value)
+            return ModelIssue {plan.owner, IssueSeverity::Error, "Cannot read Data variable: " + QString::number(index),
+                "simulation-data-read", {}};
+        target.value(plan.ownerSlot) = std::move(*value);
+#ifdef QT_DEBUG
+        target.initialized[plan.ownerSlot] = true;
+#endif
+    }
+    return std::nullopt;
+}
+
 std::optional<ModelIssue> evaluateScheduled(const SimulationFormulaRuntime &runtime,
     SimulationExecutionContext &resolved, QVector<DelayPlan> &delayPlans,
     QVector<ConveyorStatePlan> &conveyorPlans, const QVector<SimulationTask> &tasks,
@@ -1232,6 +1250,8 @@ std::optional<ModelIssue> evaluateScheduled(const SimulationFormulaRuntime &runt
     context.time = time;
     context.dt = dt;
     selectSimulationState(resolved, target, delays, integrated, queues, conveyors);
+    if (const auto issue = sampleDataValues(context, target))
+        return issue;
     delays.touched.fill(false);
     conveyors.touched.fill(false);
     for (ConveyorStatePlan &plan : conveyorPlans)
@@ -1733,6 +1753,8 @@ public:
         : m_model(model)
         , m_plan(plan)
     {
+        for (int index = 0; index < m_plan.m_data.size(); ++index)
+            m_dataIndices.insert(m_plan.m_data[index].owner, static_cast<std::size_t>(index));
         for (const ExpandedVariable &element : m_model.variables()) {
             const Formula &definition = element.kind() == ElementKind::Stock ? element.initialFormula() : element.formula();
             if (hasCallNamed(definition.root(), QStringLiteral("queue_fifo")))
@@ -1750,6 +1772,11 @@ public:
         for (const ExpandedVariable &element : m_model.variables()) {
             if (element.kind() == ElementKind::Lookup)
                 continue;
+            if (element.kind() == ElementKind::Data && element.formula().root()) {
+                addIssue(result, element.id(), "Derived Data equations are not implemented", "unsupported-derived-data",
+                    element.formula().root()->span());
+                return false;
+            }
             m_owner = element.id();
             m_arrayCount = 1;
             m_dimensions.clear();
@@ -1999,8 +2026,11 @@ private:
         }
         if (m_model.findDimension(node.nameKey()))
             return bound(node, ReferenceTargetKind::Dimension);
-        if (const ExpandedVariable *model = m_model.findByName(node.nameKey()))
+        if (const ExpandedVariable *model = m_model.findByName(node.nameKey())) {
+            if (model->kind() == ElementKind::Data)
+                return bound(node, ReferenceTargetKind::DataVariable, model->id(), m_dataIndices.value(model->id()));
             return bound(node, ReferenceTargetKind::ModelVariable, model->id());
+        }
         addIssue(*m_result, m_owner, "Undefined variable: " + node.nameKey(), "undefined-variable", node.span());
         return nullptr;
     }
@@ -2298,6 +2328,7 @@ private:
     std::size_t m_arrayShiftSlots = 0;
     std::size_t m_conveyorSlots = 0;
     std::size_t m_queueSlots = 0;
+    QHash<EntityId, std::size_t> m_dataIndices;
     QVector<const CachedValueNode *> m_initialCalls;
     QVector<const CachedValueNode *> m_previousCalls;
 };
@@ -2392,6 +2423,10 @@ SimulationCompileResult compileSimulation(const Document &document, quint64 simu
                 addIssue(result, id, "Lookup has no definition: " + element.displayName(), "missing-lookup-definition");
             continue;
         }
+        if (element.kind() == ElementKind::Data) {
+            outputs.push_back(id);
+            continue;
+        }
         const Formula &definition = element.kind() == ElementKind::Stock ? element.initialFormula() : element.formula();
         if (!definition.root() && element.elementEquations().empty()) {
             if (outputProducers.contains(id)) {
@@ -2443,6 +2478,11 @@ SimulationCompileResult compileSimulation(const Document &document, quint64 simu
     plan.m_outputOrder = outputs;
     for (int index = 0; index < outputs.size(); ++index)
         plan.m_stateSlots.insert(outputs[index], static_cast<StateSlot>(index));
+    for (const ExpandedVariable &element : model.variables()) {
+        if (element.kind() == ElementKind::Data)
+            plan.m_data.push_back({element.id(), plan.m_stateSlots.value(element.id()), element.rawSeries(),
+                element.interpolationMode()});
+    }
     for (const ModelElement &element : document.model().elements()) {
         plan.m_assignmentTargets.insert(element.id());
         if (element.dimensions().isEmpty())
@@ -2784,6 +2824,13 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
     context.queueInitialized = &queueState.initialized;
     context.readDimension = [&resolved](const QString &name) {
         return resolved.document.findDimension(name);
+    };
+    context.dataPlans = &m_plan.m_data;
+    context.readData = [this](std::size_t index, double time) -> std::optional<Value> {
+        if (index >= m_plan.m_data.size())
+            return std::nullopt;
+        const DataPlan &plan = m_plan.m_data[index];
+        return sampleData(plan.series, plan.interpolationMode, time);
     };
     context.readState = [&resolved](StateSlot slot) -> std::optional<Value> {
         if (slot >= resolved.target->arena->globalCount())

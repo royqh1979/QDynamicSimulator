@@ -480,6 +480,12 @@ void writeXmileArrayDefinition(QXmlStreamWriter &writer, const core::Document &d
 
 QByteArray writeXml(const core::Document &document, QString *errorMessage)
 {
+    for (const core::ModelElement &element : document.model().elements()) {
+        if (element.kind() == core::ElementKind::Data) {
+            setError(errorMessage, translate("XMILE export cannot preserve Data variables or their time series."));
+            return {};
+        }
+    }
     if (hasVensimPulse(document)) {
         setError(errorMessage, translate("XMILE export cannot represent the Vensim PULSE protocol."));
         return {};
