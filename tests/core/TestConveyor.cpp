@@ -148,6 +148,19 @@ void TestConveyor::diagnostics()
     add(leak, "q", "DELAY_CONVEYOR(0, 4, -0.1, profile, 100, 4)");
     const SimulationRun negative = runModel(leak);
     QCOMPARE(negative.status(), SimulationRunStatus::Failed);
+
+    for (const QString &equation : {
+             QStringLiteral("DELAY_CONVEYOR(:NA:,4,0,profile,100,4)"),
+             QStringLiteral("DELAY_CONVEYOR(0,:NA:,0,profile,100,4)"),
+             QStringLiteral("DELAY_CONVEYOR(0,4,:NA:,profile,100,4)"),
+             QStringLiteral("DELAY_CONVEYOR(0,4,0,profile,:NA:,4)"),
+             QStringLiteral("DELAY_CONVEYOR(0,4,0,profile,100,:NA:)")}) {
+        Document document;
+        addProfile(document);
+        add(document, "q", equation);
+        document.setSimulationSettings({0.0, 1.0, 1.0, 1.0});
+        QCOMPARE(runModel(document).status(), SimulationRunStatus::Failed);
+    }
 }
 
 QTEST_APPLESS_MAIN(TestConveyor)

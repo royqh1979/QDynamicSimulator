@@ -47,6 +47,7 @@ private slots:
     void arraysAndOpenRanges();
     void rungeKuttaDoesNotAdvance();
     void macroInstancesAndDiagnostics();
+    void naBoundaries();
     void persistence();
 };
 
@@ -174,6 +175,34 @@ void TestQueueState::macroInstancesAndDiagnostics()
     add(invalidRange, "q", "QUEUE_FIFO(0, 0, profile, 100, 0)");
     const SimulationRun invalidRun = runModel(invalidRange);
     QCOMPARE(invalidRun.status(), SimulationRunStatus::Failed);
+}
+
+void TestQueueState::naBoundaries()
+{
+    for (const QString &equation : {
+             QStringLiteral("QUEUE_FIFO(:NA:,0,profile,100,4)"), QStringLiteral("QUEUE_FIFO(0,:NA:,profile,100,4)"),
+             QStringLiteral("QUEUE_FIFO(0,0,profile,:NA:,4)"), QStringLiteral("QUEUE_FIFO(0,0,profile,100,:NA:)")}) {
+        Document document;
+        addUniformProfile(document);
+        add(document, "q", equation);
+        document.setSimulationSettings({0.0, 1.0, 1.0, 1.0});
+        const SimulationRun run = runModel(document);
+        QCOMPARE(run.status(), SimulationRunStatus::Failed);
+    }
+
+    Document average;
+    addUniformProfile(average);
+    add(average, "q", "QUEUE_FIFO(0,0,profile,100,4)");
+    add(average, "average", "QUEUE_AGE_AVERAGE(q,:NA:)");
+    QCOMPARE(runModel(average).status(), SimulationRunStatus::Failed);
+
+    Document open;
+    addUniformProfile(open);
+    add(open, "q", "QUEUE_FIFO(0,0,profile,100,4)");
+    add(open, "all", "QUEUE_AGE_IN_RANGE(q,:NA:,:NA:)");
+    const SimulationRun openRun = runModel(open);
+    QCOMPARE(openRun.status(), SimulationRunStatus::Completed);
+    QCOMPARE(openRun.series("all").front(), 100.0);
 }
 
 void TestQueueState::persistence()

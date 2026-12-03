@@ -211,6 +211,20 @@ void TestDelayBatch::diagnostics()
     runtime.setSimulationSettings({0.0, 2.0, 1.0, 1.0});
     const SimulationRun invalidRuntime = runModel(runtime);
     QCOMPARE(invalidRuntime.status(), SimulationRunStatus::Failed);
+
+    for (const QString &equation : {
+             QStringLiteral("DELAY_BATCH(0,10,1,:NA:,0,0)"), QStringLiteral("DELAY_BATCH(0,10,1,0,:NA:,0)"),
+             QStringLiteral("DELAY_BATCH(0,10,1,0,0,:NA:)"), QStringLiteral("DELAY_BATCH(0,:NA:,1,0,0,0)"),
+             QStringLiteral("DELAY_BATCH(0,10,:NA:,0,0,0)")}) {
+        Document document;
+        add(document, "q", equation);
+        QCOMPARE(runModel(document).status(), SimulationRunStatus::Failed);
+    }
+
+    Document input;
+    add(input, "q", "DELAY_BATCH(:NA:,10,1,0,0,0)");
+    input.setSimulationSettings({0.0, 1.0, 1.0, 1.0});
+    QCOMPARE(runModel(input).status(), SimulationRunStatus::Failed);
 }
 
 QTEST_APPLESS_MAIN(TestDelayBatch)

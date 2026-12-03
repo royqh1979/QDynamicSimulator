@@ -74,3 +74,19 @@ NA 等值场景 `na_equality` 的候选耗时为 3.2122 ms（16 元素）和 2.8
 命令分别为 `profile-delay.exe 100 1000 16` 和 `profile-integrated-state.exe 100 1000 16`。相对同环境基线没有超过 3% 的稳定 INTEG 回退；Delay 波动不构成稳定回退，所有运行期分配数和字节保持原值。
 
 最终 Release 与 Debug 均构建 `all-test-targets`，CTest 各 31/31 通过；`git diff --check` 通过。
+
+## Queue / Conveyor / DELAY BATCH NA 输入边界
+
+`test-queue-state naBoundaries`、`test-conveyor diagnostics` 和 `test-delay-batch diagnostics` 覆盖流量、初始量、年龄范围、quant、Conveyor input/time/leak/init 和 DELAY BATCH 全部数值参数。NA 均在写入状态前失败；QUEUE AGE IN RANGE 双侧 NA 仍返回全部队列数量。
+
+无 NA Release profile 两轮：
+
+| 场景 | 第 1 轮 run ms | 第 2 轮 run ms | checksum |
+| --- | ---: | ---: | --- |
+| queue_euler | 228.785 | 230.475 | 14 |
+| conveyor_euler | 81.6081 | 82.2662 | 9.84159 |
+| delay_batch_euler | 92.9979 | 93.5511 | 100 |
+
+命令分别为 `profile-queue-state.exe 100 1000 16`、`profile-conveyor.exe 100 1000 16` 和 `profile-delay-batch.exe 100 1000 16`。数组、RK4 与 Euler checksum 均保持，未观察到异常回退。
+
+最终 Release 与 Debug 均构建 `all-test-targets`，CTest 各 31/31 通过；`git diff --check` 通过。

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- 明确 Queue/Conveyor/DelayBatch 的 NA 输入边界：流量、初始量、财期/队列参数和 quant 不再把 NA 写入状态；QUEUE AGE IN RANGE 的 NA 上下界继续表示开放区间。
 - 明确 Delay/IntegratedState 的 NA 输入边界：DELAY、INTEG、FORECAST、TREND、NPV/NPVE 不再把 NA 当有限大数写入历史或积分状态，标量/数组参数均明确失败；INITIAL/PREVIOUS 纯缓存仍保留 NA。
 - 完成 VECTOR LOOKUP mode 5/6/8/9：支持普通/外推反解、域外 NA 斜率和最近段外推斜率，覆盖标量/数组、NA 输入及 NumPy 端到端参考。
 - 新增 LOOKUP INVERT / SLOPE：支持首个反解、非单调与离散 Lookup、域外 NA、分段及内部顶点平均斜率、三种域外 mode、标量/数组和非法 mode 诊断。
