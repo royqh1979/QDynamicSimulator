@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- 新增 Vensim DAT 标量时间序列导入 API：支持普通两列、关系行、注释、NA、重复变量合并、UTF-8/BOM 和取消；结果可写入现有 DataVariable 并由 QDS 保存，Time Base 与数组明确拒绝，本阶段不提供 UI。
 - 新增 GET DIRECT DATA 标量外部文本加载：支持 CSV/TAB/TXT、完整 CSV 引号/BOM、横纵时间轴、NA、相对模型目录路径、取消、同次编译文件去重及 QDS/MDL 往返；Run 零文件 I/O，VDF/VDFX 和 Excel 明确不支持，DAT UI 导入另行推进。
 - 新增 GET DATA AT TIME/BETWEEN TIMES 及 FIRST/LAST/TOTAL POINTS、MIN/MAX/MEAN/MEDIAN/STDV 查询：直接读取原始或派生 DataSeries，支持 NA、INITIAL、动态调用、宏和 MDL 多词函数名导入；空 Data 总点数为 0，非 Data 返回 NA，数组查询与外部文件加载暂明确不支持。
 - 新增派生 DataCompiler：独立 Data-only DAG 和样本时间并集，支持普通派生公式、数组、缺失传播、X IF MISSING、TIME SHIFT、CUMULATE/CUMULATEF，并与 QDS 往返和现有 DataPlan/Run 集成。
