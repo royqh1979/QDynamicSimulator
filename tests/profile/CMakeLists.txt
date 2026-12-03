@@ -59,6 +59,12 @@ add_executable(profile-find-zero
 target_link_libraries(profile-find-zero PRIVATE QDS::Core Qt5::Core)
 add_dependencies(all-profile-targets profile-find-zero)
 
+add_executable(profile-depreciation
+    DepreciationProfile.cpp
+)
+target_link_libraries(profile-depreciation PRIVATE QDS::Core Qt5::Core)
+add_dependencies(all-profile-targets profile-depreciation)
+
 add_executable(profile-output-parameters
     OutputParameterProfile.cpp
 )

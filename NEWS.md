@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- 新增 DEPRECIATE BY SCHEDULE / STRAIGHTLINE：按独立年龄层资产和财期归并投资，支持 schedule 归一化、稳态 init、fs 偏移、owner 数组、宏和 Euler/RK4；完整 DT 只提交一次，覆盖解析折旧、QDS/MDL 和性能 profile。
 - 新增 FIND ZERO：支持九参数标量/末维向量及前置批次、xs/zs 缩放、n/skip、Broyden 与 method 0/1、宏、取消和 Euler/RK4；上一 DT 解与 RK 快照按 Run 隔离，失败明确诊断，通过解析根、MDL 和性能 profile 验证。
 - 线性代数统一改用 Eigen 3.4.0 固定子模块；`INVERT MATRIX` 移除手写 Gauss–Jordan，改用 Eigen 完全主元 LU 分解，构建前需初始化 git submodule。
 - 产品与仓库更名为知常仿真 / ZhiChangSim；README 改为英文并保留 `README_CN.md`，CMake 项目、应用、可执行文件及 XMILE 产品元数据同步更新。

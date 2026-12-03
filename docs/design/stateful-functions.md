@@ -52,6 +52,8 @@ TIME SHIFT 不属于此类，见 DataSeries。
 - TREND：通过内部平均状态估计趋势；[TREND](https://www.vensim.com/documentation/fn_trend.html)。
 - NPV/NPVE：现金流累计与折现因子的离散递推，见 [NPV 协议](npv.md)。
 
+DEPRECIATE BY SCHEDULE/STRAIGHTLINE 使用独立 `DepreciationNode/Plan`，不属于 IntegratedState。每个调用点和数组元素保存年龄层剩余资产、归一化 schedule、当前财期投资和下一边界；输出包含历史资产折旧与当前 stream 的首期比例，完整 DT 按实际步长归并投资并滚动财期，RK 中间阶段不提交。详见 [财期折旧设计](depreciation.md)。
+
 这些函数有独立的状态初值和推进规则，不是“返回缓存”或“读取历史”。INTEG/INTEGR、FORCST/FORECAST、TREND 和 NPV/NPVE 已实现，使用 IntegratedStateNode/Plan，不塞进 DelayPlan，也不复用 CachedValue。IntegratedState 与 Delay 的区别在于它不按延迟语义读取历史输入，而是定义并推进自身积分状态。NPV/NPVE 不调用通用积分器，accum 和 df 只在完整 DT 递推一次。
 
 INTEG 必须作为整个右端公式，initial 只进入初始化依赖，rate 只进入运行期依赖；其输出在运行期拓扑中与 Stock 一样作为状态断开。FORCST/TREND 各自推进内部 AV，输出仍保留当前 input 的代数依赖。Stock 与 INTEG 共用 integratedValue/weightedRate 数值内核，StockFlows 继续负责端点净速率，不维护两套 Euler/RK4 公式。

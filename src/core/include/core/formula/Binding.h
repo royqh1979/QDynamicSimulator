@@ -299,6 +299,38 @@ private:
     std::optional<std::size_t> m_group;
 };
 
+enum class DepreciationKind {
+    BySchedule,
+    Straightline
+};
+
+class DepreciationNode final : public BoundCallNode
+{
+public:
+    DepreciationNode(QString nameKey, DepreciationKind kind, std::size_t state,
+        std::optional<StateSlot> scheduleSlot, std::optional<StateSlot> initialSlot,
+        std::vector<std::unique_ptr<FormulaNode>> arguments, SourceSpan span)
+        : BoundCallNode(CallTargetKind::Builtin, FunctionStateKind::Depreciation, std::move(nameKey),
+            std::move(arguments), span)
+        , m_kind(kind)
+        , m_state(state)
+        , m_scheduleSlot(scheduleSlot)
+        , m_initialSlot(initialSlot)
+    {
+    }
+
+    DepreciationKind depreciationKind() const { return m_kind; }
+    std::size_t state() const { return m_state; }
+    std::optional<StateSlot> scheduleSlot() const { return m_scheduleSlot; }
+    std::optional<StateSlot> initialSlot() const { return m_initialSlot; }
+
+private:
+    DepreciationKind m_kind = DepreciationKind::Straightline;
+    std::size_t m_state = 0;
+    std::optional<StateSlot> m_scheduleSlot;
+    std::optional<StateSlot> m_initialSlot;
+};
+
 class CompiledFormula
 {
 public:

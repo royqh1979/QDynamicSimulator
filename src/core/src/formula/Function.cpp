@@ -21,6 +21,25 @@ constexpr std::array<FunctionArgumentDependency, 2> simultaneousArguments {{
 constexpr FunctionDependencySpec simultaneousDependency {
     FunctionOutputDependency::Algebraic, false, simultaneousArguments.data()
 };
+constexpr std::array<FunctionArgumentDependency, 5> depreciateScheduleArguments {{
+    {FunctionArgumentPhase::Caller},
+    {FunctionArgumentPhase::Initialization},
+    {FunctionArgumentPhase::Initialization},
+    {FunctionArgumentPhase::Initialization},
+    {FunctionArgumentPhase::Initialization}
+}};
+constexpr FunctionDependencySpec depreciateScheduleDependency {
+    FunctionOutputDependency::Algebraic, false, depreciateScheduleArguments.data()
+};
+constexpr std::array<FunctionArgumentDependency, 4> depreciateStraightlineArguments {{
+    {FunctionArgumentPhase::Caller},
+    {FunctionArgumentPhase::Initialization},
+    {FunctionArgumentPhase::Initialization},
+    {FunctionArgumentPhase::Initialization}
+}};
+constexpr FunctionDependencySpec depreciateStraightlineDependency {
+    FunctionOutputDependency::Algebraic, false, depreciateStraightlineArguments.data()
+};
 
 constexpr std::array<FunctionArgumentDependency, 2> integArguments {{
     {FunctionArgumentPhase::Rate},
@@ -253,6 +272,8 @@ const FunctionSignature *findFunctionSignature(const QString &nameKey)
         {"trend", {3, 3, Id::Trend, State::IntegratedState, true, 0, false, trendDependency}},
         {"npv", {4, 4, Id::Npv, State::IntegratedState, true, 0, false, netPresentValueDependency}},
         {"npve", {4, 4, Id::Npve, State::IntegratedState, true, 0, false, netPresentValueDependency}},
+        {"depreciate_by_schedule", {5, 5, Id::DepreciateBySchedule, State::Depreciation, true, 0, false, depreciateScheduleDependency}},
+        {"depreciate_straightline", {4, 4, Id::DepreciateStraightline, State::Depreciation, true, 0, false, depreciateStraightlineDependency}},
         {"pulse", {2, 3, Id::Pulse, State::None, true}},
         {"vensim_pulse", {2, 2, Id::VensimPulse, State::None, true}},
         {"pulse_train", {4, 4, Id::PulseTrain, State::None, true}},

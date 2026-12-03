@@ -120,7 +120,9 @@ enum class FunctionId {
     QueueAgeOldest,
     QueueAgeInRange,
     Simultaneous,
-    FindZero
+    FindZero,
+    DepreciateBySchedule,
+    DepreciateStraightline
 };
 
 enum class FunctionStateKind {
@@ -132,7 +134,8 @@ enum class FunctionStateKind {
     QueueState,
     ConveyorState,
     Simultaneous,
-    FindZero
+    FindZero,
+    Depreciation
 };
 
 enum class FunctionOutputDependency {
