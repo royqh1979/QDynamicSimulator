@@ -1,11 +1,14 @@
 #include <io/ExternalData.h>
 
+#include <core/ArrayStorage.h>
+
 #include "TextIO.h"
 
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
 
+#include <limits>
 #include <numeric>
 #include <optional>
 
@@ -289,6 +292,24 @@ private:
         return m_tables.value(key);
     }
 
+    bool directCellValue(const DelimitedTable &sourceTable, int row, int column, const ModelElement &owner,
+        SourceSpan span, double &value)
+    {
+        const QString text = cellText(sourceTable, row, column).trimmed();
+        if (text.isEmpty() || text.compare(QStringLiteral(":NA:"), Qt::CaseInsensitive) == 0) {
+            value = missingValue();
+            return true;
+        }
+        bool valid = false;
+        value = text.toDouble(&valid);
+        if (!valid) {
+            addIssue(owner.id(), QStringLiteral("Invalid Data value at row %1, column %2")
+                .arg(row + 1).arg(column + 1), "invalid-external-value", span);
+            return false;
+        }
+        return true;
+    }
+
     std::optional<DataSeries> directData(const CallNode &call, const ModelElement &owner)
     {
         QStringList arguments;
@@ -327,6 +348,22 @@ private:
                 call.argument(2)->span());
             return std::nullopt;
         }
+        QVector<std::size_t> shape;
+        for (const QString &name : owner.dimensions()) {
+            const Dimension *dimension = m_document.findDimension(name);
+            if (!dimension || dimension->elements.isEmpty()) {
+                addIssue(owner.id(), "External Data has an invalid array dimension", "invalid-external-data-array",
+                    call.span());
+                return std::nullopt;
+            }
+            shape.push_back(dimension->elements.size());
+        }
+        const std::size_t elementCount = ArrayStorage::elementCount(shape);
+        if (elementCount > static_cast<std::size_t>(std::numeric_limits<int>::max())) {
+            addIssue(owner.id(), "External Data array is too large", "invalid-external-data-array", call.span());
+            return std::nullopt;
+        }
+        const int valuesPerTime = static_cast<int>(elementCount);
         QVector<double> times;
         QVector<Value> values;
         const int columns = std::accumulate(sourceTable->rows.begin(), sourceTable->rows.end(), 0,
@@ -335,28 +372,33 @@ private:
         for (int offset = 0; offset < end; ++offset) {
             if (cancelled())
                 return std::nullopt;
-            const int row = horizontal ? firstCell->row : firstCell->row + offset;
-            const int column = horizontal ? firstCell->column + offset : firstCell->column;
-            const int timeRow = horizontal ? *horizontal : row;
-            const int timeColumn = horizontal ? column : *vertical;
+            const int timeColumn = horizontal ? firstCell->column + offset : *vertical;
+            const int timeRow = horizontal ? *horizontal : firstCell->row + offset;
             double time = 0.0;
             if (!numericCell(cellText(*sourceTable, timeRow, timeColumn), time))
                 continue;
-            const QString text = cellText(*sourceTable, row, column).trimmed();
-            if (text.isEmpty() || text.compare(QStringLiteral(":NA:"), Qt::CaseInsensitive) == 0) {
+            QVector<double> arrayValues;
+            if (!owner.dimensions().isEmpty())
+                arrayValues.reserve(valuesPerTime);
+            for (int element = 0; element < valuesPerTime; ++element) {
+                if (!owner.dimensions().isEmpty() && cancelled())
+                    return std::nullopt;
+                const int row = horizontal ? firstCell->row + element : firstCell->row + offset;
+                const int column = horizontal ? firstCell->column + offset : firstCell->column + element;
+                double value = 0.0;
+                if (!directCellValue(*sourceTable, row, column, owner, call.argument(3)->span(), value))
+                    return std::nullopt;
+                if (owner.dimensions().isEmpty()) {
+                    times.push_back(time);
+                    values.push_back(value);
+                } else {
+                    arrayValues.push_back(value);
+                }
+            }
+            if (!owner.dimensions().isEmpty()) {
                 times.push_back(time);
-                values.push_back(missingValue());
-                continue;
+                values.push_back(ArrayValue {owner.dimensions(), shape, std::move(arrayValues)});
             }
-            bool valid = false;
-            const double value = text.toDouble(&valid);
-            if (!valid) {
-                addIssue(owner.id(), QStringLiteral("Invalid Data value at row %1, column %2")
-                    .arg(row + 1).arg(column + 1), "invalid-external-value", call.argument(3)->span());
-                return std::nullopt;
-            }
-            times.push_back(time);
-            values.push_back(value);
         }
         auto series = DataSeries::create(std::move(times), std::move(values));
         if (!series) {
@@ -376,10 +418,6 @@ private:
         }
         if (signature.id == FunctionId::GetVdfData) {
             addIssue(owner.id(), "VDF external Data is not supported", "unsupported-vdf-data", call.span());
-            return;
-        }
-        if (!owner.dimensions().isEmpty()) {
-            addIssue(owner.id(), "External Data arrays are not supported", "unsupported-external-data-array", call.span());
             return;
         }
         auto series = directData(call, owner);

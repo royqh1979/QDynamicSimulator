@@ -1,10 +1,10 @@
 # Data 与 NA 目标设计
 
-状态：阶段 A（NA 基础）、阶段 B（原始 DataSeries/DataPlan）和阶段 C（DataCompiler 与派生序列）已实现并通过双配置回归；性能见 [NA Profile](../profile/na.md) 和 [Data Profile](../profile/data.md)。外部数据尚未实施，后续阶段按本文边界推进。
+状态：阶段 A（NA 基础）、B（原始 DataSeries/DataPlan）、C（DataCompiler 与派生序列）和 D（NA 相关函数）已完成；阶段 E 已完成标量查询、DIRECT 文本加载、DAT 导入 API 和 DIRECT 多维数组映射。DAT 暂无 UI，数组 Data 查询、VDF/VDFX 和 Excel 仍未实施。性能见 [NA Profile](../profile/na.md)、[Data Profile](../profile/data.md) 和 [外部数据 Profile](../profile/external-data.md)。
 
 ## 1. 范围与依据
 
-本设计只覆盖 Data 和 NA，不展开 SIMULTANEOUS、FIND ZERO、恢复运行或 REINITIAL。外部文件加载和 GET DATA/GET DIRECT 等函数属于下一阶段，但本文规定其需要接入的核心边界。
+本设计只覆盖 Data 和 NA，不展开 SIMULTANEOUS、FIND ZERO、恢复运行或 REINITIAL。外部文件加载和 GET DATA/GET DIRECT 等函数由 [外部数据与 GET DATA 协议设计](external-data.md) 展开，本文规定其需要接入的核心边界。
 
 依据为公开在线文档：
 
@@ -97,9 +97,9 @@ DataSeries
 └─ values: QVector<Value>       与 times 等长，标量或 ArrayValue
 ```
 
-- 每个序列对应一个 DataVariable；数组样本的维度和形状必须与变量定义一致。
+- 每个序列对应一个 DataVariable；数组样本的维度和形状必须与变量定义一致。数组样本中的单个元素可以为 missingValue；标量 missingValue 表示整个样本不可用。
 - 时间不得重复或无序；空序列合法；所有时间使用模型 Time 的时间轴。
-- 没有样本表示该时间没有数据；显式 missingValue 样本同样表示不可用数据。插值锚点只能使用有效数值样本。
+- 没有样本表示该时间没有数据；显式 missingValue 样本同样表示不可用数据。插值锚点只能使用有效数值样本；数组按元素独立判断有效性，不把 NA 元素送入插值算术。
 - DataSeries 发布后不可变。Plan 可以通过 COW 共享原始序列，Document 编辑必须替换值而不是修改旧 Plan 可见的内容。
 - 为让 Document 使用 Value/ArrayValue 而不依赖整个求值器，可将现有值定义提取到独立的 core 值头文件；不得复制另一套数组或 NA 表示。
 
@@ -118,7 +118,7 @@ Plan 中的 DataDefinition 保存不可变 DataSeries 和取数策略。模型�
 
 [Data Equations](https://www.vensim.com/documentation/dataequations.html) 明确三种非 RAW 方式在原始范围外一致，因此首个有效样本之前统一使用首值，最后有效样本之后统一使用末值，不做外推；实现以公开协议复核该端点行为。
 
-首版使用不可变序列上的二分查找，不在 Run 中保存隐藏游标。只有 profile 证明查找是热点后，才能增加按阶段复用的游标，并保证 RK 回退、多个 Run 和取消不会读错。
+首版使用不可变序列上的二分查找，不在 Run 中保存隐藏游标。数组精确点（包括 Raw）返回原 ArrayValue，保留其中的 NA 元素；非 Raw 取数按元素独立寻找前后有效样本，并分别应用表中的端点和插值规则。某元素没有有效样本时该元素为 NA。无缺失数组沿用原有整体取数路径，只有相邻锚点含 NA 元素时才进入逐元素查找。只有 profile 证明查找是热点后，才能增加按阶段复用的游标，并保证 RK 回退、多个 Run 和取消不会读错。
 
 ## 6. 派生 Data 与 DataCompiler
 
@@ -232,7 +232,7 @@ EvaluationContext::readData(index, time)
 - `:=` 映射为派生 DataVariable，空方程外生变量映射为原始 DataVariable。
 - `:INTERPOLATE:`、`:HOLD BACKWARD:`、`:LOOK FORWARD:`、`:RAW:` 映射到取数枚举；导出时反向生成。
 - 普通 `=` 不映射为 Data。Data 类型不能由当前普通 Variable 的公式内容猜测。
-- 外部数据文件名和加载属于下一阶段；未加载的原始 Data 仍须保留类型和来源信息，不能变成普通空公式 Variable。
+- 外部数据文件名和加载由外部数据阶段实现；未加载的原始 Data 仍须保留类型和来源信息，不能变成普通空公式 Variable。
 
 ### XMILE
 

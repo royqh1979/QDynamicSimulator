@@ -36,6 +36,72 @@ const double *availableScalar(const Value &value)
     return scalar && !isMissingValue(*scalar) ? scalar : nullptr;
 }
 
+const double *availableElement(const Value &value, int element)
+{
+    if (const auto *scalar = availableScalar(value))
+        return scalar;
+    const auto *array = std::get_if<ArrayValue>(&value);
+    if (!array)
+        return nullptr;
+    const double *item = &array->values()[element];
+    return isMissingValue(*item) ? nullptr : item;
+}
+
+bool hasMissingElement(const Value &value)
+{
+    const auto *array = std::get_if<ArrayValue>(&value);
+    if (!array)
+        return false;
+    for (const double item : array->values()) {
+        if (isMissingValue(item))
+            return true;
+    }
+    return false;
+}
+
+Value samplePartiallyMissingArray(const DataSeries &series, DataInterpolationMode mode, double time, int upperIndex,
+    int left, int right)
+{
+    const ArrayValue *layout = left >= 0 ? std::get_if<ArrayValue>(&series.values()[left]) : nullptr;
+    if (!layout && right < series.size())
+        layout = std::get_if<ArrayValue>(&series.values()[right]);
+    if (!layout)
+        return missingValue();
+    QVector<double> output(layout->values().size());
+    for (int element = 0; element < output.size(); ++element) {
+        int leftIndex = upperIndex - 1;
+        const double *leftValue = nullptr;
+        while (leftIndex >= 0) {
+            leftValue = availableElement(series.values()[leftIndex], element);
+            if (leftValue)
+                break;
+            --leftIndex;
+        }
+        int rightIndex = upperIndex;
+        const double *rightValue = nullptr;
+        while (rightIndex < series.size()) {
+            rightValue = availableElement(series.values()[rightIndex], element);
+            if (rightValue)
+                break;
+            ++rightIndex;
+        }
+        if (mode == DataInterpolationMode::HoldBackward || mode == DataInterpolationMode::LookForward) {
+            const double *selected = mode == DataInterpolationMode::HoldBackward
+                ? (leftValue ? leftValue : rightValue) : (rightValue ? rightValue : leftValue);
+            output[element] = selected ? *selected : missingValue();
+        } else if (!leftValue) {
+            output[element] = rightValue ? *rightValue : missingValue();
+        } else if (!rightValue) {
+            output[element] = *leftValue;
+        } else {
+            const double fraction = (time - series.times()[leftIndex])
+                / (series.times()[rightIndex] - series.times()[leftIndex]);
+            output[element] = *leftValue + (*rightValue - *leftValue) * fraction;
+        }
+    }
+    return ArrayValue {layout->dimensions(), layout->shape(), std::move(output)};
+}
+
 struct DataRange {
     int begin = 0;
     int end = 0;
@@ -106,6 +172,9 @@ Value sampleData(const DataSeries &series, DataInterpolationMode mode, double ti
     int right = upperIndex;
     while (right < series.size() && !isAvailableData(series.values()[right]))
         ++right;
+    if ((left >= 0 && hasMissingElement(series.values()[left]))
+        || (right < series.size() && hasMissingElement(series.values()[right])))
+        return samplePartiallyMissingArray(series, mode, time, upperIndex, left, right);
     if (mode == DataInterpolationMode::HoldBackward) {
         if (left >= 0)
             return series.values()[left];

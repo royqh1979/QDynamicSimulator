@@ -171,6 +171,39 @@ void TestDataCompiler::diagnostics()
     QVERIFY(std::any_of(result.issues.begin(), result.issues.end(), [](const ModelIssue &issue) {
         return issue.code == "invalid-data-placement";
     }));
+
+    Document external;
+    QVERIFY(external.defineDimension("N", 2));
+    const EntityId externalInput = external.createVariable(ElementKind::Data);
+    external.rename(externalInput, "input");
+    external.setDimensions(externalInput, {"N"});
+    external.setEquation(externalInput, "GET_DIRECT_DATA('input.csv', '', '1', 'B2')");
+    external.setSimulationSettings({0.0, 0.0, 1.0, 1.0});
+    QHash<EntityId, DataSeries> externalSeries;
+    const auto wrongLayout = DataSeries::create({0.0}, {Value(ArrayValue {{"m"}, {2}, {1.0, 2.0}})});
+    QVERIFY(wrongLayout);
+    externalSeries.insert(externalInput, *wrongLayout);
+    result = compileSimulation(external, 0, &externalSeries);
+    QVERIFY(!result.plan);
+    QVERIFY(std::any_of(result.issues.begin(), result.issues.end(), [](const ModelIssue &issue) {
+        return issue.code == "invalid-external-data-layout";
+    }));
+    const auto scalarLayout = DataSeries::create({0.0}, {1.0});
+    QVERIFY(scalarLayout);
+    externalSeries.insert(externalInput, *scalarLayout);
+    result = compileSimulation(external, 0, &externalSeries);
+    QVERIFY(!result.plan);
+    QVERIFY(std::any_of(result.issues.begin(), result.issues.end(), [](const ModelIssue &issue) {
+        return issue.code == "invalid-external-data-layout";
+    }));
+    const auto validLayout = DataSeries::create({0.0}, {Value(ArrayValue {{"n"}, {2}, {1.0, 2.0}})});
+    QVERIFY(validLayout);
+    externalSeries.insert(externalInput, *validLayout);
+    result = compileSimulation(external, 0, &externalSeries);
+    QVERIFY(result.plan);
+    const SimulationRun externalRun = SimulationRunner(*result.plan).run();
+    QCOMPARE(externalRun.status(), SimulationRunStatus::Completed);
+    QCOMPARE(externalRun.arraySeries("input").at(0).values(), (QVector<double> {1.0, 2.0}));
 }
 
 } // namespace

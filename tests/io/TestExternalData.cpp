@@ -6,6 +6,7 @@
 #include <QtTest>
 
 #include <algorithm>
+#include <cmath>
 
 using namespace qds::core;
 using namespace qds::io;
@@ -57,6 +58,7 @@ class TestExternalData : public QObject
 
 private slots:
     void horizontalVerticalAndUtf8();
+    void directArraysAndMissingValues();
     void cacheAndPlanIsolation();
     void stringsAndPersistence();
     void cancellation();
@@ -89,6 +91,63 @@ void TestExternalData::horizontalVerticalAndUtf8()
         {directory.path(), {}});
     QVERIFY(verticalCompiled.plan);
     QCOMPARE(SimulationRunner(*verticalCompiled.plan).run().series("output"), horizontalRun.series("output"));
+}
+
+void TestExternalData::directArraysAndMissingValues()
+{
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    writeFile(directory.filePath("horizontal.csv"),
+        "Time,0,10\n"
+        "round small,10,12\n"
+        "round med,10,12\n"
+        "round large,10,10\n"
+        "square small,5,10\n"
+        "square med,5,10\n"
+        "square large,12,24\n");
+    Document horizontal;
+    QVERIFY(horizontal.defineDimension("round", 2));
+    QVERIFY(horizontal.defineDimension("shape", 3));
+    const EntityId horizontalInput = addData(horizontal, "input",
+        "GET_DIRECT_DATA('horizontal.csv', '', '1', 'B2')");
+    horizontal.setDimensions(horizontalInput, {"round", "shape"});
+    horizontal.setSimulationSettings({0.0, 10.0, 10.0, 10.0});
+    const SimulationCompileResult horizontalCompiled = compileSimulationWithExternalData(horizontal,
+        {directory.path(), {}});
+    QVERIFY(horizontalCompiled.plan);
+    const SimulationRun horizontalRun = SimulationRunner(*horizontalCompiled.plan).run();
+    QCOMPARE(horizontalRun.status(), SimulationRunStatus::Completed);
+    const QVector<ArrayValue> horizontalValues = horizontalRun.arraySeries("input");
+    QCOMPARE(horizontalValues.size(), 2);
+    QCOMPARE(horizontalValues[0].values(), (QVector<double> {10.0, 10.0, 10.0, 5.0, 5.0, 12.0}));
+    QCOMPARE(horizontalValues[1].values(), (QVector<double> {12.0, 12.0, 10.0, 10.0, 10.0, 24.0}));
+
+    writeFile(directory.filePath("vertical.csv"),
+        "Time,first,second\n"
+        "0,1,10\n"
+        "1,,20\n"
+        "2,3,\n"
+        "4,5,40\n");
+    Document vertical;
+    QVERIFY(vertical.defineDimension("N", 2));
+    const EntityId verticalInput = addData(vertical, "input",
+        "GET_DIRECT_DATA('vertical.csv', '', 'A', 'B2')");
+    vertical.setDimensions(verticalInput, {"N"});
+    vertical.setSimulationSettings({0.0, 4.0, 1.0, 1.0});
+    const SimulationCompileResult verticalCompiled = compileSimulationWithExternalData(vertical,
+        {directory.path(), {}});
+    QVERIFY(verticalCompiled.plan);
+    const SimulationRun verticalRun = SimulationRunner(*verticalCompiled.plan).run();
+    QCOMPARE(verticalRun.status(), SimulationRunStatus::Completed);
+    const QVector<ArrayValue> verticalValues = verticalRun.arraySeries("input");
+    QCOMPARE(verticalValues.size(), 5);
+    QCOMPARE(verticalValues[0].values(), (QVector<double> {1.0, 10.0}));
+    QCOMPARE(verticalValues[1].values(), (QVector<double> {missingValue(), 20.0}));
+    QCOMPARE(verticalValues[2].values(), (QVector<double> {3.0, missingValue()}));
+    QCOMPARE(verticalValues[3].values().size(), 2);
+    QCOMPARE(verticalValues[3].values()[0], 4.0);
+    QVERIFY(std::abs(verticalValues[3].values()[1] - 100.0 / 3.0) < 1e-12);
+    QCOMPARE(verticalValues[4].values(), (QVector<double> {5.0, 40.0}));
 }
 
 void TestExternalData::cacheAndPlanIsolation()
@@ -221,15 +280,6 @@ void TestExternalData::diagnostics()
         QVERIFY2(!result.plan, entry.name);
         QVERIFY2(hasIssue(result, entry.code), entry.name);
     }
-
-    Document array;
-    QVERIFY(array.defineDimension("N", 2));
-    const EntityId input = array.createVariable(ElementKind::Data);
-    array.rename(input, "input");
-    array.setDimensions(input, {"N"});
-    array.setEquation(input, "GET_DIRECT_DATA('input.csv', '', '1', 'B2')");
-    QVERIFY(hasIssue(compileSimulationWithExternalData(array, {directory.path(), {}}),
-        "unsupported-external-data-array"));
 
     Document ordinary;
     addOutput(ordinary, "result", "'text'");

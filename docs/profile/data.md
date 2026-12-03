@@ -20,7 +20,7 @@ profile-data.exe 10000
 | raw | 0.06680 | 6.680 | 0 | 0 |
 | array_interpolate | 0.85295 | 85.295 | 14766 | 590640 |
 
-标量 interpolate 的一次 24 字节分配来自结果输出流，不是 Data 热路径。数组插值仅在需要产生新数组时分配，精确样本读取不复制底层数组；没有额外 NA 预扫描或逐次 DataSeries 深拷贝。
+标量 interpolate 的一次 24 字节分配来自结果输出流，不是 Data 热路径。数组插值仅在需要产生新数组时分配，精确样本读取不复制底层数组，也不逐次深拷贝 DataSeries。DIRECT 数组支持后，无缺失插值会检查相邻锚点是否含 NA；只有含 NA 时才进入逐元素有效样本查找，相关成本见末节。
 
 ## 派生 DataCompiler
 
@@ -67,3 +67,15 @@ MEDIAN 每次形成并排序一个 QVector，复杂度为 O(n log n)；STDV 使�
 | 16 元素数组 Euler | 2322.650 | 2343.890 | +0.91% |
 
 所有 checksum 一致，基础标量/数组 INTEG 没有超过 3% 的回退。派生 DataCompiler 的三轮结果为 1369.307、1361.278、1360.991 ms/10000 次，checksum 均为 8320，分配计数均为 4100000；本功能没有修改其普通派生算法，不用早期系统负载不同的轮次宣称编译收益。
+
+## DIRECT 数组与部分 NA 采样
+
+`test-simulation dataVariables` 新增部分元素 NA 的 Interpolate/HoldBackward/LookForward、精确点和 Raw 验证；`test-external-data directArraysAndMissingValues` 覆盖 DIRECT 横纵数组及逐元素插值。无缺失路径继续使用 `profile-data.exe 10000`，修改前基线与两轮候选为：
+
+| 场景 | 基线 ms | 候选第 1 轮 ms | 候选第 2 轮 ms | checksum | 分配 |
+| --- | ---: | ---: | ---: | --- | --- |
+| array_interpolate | 0.9405 | 1.1183 | 1.0268 | 645.1384 | 14766 次/590640 字节 |
+
+候选比单次基线慢约 9–19%，与新增相邻锚点 NA 检查相符；checksum 和分配完全不变，标量及其它 Data 查询未见稳定异常。该成本已明确保留，不在本功能中追加性能优化。
+
+最终 Release 与 Debug 均构建 `all-test-targets`，CTest 各 31/31 通过；`git diff --check` 通过。

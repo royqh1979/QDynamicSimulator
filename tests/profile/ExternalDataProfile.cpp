@@ -5,6 +5,7 @@
 #include <QTemporaryDir>
 #include <QTextStream>
 
+#include <cmath>
 #include <cstdlib>
 
 using namespace qds::core;
@@ -53,11 +54,51 @@ void writeInput(const QString &path)
         std::abort();
 }
 
+Document makeArrayDocument(int elements)
+{
+    Document document;
+    document.defineDimension("N", elements);
+    const EntityId input = document.createVariable(ElementKind::Data);
+    document.rename(input, "input");
+    document.setDimensions(input, {"N"});
+    document.setEquation(input, "GET_DIRECT_DATA('array.csv', '', '1', 'B2')");
+    document.setSimulationSettings({0.0, 63.0, 1.0, 1.0});
+    return document;
+}
+
+void writeArrayInput(const QString &path, int elements)
+{
+    QFile file(path);
+    if (!file.open(QIODevice::WriteOnly))
+        std::abort();
+    QTextStream out(&file);
+    out << "Time";
+    for (int index = 0; index < 64; ++index)
+        out << ',' << index;
+    for (int element = 0; element < elements; ++element) {
+        out << "\nData" << element;
+        for (int index = 0; index < 64; ++index)
+            out << ',' << index + element + 1;
+    }
+    out << "\n";
+    if (file.error() != QFileDevice::NoError)
+        std::abort();
+}
+
 double checksum(const DataSeries &series)
 {
     double result = 0.0;
-    for (const Value &value : series.values())
-        result += std::get<double>(value);
+    for (const Value &value : series.values()) {
+        if (const auto *scalar = std::get_if<double>(&value)) {
+            if (!isMissingValue(*scalar))
+                result += *scalar;
+        } else {
+            for (const double item : std::get<ArrayValue>(value).values()) {
+                if (!isMissingValue(item))
+                    result += item;
+            }
+        }
+    }
     return result;
 }
 
@@ -128,5 +169,31 @@ int main(int argc, char **argv)
     runMetrics.elapsedNs = timer.nsecsElapsed();
     runMetrics.checksum = runChecksum;
     print("plan_run", iterations, runMetrics, out);
+
+    writeArrayInput(directory.filePath("array.csv"), 16);
+    const Document array = makeArrayDocument(16);
+    const Metrics arrayLoad = profileLoad(array, 1, directory.path(), iterations, false);
+    if (std::abs(arrayLoad.checksum / iterations - 40960.0) > 1e-9)
+        return 6;
+    print("direct_array_16_load", iterations, arrayLoad, out);
+    const SimulationCompileResult arrayCompiled = compileSimulationWithExternalData(array, {directory.path(), {}});
+    if (!arrayCompiled.plan)
+        return 7;
+    timer.restart();
+    double arrayRunChecksum = 0.0;
+    for (int iteration = 0; iteration < iterations; ++iteration) {
+        const SimulationRun run = SimulationRunner(*arrayCompiled.plan).run();
+        if (run.status() != SimulationRunStatus::Completed || run.arraySeries("input").size() != 64)
+            return 8;
+        const QVector<double> values = run.arraySeries("input").back().values();
+        for (const double value : values)
+            arrayRunChecksum += value;
+    }
+    if (std::abs(arrayRunChecksum / iterations - 1144.0) > 1e-9)
+        return 9;
+    Metrics arrayRunMetrics;
+    arrayRunMetrics.elapsedNs = timer.nsecsElapsed();
+    arrayRunMetrics.checksum = arrayRunChecksum;
+    print("array_16_plan_run", iterations, arrayRunMetrics, out);
     return 0;
 }

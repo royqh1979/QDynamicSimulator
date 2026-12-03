@@ -1,6 +1,6 @@
 # 外部数据与 GET DATA 协议设计
 
-状态：E1 标量 GET DATA 查询、E2 CSV/TAB/TXT DIRECT 加载和 E3 DAT 导入 API 已实现；DAT 暂无 UI，数组查询、VDF/VDFX 和 Excel 不在当前实现范围。本文是 [Data 与 NA 目标设计](data-and-na.md) 阶段 E 的展开；外部加载、Data 查询和字符串参数分开推进，不作为一个大功能同时修改。
+状态：E1 标量 GET DATA 查询、E2 CSV/TAB/TXT DIRECT 加载、E3 DAT 导入 API 和 E4 DIRECT 多维数组映射已实现；DAT 暂无 UI，数组 Data 查询、VDF/VDFX 和 Excel 不在当前实现范围。本文是 [Data 与 NA 目标设计](data-and-na.md) 阶段 E 的展开；外部加载、Data 查询和字符串参数分开推进，不作为一个大功能同时修改。
 
 ## 1. 范围与依据
 
@@ -232,11 +232,12 @@ data := GET DIRECT DATA('file', 'tab', 'time row or col', 'cell')
 
 1. 默认 TAB；`.csv` 默认逗号；第二参数可显式指定一个分隔字符。Excel 语义中的工作表名不套用到文本。
 2. `time row or col` 为从 1 开始的行号字符串或从 A 开始的列字母；时间横向时读取该行的其它列，时间纵向时读取该列的其它行。
-3. `cell` 为首个数据值位置；数组在另一方向扩展的协议与数组 GET DATA 一起单独验证。
-4. 时间轴忽略空白或非数值单元格；有效时间上的空数据值形成 NA 样本。非法单元格引用、无效时间轴和重复时间必须诊断。
-5. 保留来源时间顺序，要求有效时间有限且严格递增；无序或重复时间直接诊断，不排序后掩盖重复或错位。
-6. UTF-8/BOM、带引号字段、转义引号、换行和数值 locale 必须由完整 delimited-text reader 处理；不能用 `QString::split()` 假装完整 CSV。
-7. 文件缺失、无法读取或格式错误均给出包含原始来源和 Data owner 的诊断。官方未规定 DIRECT 缺失文件返回 NA，因此不套用 VDF 的缺失文件规则。
+3. `cell` 为首个数据值位置。Time 横向时从该单元格按列读取时间序列，并在另一方向按行读取后续下标元素；Time 纵向时按行读取时间序列，并按列读取后续下标元素。
+4. 数组元素数由 DataVariable 的维度定义决定，按声明下标顺序以行主序展开，最右维变化最快。官方 `sales[round,shape]` 示例依次读取 round/small、round/med、round/large、square/small、square/med、square/large；多出来的文件行/列不读取，缺失位置按空单元格形成对应元素的 NA。
+5. 时间轴忽略空白或非数值单元格；有效时间上的空数据值形成 NA 样本。数组只把该单元格标记为 NA，不丢弃同时间的其它有效元素。非法单元格引用、无效时间轴和重复时间必须诊断。
+6. 保留来源时间顺序，要求有效时间有限且严格递增；无序或重复时间直接诊断，不排序后掩盖重复或错位。
+7. UTF-8/BOM、带引号字段、转义引号、换行和数值 locale 必须由完整 delimited-text reader 处理；不能用 `QString::split()` 假装完整 CSV。
+8. 文件缺失、无法读取或格式错误均给出包含原始来源和 Data owner 的诊断。官方未规定 DIRECT 缺失文件返回 NA，因此不套用 VDF 的缺失文件规则。
 
 `?Tag` 间接引用和 String Variable 暂不支持，遇到时明确诊断。`.xls/.xlsx` 当前不在支持范围内，必须直接给出不支持格式诊断，不得按文本尝试解析、静默增加第三方库或启动外部 Excel 进程。
 
@@ -282,8 +283,8 @@ Profile 记录每文件读取/解析次数、DataCompiler 耗时、同来源去�
 
 实现独立 DatReader 和 DataSeries 结果，不增加 UI。覆盖普通两列、关系形式、重复变量、注释、非法数值、Time Base/数组拒绝、写入现有 DataVariable 和 QDS 往返。Profile 记录文件读取、块合并和 DataSeries 校验次数；导入后运行阶段零文件 I/O。
 
-### E4：数组映射（另行评审）
+### E4：数组映射
 
-先补齐官方数组语义和参考输入，再实现 DIRECT 数组。`.xls/.xlsx` 和 VDF/VDFX 不属于当前计划；未来若确有需求，再分别评审格式、依赖、错误和性能。
+已实现 DIRECT 多维数组的行主序映射、横纵时间轴、部分元素 NA 和逐元素 Data 采样；Core 校验外部序列与 owner 的精确布局。数组 GET DATA 查询仍未审计并继续明确拒绝。`.xls/.xlsx` 和 VDF/VDFX 不属于当前计划；未来若确有需求，再分别评审格式、依赖、错误和性能。
 
 每个阶段完成后必须执行专项测试、可重复 Release profile、Release 后 Debug 全量回归和自我审核，然后停止等待评审；不提前创建后续阶段的空壳节点或兼容旁路。
