@@ -41,6 +41,13 @@ target_link_libraries(test-external-data PRIVATE QDS::IO Qt5::Test)
 add_test(NAME io-external-data COMMAND test-external-data)
 add_dependencies(all-test-targets test-external-data)
 
+add_executable(test-dat-file
+    TestDatFile.cpp
+)
+target_link_libraries(test-dat-file PRIVATE QDS::IO Qt5::Test)
+add_test(NAME io-dat-file COMMAND test-dat-file)
+add_dependencies(all-test-targets test-dat-file)
+
 add_executable(test-array-files
     TestArrayFiles.cpp
 )

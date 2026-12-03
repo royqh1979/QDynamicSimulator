@@ -1,9 +1,10 @@
 #include <io/ExternalData.h>
 
+#include "TextIO.h"
+
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
-#include <QTextCodec>
 
 #include <numeric>
 #include <optional>
@@ -24,7 +25,7 @@ struct CellReference {
 
 bool isCancelled(const ExternalDataLoadContext &context)
 {
-    return context.cancelled && context.cancelled();
+    return detail::cancellationRequested(context);
 }
 
 QString cellText(const DelimitedTable &table, int row, int column)
@@ -266,12 +267,8 @@ private:
         }
         if (cancelled())
             return std::nullopt;
-        const unsigned char *raw = reinterpret_cast<const unsigned char *>(bytes->constData());
-        const int bom = bytes->size() >= 3 && raw[0] == 0xef && raw[1] == 0xbb && raw[2] == 0xbf ? 3 : 0;
-        QTextCodec *codec = QTextCodec::codecForName("UTF-8");
-        QTextDecoder decoder(codec);
-        const QString text = decoder.toUnicode(bytes->constData() + bom, bytes->size() - bom);
-        if (decoder.hasFailure()) {
+        const auto decoded = detail::decodeUtf8(*bytes);
+        if (!decoded) {
             const QString message = QStringLiteral("External Data file is not valid UTF-8: %1").arg(path);
             m_tableErrors.insert(key, message);
             addIssue(owner, message, "external-data-encoding", span);
@@ -279,7 +276,7 @@ private:
         }
         ++m_result.fileParses;
         QString error;
-        auto parsed = parseDelimited(text, delimiter, m_context, error);
+        auto parsed = parseDelimited(*decoded, delimiter, m_context, error);
         if (!parsed) {
             if (cancelled())
                 return std::nullopt;

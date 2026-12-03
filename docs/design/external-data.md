@@ -1,6 +1,6 @@
 # 外部数据与 GET DATA 协议设计
 
-状态：E1 标量 GET DATA 查询和 E2 CSV/TAB/TXT DIRECT 加载已实现；DAT UI 导入、数组查询、VDF/VDFX 和 Excel 不在当前实现范围。本文是 [Data 与 NA 目标设计](data-and-na.md) 阶段 E 的展开；外部加载、Data 查询和字符串参数分开推进，不作为一个大功能同时修改。
+状态：E1 标量 GET DATA 查询、E2 CSV/TAB/TXT DIRECT 加载和 E3 DAT 导入 API 已实现；DAT 暂无 UI，数组查询、VDF/VDFX 和 Excel 不在当前实现范围。本文是 [Data 与 NA 目标设计](data-and-na.md) 阶段 E 的展开；外部加载、Data 查询和字符串参数分开推进，不作为一个大功能同时修改。
 
 ## 1. 范围与依据
 
@@ -8,7 +8,7 @@
 
 1. 已有 DataSeries 的 `GET DATA AT TIME/BETWEEN TIMES` 和统计查询。
 2. `GET DIRECT DATA` 的编译期 delimited text 加载，首批必须支持 CSV、TAB 和 TXT；当前明确不支持 `.xls/.xlsx`，不引入 Excel 解析或写入依赖。
-3. Vensim `.dat` 的标量时间序列 UI 导入，使用独立 DatReader 生成模型内 DataSeries。
+3. Vensim `.dat` 的标量时间序列导入 API，使用独立 DatReader 生成 DataSeries；本阶段不提供 UI 接口。
 4. `GET VDF DATA` 的协议识别和明确的不支持诊断；不实现非公开 VDF/VDFX 二进制格式。
 4. 上述功能所需的路径、来源、取消、诊断、持久化和编译期字符串字面量协议。
 
@@ -243,7 +243,7 @@ data := GET DIRECT DATA('file', 'tab', 'time row or col', 'cell')
 
 ## 9. DAT 时间序列导入
 
-DAT 使用独立 `DatReader`，不套用到 DIRECT 的 `time row or col` 和 `cell` 参数。首版供 UI 显式导入，成功后通过 DocumentController 替换目标 DataVariable 的 rawSeries，参与撤销/重做和 QDS 持久化；后续编译与 Run 不再读取来源文件。
+DAT 使用独立 `DatReader`，不套用到 DIRECT 的 `time row or col` 和 `cell` 参数。本阶段只提供 IO 导入 API，不增加菜单、按钮或对话框。调用方取得按规范名索引的 DataSeries 后，使用现有 `Document::setRawSeries()` 写入选定目标；撤销/重做由未来调用方通过 DocumentController 编辑命令提供。写入后由 QDS 保存实际内容，后续编译与 Run 不再读取来源文件。
 
 首版标量协议：
 
@@ -253,7 +253,7 @@ DAT 使用独立 `DatReader`，不套用到 DIRECT 的 `time row or col` 和 `ce
 - 首版只接受不含下标的标量变量；数组、子范围和按元素映射明确拒绝。
 - 暂不支持 `<TIME BASE>` 或其它时间基映射；出现时明确拒绝，不按模型时间直接猜测。
 - 文件级或变量级 Time Base、非法数值、空变量名、缺失数值和非递增/重复时间均给出可定位诊断。
-- UI 导入是编辑操作，不进入 ExternalDataLoader 编译缓存；格式 Reader 和 DataSeries 转换仍与编译期文本加载共享基础设施。
+- DAT 导入是调用方显式执行的操作，不进入 ExternalDataLoader 编译缓存；格式 Reader 和 DataSeries 转换仍与编译期文本加载共享基础设施。
 
 ## 10. 持久化与互操作
 
@@ -279,9 +279,9 @@ Profile：区分序列定位、区间扫描和统计计算，记录调用次数�
 
 Profile 记录每文件读取/解析次数、DataCompiler 耗时、同来源去重效果和 Run 阶段零文件 I/O，并测量逐行取消开销；取消路径不得留下部分 Plan。
 
-### E3：DAT UI 导入
+### E3：DAT 导入 API
 
-实现独立 DatReader、DocumentController 导入命令和属性/菜单入口，覆盖普通两列、关系形式、重复变量、注释、非法数值、Time Base/数组拒绝、撤销/重做和 QDS 往返。Profile 记录文件读取、块合并和 DataSeries 校验次数；导入后运行阶段零文件 I/O。
+实现独立 DatReader 和 DataSeries 结果，不增加 UI。覆盖普通两列、关系形式、重复变量、注释、非法数值、Time Base/数组拒绝、写入现有 DataVariable 和 QDS 往返。Profile 记录文件读取、块合并和 DataSeries 校验次数；导入后运行阶段零文件 I/O。
 
 ### E4：数组映射（另行评审）
 

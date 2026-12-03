@@ -40,3 +40,22 @@ checksum 均保持一致，没有超过 3% 的稳定回退。原始输出为 `/r
 专项 `test-external-data` 覆盖横向/纵向、CSV 引号和转义、TAB、BOM、非法 UTF-8、空值 NA、路径、格式、重复时间、同文件去重、取消、QDS、旧 Plan/历史 Run 隔离和 SimulationController 目录传递。VDF 和 Excel 明确拒绝，普通字符串公式和数组外部 Data 明确诊断。
 
 最终 Release 后 Debug 的 all-test-targets 与 CTest 均为 26/26 通过。此前 Release 的 Windows 剪贴板占用曾使既有 `pngExportAndClipboard` 失败，环境恢复后未经修改即通过，不计为本功能回归。
+
+## DAT 导入 API
+
+DAT 使用同一文档工具集之外的独立 `profile-dat` 入口：
+
+```bash
+profile-dat.exe 10000
+```
+
+输入为 8 个变量，每个变量两个 32 点块，共 512 个样本。每轮执行 10000 次真实文件导入，普通和取消检查各三轮。输出总耗时、归一化耗时、checksum、文件读取数和变量块数。
+
+| 场景 | 总耗时中位数 ms | ms/次 | checksum | 读取数 | 合并块数 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| DAT 导入 | 97585.5951 | 9.759 | 18432 | 10000 | 160000 |
+| DAT 导入 + 取消检查 | 98560.8348 | 9.856 | 18432 | 10000 | 160000 |
+
+取消检查的中位数差约 1.0%。每轮读取和合并次数符合输入，未进行生产性能优化；该场景主要作为可重复基线，不把包含真实磁盘 I/O 的耗时归因于某个解析函数。原始输出为 `/r/profile-dat-r1.txt` 至 `r3.txt`。
+
+DAT 测试覆盖普通两列、关系行、重复变量合并、NA、非法数值、非有限/重复/递减时间、数组和 Time Base 拒绝、取消、DataVariable 写入及 QDS 往返。DAT 完成后 Release 与 Debug 全量 CTest 均为 27/27 通过。
