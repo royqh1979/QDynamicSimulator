@@ -1368,6 +1368,34 @@ void TestSimulation::lookupDefinitions()
     QVERIFY(!LookupDefinition::create({0.0, 1.0}, {1.0, 2.0}, LookupKind::Discrete));
     QVERIFY(!LookupDefinition::create({0.0, 1.0}, {1.0, std::numeric_limits<double>::infinity()}, LookupKind::Continuous));
     QVERIFY(std::isnan(continuous->evaluate(std::numeric_limits<double>::quiet_NaN())));
+
+    const auto inverse = LookupDefinition::create({0.0, 1.0, 3.0}, {0.0, 1.0, 2.0}, LookupKind::Continuous);
+    QVERIFY(inverse);
+    expectNear(inverse->invert(0.5), 0.5, 1e-12);
+    expectNear(inverse->invert(1.5), 2.0, 1e-12);
+    QVERIFY(isMissingValue(inverse->invert(-1.0)));
+    QVERIFY(isMissingValue(inverse->invert(3.0)));
+    QVERIFY(isMissingValue(inverse->invert(missingValue())));
+
+    const auto nonMonotonic = LookupDefinition::create({0.0, 1.0, 2.0, 3.0}, {0.0, 1.0, 0.0, 1.0},
+        LookupKind::Continuous);
+    QVERIFY(nonMonotonic);
+    expectNear(nonMonotonic->invert(0.5), 0.5, 1e-12);
+    const auto discreteInverse = LookupDefinition::create({0.0, 1.0, 2.0}, {0.0, 2.0, 2.0}, LookupKind::Discrete);
+    QVERIFY(discreteInverse);
+    expectNear(discreteInverse->invert(2.0), 1.0, 1e-12);
+    QVERIFY(isMissingValue(discreteInverse->invert(1.0)));
+
+    const auto slopes = LookupDefinition::create({0.0, 1.0, 2.0}, {1.0, 1.0, 3.0}, LookupKind::Continuous);
+    QVERIFY(slopes);
+    expectNear(slopes->slope(0.5, 0), 0.0, 1e-12);
+    expectNear(slopes->slope(1.0, 0), 1.0, 1e-12);
+    expectNear(slopes->slope(1.5, 0), 2.0, 1e-12);
+    expectNear(slopes->slope(-1.0, 0), 0.0, 1e-12);
+    expectNear(slopes->slope(-1.0, 1), 0.0, 1e-12);
+    expectNear(slopes->slope(3.0, 1), 2.0, 1e-12);
+    QVERIFY(isMissingValue(slopes->slope(-1.0, -1)));
+    QVERIFY(isMissingValue(slopes->slope(missingValue(), 0)));
 }
 
 void TestSimulation::lookupSimulation()
@@ -1446,6 +1474,12 @@ void TestSimulation::lookupOperations()
     add("extrapolate", "lookup_extrapolate(Table, 2.5)");
     add("area", "lookup_area(Table, 0.5, 2.5)");
     add("outside", "lookup_area(Table, 2, 4)");
+    add("invert", "lookup_invert(Table, 1)");
+    add("invert_missing", "lookup_invert(Table, 3)");
+    add("slope_mid", "lookup_slope(Table, 1.5, 0)");
+    add("slope_vertex", "lookup_slope(Table, 1, 0)");
+    add("slope_outside", "lookup_slope(Table, 2.5, 1)");
+    add("slope_missing", "lookup_slope(Table, 2.5, -1)");
     document.setSimulationSettings({0.0, 0.0, 1.0, 1.0});
     const SimulationRun run = runModel(document);
     QCOMPARE(run.status(), SimulationRunStatus::Completed);
@@ -1454,6 +1488,12 @@ void TestSimulation::lookupOperations()
     QCOMPARE(run.series("extrapolate"), QVector<double> {2.5});
     QCOMPARE(run.series("area"), QVector<double> {3.0});
     QCOMPARE(run.series("outside"), QVector<double> {4.0});
+    QCOMPARE(run.series("invert"), QVector<double> {0.0});
+    QVERIFY(isMissingValue(run.series("invert_missing").front()));
+    QCOMPARE(run.series("slope_mid"), QVector<double> {1.0});
+    QCOMPARE(run.series("slope_vertex"), QVector<double> {0.5});
+    QCOMPARE(run.series("slope_outside"), QVector<double> {1.0});
+    QVERIFY(isMissingValue(run.series("slope_missing").front()));
 
     Document array;
     array.defineDimension("N", 2);
@@ -1467,10 +1507,15 @@ void TestSimulation::lookupOperations()
     array.rename(output, "output");
     array.setDimensions(output, {"N"});
     array.setEquation(output, "lookup_forward(Lookup1, input)");
+    const EntityId slopeOutput = array.createVariable(ElementKind::Variable);
+    array.rename(slopeOutput, "slope_output");
+    array.setDimensions(slopeOutput, {"N"});
+    array.setEquation(slopeOutput, "lookup_slope(Lookup1, input, 0)");
     array.setSimulationSettings({0.0, 0.0, 1.0, 1.0});
     const SimulationRun arrayRun = runModel(array);
     QCOMPARE(arrayRun.status(), SimulationRunStatus::Completed);
     QCOMPARE(arrayRun.arraySeries("output").front().values(), (QVector<double> {1.0, 2.0}));
+    QCOMPARE(arrayRun.arraySeries("slope_output").front().values(), (QVector<double> {0.0, 1.0}));
 
     Document invalid;
     const EntityId ordinary = invalid.createVariable(ElementKind::Variable);
@@ -1479,6 +1524,13 @@ void TestSimulation::lookupOperations()
     const EntityId invalidOutput = invalid.createVariable(ElementKind::Variable);
     invalid.setEquation(invalidOutput, "lookup_area(ordinary, 0, 1)");
     QVERIFY(hasIssue(compileSimulation(invalid), "invalid-lookup-operand"));
+
+    Document invalidMode;
+    const EntityId modeLookup = invalidMode.createLookup();
+    invalidMode.setLookup(modeLookup, LookupDefinition::create({0.0, 1.0}, {0.0, 1.0}, LookupKind::Continuous));
+    const EntityId modeOutput = invalidMode.createVariable(ElementKind::Variable);
+    invalidMode.setEquation(modeOutput, "lookup_slope(Lookup1, 0.5, 2)");
+    QCOMPARE(runModel(invalidMode).status(), SimulationRunStatus::Failed);
 }
 
 void TestSimulation::timeFunctionBoundaries()

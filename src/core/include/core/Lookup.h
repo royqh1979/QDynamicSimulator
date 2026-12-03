@@ -27,6 +27,8 @@ public:
     double evaluateBackward(double input) const;
     double area(double start, double end) const;
     double areaExtrapolate(double start, double end) const;
+    double invert(double output) const;
+    double slope(double input, int mode) const;
 
     bool operator==(const LookupDefinition &other) const
     {
