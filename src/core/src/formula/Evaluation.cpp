@@ -1917,12 +1917,69 @@ private:
         return node.argumentCount() > position ? streamId(values[position]) : std::optional<quint32>(0);
     }
 
+    EvaluationResult dataQuery(const DataQueryNode &node)
+    {
+        QVector<double> arguments;
+        arguments.reserve(node.argumentCount());
+        for (std::size_t position = 0; position < node.argumentCount(); ++position) {
+            EvaluationResult value = evaluate(node.argument(position));
+            if (!value.value)
+                return value;
+            const auto *scalar = std::get_if<double>(&*value.value);
+            if (!scalar)
+                return failure(&node, "GET DATA numeric arguments must be scalar");
+            arguments.push_back(*scalar);
+        }
+        if (!node.data())
+            return success(missingValue());
+        if (!node.dataIndex() || !m_context.dataPlans || *node.dataIndex() >= m_context.dataPlans->size())
+            return failure(&node, "Invalid GET DATA plan binding");
+        const DataSeries &series = m_context.dataPlans->at(*node.dataIndex()).series;
+        switch (node.operation()) {
+        case FunctionId::GetDataAtTime: {
+            Value value = dataAtTime(series, arguments[0]);
+            if (!std::get_if<double>(&value))
+                return failure(&node, "GET DATA currently requires scalar Data");
+            return success(std::move(value));
+        }
+        case FunctionId::GetDataBetweenTimes: {
+            const double modeValue = arguments[1];
+            if (modeValue != -1.0 && modeValue != 0.0 && modeValue != 1.0)
+                return failure(&node, "GET DATA BETWEEN TIMES mode must be -1, 0 or 1");
+            const DataInterpolationMode mode = modeValue < 0.0 ? DataInterpolationMode::HoldBackward
+                : modeValue > 0.0 ? DataInterpolationMode::LookForward : DataInterpolationMode::Interpolate;
+            Value value = dataBetweenTimes(series, arguments[0], mode);
+            if (!std::get_if<double>(&value))
+                return failure(&node, "GET DATA currently requires scalar Data");
+            return success(std::move(value));
+        }
+        case FunctionId::GetDataFirstTime:
+            return success(dataFirstTime(series));
+        case FunctionId::GetDataLastTime:
+            return success(dataLastTime(series));
+        case FunctionId::GetDataTotalPoints:
+            return success(static_cast<double>(dataTotalPoints(series)));
+        case FunctionId::GetDataMin:
+            return success(dataMin(series, arguments[0], arguments[1]));
+        case FunctionId::GetDataMax:
+            return success(dataMax(series, arguments[0], arguments[1]));
+        case FunctionId::GetDataMean:
+            return success(dataMean(series, arguments[0], arguments[1]));
+        case FunctionId::GetDataMedian:
+            return success(dataMedian(series, arguments[0], arguments[1]));
+        case FunctionId::GetDataStdv:
+            return success(dataStdv(series, arguments[0], arguments[1]));
+        default:
+            return failure(&node, "Unknown GET DATA operation");
+        }
+    }
+
     EvaluationResult call(const CallNode &node)
     {
         if (node.targetKind() == CallTargetKind::Unresolved) {
             if (const FunctionSignature *signature = findFunctionSignature(node.nameKey())) {
                 if (signature->stateKind == FunctionStateKind::None && signature->id != FunctionId::Self
-                    && signature->id != FunctionId::Lookup)
+                    && signature->id != FunctionId::Lookup && !isDataQueryFunction(signature->id))
                     return builtin(node, *signature);
                 return failure(&node, "Function is not supported: " + node.nameKey());
             }
@@ -1985,6 +2042,8 @@ private:
                 return failure(&node, "Unsupported Lookup operation: " + node.nameKey());
             }
         }
+        case CallTargetKind::DataQuery:
+            return dataQuery(static_cast<const DataQueryNode &>(node));
         case CallTargetKind::Unresolved:
             break;
         }

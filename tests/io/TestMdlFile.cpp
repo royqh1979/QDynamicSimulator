@@ -1,3 +1,4 @@
+#include <core/Identifier.h>
 #include <core/formula/Analysis.h>
 #include <core/formula/Evaluation.h>
 #include <core/simulation/Simulation.h>
@@ -39,6 +40,7 @@ private slots:
     void invalidInput();
     void lookupDefinitionsAndWithLookup();
     void dataEquations();
+    void getDataFunctionModels();
     void documentFileRoundTrip();
 };
 
@@ -625,6 +627,33 @@ void TestMdlFile::dataEquations()
         const auto *data = dynamic_cast<const DataVariable *>(document.findByName(entry.name));
         QVERIFY2(data, entry.name);
         QCOMPARE(data->interpolationMode(), entry.mode);
+    }
+}
+
+void TestMdlFile::getDataFunctionModels()
+{
+    Document document = importFile(QStringLiteral(QDS_GET_DATA_QUERIES_MDL_PATH));
+    const ModelElement *samples = document.findByName("samples");
+    QVERIFY(samples && samples->kind() == ElementKind::Data);
+    QCOMPARE(document.findByName("at value")->equation(), QStringLiteral("get_data_at_time(samples, 0)"));
+    QCOMPARE(document.findByName("between value")->equation(),
+        QStringLiteral("get_data_between_times(samples, 0, 0)"));
+    QCOMPARE(document.findByName("average value")->equation(),
+        QStringLiteral("INITIAL(get_data_mean(samples, 0, 1))"));
+    const SimulationCompileResult compiled = compileSimulation(document);
+    if (!compiled.plan) {
+        for (const ModelIssue &issue : compiled.issues)
+            qWarning() << issue.code << issue.message;
+    }
+    QVERIFY(compiled.plan);
+    const SimulationRun run = SimulationRunner(*compiled.plan).run();
+    QCOMPARE(run.status(), SimulationRunStatus::Completed);
+    QCOMPARE(run.series("total_value").first(), 0.0);
+    for (const QString &name : {"at value", "between value", "first value", "last value", "minimum value",
+             "maximum value", "average value", "median value", "standard deviation"}) {
+        const QVector<double> values = run.series(normalizeIdentifier(name));
+        QVERIFY2(!values.isEmpty(), qPrintable(name));
+        QVERIFY2(isMissingValue(values.first()), qPrintable(name + QStringLiteral(": %1").arg(values.first())));
     }
 }
 

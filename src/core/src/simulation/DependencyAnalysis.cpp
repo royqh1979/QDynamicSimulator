@@ -122,6 +122,11 @@ private:
 
     void collectCall(const CallNode &call, ReadPhase phase)
     {
+        if (call.targetKind() == CallTargetKind::DataQuery) {
+            const EntityId data = static_cast<const DataQueryNode &>(call).data();
+            if (data)
+                m_analysis.exogenous[m_owner].insert(data);
+        }
         const FunctionSignature *signature = findFunctionSignature(call.nameKey());
         const BoundCallNode *delay = signature && signature->dependency.requiresSplitScheduling
             && call.targetKind() == CallTargetKind::Builtin ? static_cast<const BoundCallNode *>(&call) : nullptr;

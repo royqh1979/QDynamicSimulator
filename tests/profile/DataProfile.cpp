@@ -1,4 +1,5 @@
 #include <core/Data.h>
+#include <core/simulation/Simulation.h>
 #include "DataCompiler.h"
 
 #include <QElapsedTimer>
@@ -85,6 +86,132 @@ DataSeries makeSeries(int samples, int elements)
     if (!result)
         std::abort();
     return *result;
+}
+
+double referenceQuery(const DataSeries &series, int scenario, int iteration)
+{
+    if (scenario == 0)
+        return iteration % series.size() + 1.0;
+    if (scenario == 1)
+        return (iteration % 251) / 4.0 + 1.0;
+    if (scenario == 2)
+        return series.times().front();
+    if (scenario == 3)
+        return series.times().back();
+    if (scenario == 4)
+        return series.size();
+    if (scenario == 5)
+        return 1.0;
+    if (scenario == 6)
+        return series.size();
+    if (scenario == 7 || scenario == 8)
+        return (series.size() + 1) / 2.0;
+    double mean = 0.0;
+    double squaredDeviations = 0.0;
+    int count = 0;
+    for (const Value &value : series.values()) {
+        const double item = std::get<double>(value);
+        ++count;
+        const double delta = item - mean;
+        mean += delta / count;
+        squaredDeviations += delta * (item - mean);
+    }
+    return std::sqrt(squaredDeviations / (count - 1));
+}
+
+Value executeQuery(const DataSeries &series, int scenario, int iteration)
+{
+    switch (scenario) {
+    case 0:
+        return dataAtTime(series, iteration % series.size());
+    case 1:
+        return dataBetweenTimes(series, (iteration % 251) / 4.0, DataInterpolationMode::Interpolate);
+    case 2:
+        return dataFirstTime(series);
+    case 3:
+        return dataLastTime(series);
+    case 4:
+        return static_cast<double>(dataTotalPoints(series));
+    case 5:
+        return dataMin(series, 0.0, series.times().back());
+    case 6:
+        return dataMax(series, 0.0, series.times().back());
+    case 7:
+        return dataMean(series, 0.0, series.times().back());
+    case 8:
+        return dataMedian(series, 0.0, series.times().back());
+    case 9:
+        return dataStdv(series, 0.0, series.times().back());
+    default:
+        std::abort();
+    }
+}
+
+void profileQueries(int iterations, QTextStream &out)
+{
+    const DataSeries series = makeSeries(64, 1);
+    const char *names[] = {"at_time", "between_times", "first_time", "last_time", "total_points",
+        "minimum", "maximum", "mean", "median", "stdv"};
+    for (int scenario = 0; scenario < 10; ++scenario) {
+        double expectedChecksum = 0.0;
+        for (int iteration = 0; iteration < iterations; ++iteration)
+            expectedChecksum += referenceQuery(series, scenario, iteration);
+        const quint64 allocationBase = allocationCount.load(std::memory_order_relaxed);
+        const quint64 byteBase = allocationBytes.load(std::memory_order_relaxed);
+        QElapsedTimer timer;
+        timer.start();
+        double actualChecksum = 0.0;
+        for (int iteration = 0; iteration < iterations; ++iteration)
+            actualChecksum += checksum(executeQuery(series, scenario, iteration));
+        const qint64 elapsedNs = timer.nsecsElapsed();
+        if (std::abs(actualChecksum - expectedChecksum) > 1e-9 * std::max(1.0, std::abs(expectedChecksum)))
+            std::abort();
+        out << names[scenario] << ',' << iterations << ",64,1,"
+            << QString::number(elapsedNs / 1e6, 'f', 6) << ','
+            << QString::number(elapsedNs / double(iterations), 'f', 3) << ','
+            << QString::number(actualChecksum / iterations, 'g', 17) << ','
+            << allocationCount.load(std::memory_order_relaxed) - allocationBase << ','
+            << allocationBytes.load(std::memory_order_relaxed) - byteBase << '\n';
+    }
+}
+
+void profileBoundQueries(int iterations, QTextStream &out)
+{
+    const char *names[] = {"bound_sample_run", "bound_between_run"};
+    const char *equations[] = {"samples", "GET_DATA_BETWEEN_TIMES(samples, TIME, 0)"};
+    for (int scenario = 0; scenario < 2; ++scenario) {
+        Document document;
+        const EntityId samples = document.createVariable(ElementKind::Data);
+        document.rename(samples, "samples");
+        document.setRawSeries(samples, makeSeries(64, 1));
+        const EntityId result = document.createVariable(ElementKind::Variable);
+        document.rename(result, "result");
+        document.setEquation(result, equations[scenario]);
+        document.setSimulationSettings({0.0, 63.0, 1.0, 1.0});
+        const SimulationCompileResult compiled = compileSimulation(document);
+        if (!compiled.plan)
+            std::abort();
+        const quint64 allocationBase = allocationCount.load(std::memory_order_relaxed);
+        const quint64 byteBase = allocationBytes.load(std::memory_order_relaxed);
+        QElapsedTimer timer;
+        timer.start();
+        double actualChecksum = 0.0;
+        for (int iteration = 0; iteration < iterations; ++iteration) {
+            const SimulationRun run = SimulationRunner(*compiled.plan).run();
+            if (run.status() != SimulationRunStatus::Completed || run.series("result").size() != 64)
+                std::abort();
+            actualChecksum += run.series("result").back();
+        }
+        const qint64 elapsedNs = timer.nsecsElapsed();
+        if (std::abs(actualChecksum / iterations - 64.0) > 1e-9)
+            std::abort();
+        out << names[scenario] << ',' << iterations << ",64,1,"
+            << QString::number(elapsedNs / 1e6, 'f', 6) << ','
+            << QString::number(elapsedNs / double(iterations), 'f', 3) << ','
+            << QString::number(actualChecksum / iterations, 'g', 17) << ','
+            << allocationCount.load(std::memory_order_relaxed) - allocationBase << ','
+            << allocationBytes.load(std::memory_order_relaxed) - byteBase << '\n';
+    }
 }
 
 void profileDerived(int iterations, QTextStream &out)
@@ -218,6 +345,8 @@ int main(int argc, char **argv)
             << allocationCount.load(std::memory_order_relaxed) - allocationBase << ','
             << allocationBytes.load(std::memory_order_relaxed) - byteBase << '\n';
     }
+    profileQueries(iterations, out);
+    profileBoundQueries(iterations, out);
     profileDerived(iterations, out);
     return 0;
 }

@@ -43,5 +43,15 @@ private:
 
 bool isAvailableData(const Value &value);
 Value sampleData(const DataSeries &series, DataInterpolationMode mode, double time);
+Value dataAtTime(const DataSeries &series, double time);
+Value dataBetweenTimes(const DataSeries &series, double time, DataInterpolationMode mode);
+int dataTotalPoints(const DataSeries &series);
+double dataFirstTime(const DataSeries &series);
+double dataLastTime(const DataSeries &series);
+double dataMin(const DataSeries &series, double start, double end);
+double dataMax(const DataSeries &series, double start, double end);
+double dataMean(const DataSeries &series, double start, double end);
+double dataMedian(const DataSeries &series, double start, double end);
+double dataStdv(const DataSeries &series, double start, double end);
 
 } // namespace qds::core

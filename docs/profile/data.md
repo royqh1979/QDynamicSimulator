@@ -29,3 +29,41 @@ profile-data.exe 10000
 ## 结论
 
 首版采用二分定位和局部缺失跳过，没有证据需要增加运行期游标、名称查找或额外缓存。原始输出保留为 `/r/profile-data-r1.txt` 至 `r10.txt`；DataPlan、Euler/RK4、Run 隔离、派生 DAG 和 QDS/MDL 正确性由正式测试覆盖。
+
+## GET DATA 查询
+
+同一 `profile-data.exe 10000` 工具新增 64 点标量序列的直接查询和完整 Run 对照。直接查询每轮执行 10000 次；`bound_*_run` 每轮执行 10000 个 Run，每个 Run 含 64 个 DT。最终结果取三轮中位数，原始输出为 `/r/profile-data-get-data-final-r1.txt` 至 `r3.txt`。
+
+| 直接查询 | 总耗时 ms/10000 次 | ns/次 |
+| --- | ---: | ---: |
+| AT TIME | 0.0756 | 7.560 |
+| BETWEEN TIMES | 0.0995 | 9.950 |
+| FIRST TIME | 0.0232 | 2.320 |
+| LAST TIME | 0.0251 | 2.510 |
+| TOTAL POINTS | 0.4677 | 46.770 |
+| MIN | 0.5776 | 57.760 |
+| MAX | 0.5786 | 57.860 |
+| MEAN | 0.5535 | 55.350 |
+| MEDIAN | 2.3093 | 230.930 |
+| STDV | 2.1112 | 211.120 |
+
+MEDIAN 每次形成并排序一个 QVector，复杂度为 O(n log n)；STDV 使用 Welford 单遍样本方差。其它统计只做区间定位和单遍扫描，不建立隐藏缓存。工具的全局 `new/new[]` 计数不包括 Qt 容器可能使用的 malloc，因此不能由计数 0 推断 MEDIAN 没有分配。
+
+| 完整 Run 场景 | 总耗时 ms/10000 Run | μs/Run |
+| --- | ---: | ---: |
+| 普通 Data 引用 | 186.4030 | 18.6403 |
+| 动态 BETWEEN TIMES | 224.0065 | 22.4007 |
+
+该微基准中动态查询使 64 步 Run 总耗时增加约 20.2%，差值约 3.760 μs/Run，即每次查询连参数求值、绑定分派和算法约增加 58.8 ns；两种场景的 checksum 和工具分配计数一致。这不是普通模型 20% 回退，也不据此进行优化。官方建议的 INITIAL 使用方式及动态语义均由正式测试覆盖。
+
+### 基础仿真基线对照
+
+以 master `7b208f3` 的独立 Release worktree 为基线，当前分支使用相同编译环境，交替执行三轮 `profile-simulation 1000`。原始文件为 `/r/get-data-baseline-simulation-r1.txt` 至 `r3.txt` 和 `/r/get-data-candidate-simulation-r1.txt` 至 `r3.txt`。
+
+| 场景 | 基线中位数 ms | 当前中位数 ms | 变化 |
+| --- | ---: | ---: | ---: |
+| 标量 Euler | 290.702 | 294.403 | +1.27% |
+| 标量 RK4 | 763.389 | 764.575 | +0.16% |
+| 16 元素数组 Euler | 2322.650 | 2343.890 | +0.91% |
+
+所有 checksum 一致，基础标量/数组 INTEG 没有超过 3% 的回退。派生 DataCompiler 的三轮结果为 1369.307、1361.278、1360.991 ms/10000 次，checksum 均为 8320，分配计数均为 4100000；本功能没有修改其普通派生算法，不用早期系统负载不同的轮次宣称编译收益。

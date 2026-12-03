@@ -2071,6 +2071,56 @@ private:
         return true;
     }
 
+    std::unique_ptr<FormulaNode> dataQuery(const CallNode &node, const FunctionSignature &signature)
+    {
+        if (node.outputCount() != 0) {
+            addIssue(*m_result, m_owner, "Invalid output count for function: " + node.nameKey(),
+                "invalid-output-count", node.span());
+            return nullptr;
+        }
+        const FormulaNode *source = node.argument(0);
+        const auto *reference = source && source->kind() == FormulaNodeKind::Reference
+            ? static_cast<const ReferenceNode *>(source) : nullptr;
+        if (!reference) {
+            addIssue(*m_result, m_owner, "GET DATA requires a variable as its first argument",
+                "invalid-data-query-input", source ? source->span() : node.span());
+            return nullptr;
+        }
+        const ExpandedVariable *input = m_model.findByName(reference->nameKey());
+        if (!input) {
+            addIssue(*m_result, m_owner, "Undefined variable: " + reference->nameKey(),
+                "undefined-variable", reference->span());
+            return nullptr;
+        }
+        EntityId data = 0;
+        std::optional<std::size_t> dataIndex;
+        if (input->kind() == ElementKind::Data) {
+            if (m_plan.m_arrayLayouts.contains(input->id())) {
+                addIssue(*m_result, m_owner, "GET DATA currently requires scalar Data",
+                    "unsupported-data-query-array", reference->span());
+                return nullptr;
+            }
+            const auto found = m_dataIndices.constFind(input->id());
+            if (found == m_dataIndices.constEnd()) {
+                addIssue(*m_result, m_owner, "Data query is not bound to a Data plan",
+                    "simulation-binding", reference->span());
+                return nullptr;
+            }
+            data = input->id();
+            dataIndex = found.value();
+        }
+        std::vector<std::unique_ptr<FormulaNode>> arguments;
+        arguments.reserve(node.argumentCount() - 1);
+        for (std::size_t position = 1; position < node.argumentCount(); ++position) {
+            auto argument = compileNode(node.argument(position));
+            if (!argument)
+                return nullptr;
+            arguments.push_back(std::move(argument));
+        }
+        return std::make_unique<DataQueryNode>(node.nameKey(), signature.id, dataIndex, data, std::move(arguments),
+            node.span());
+    }
+
     std::unique_ptr<FormulaNode> call(const CallNode &node)
     {
         const FunctionSignature *signature = findFunctionSignature(node.nameKey());
@@ -2080,6 +2130,8 @@ private:
                 "invalid-arity", node.span());
             return nullptr;
         }
+        if (signature && isDataQueryFunction(signature->id))
+            return dataQuery(node, *signature);
         if (signature && signature->dependency.requiresSplitScheduling)
             m_requiresSplitScheduling = true;
         std::vector<std::unique_ptr<FormulaNode>> arguments;

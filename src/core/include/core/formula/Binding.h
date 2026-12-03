@@ -6,6 +6,7 @@
 
 #include <cstddef>
 #include <memory>
+#include <optional>
 #include <QString>
 #include <QVector>
 #include <utility>
@@ -77,6 +78,28 @@ public:
 
 private:
     FunctionSignature m_signature;
+};
+
+class DataQueryNode final : public BoundCallNode
+{
+public:
+    DataQueryNode(QString nameKey, FunctionId operation, std::optional<std::size_t> dataIndex, EntityId data,
+        std::vector<std::unique_ptr<FormulaNode>> arguments, SourceSpan span)
+        : BoundCallNode(CallTargetKind::DataQuery, FunctionStateKind::None, std::move(nameKey), std::move(arguments), span)
+        , m_operation(operation)
+        , m_dataIndex(dataIndex)
+        , m_data(data)
+    {
+    }
+
+    FunctionId operation() const { return m_operation; }
+    std::optional<std::size_t> dataIndex() const { return m_dataIndex; }
+    EntityId data() const { return m_data; }
+
+private:
+    FunctionId m_operation = FunctionId::Unknown;
+    std::optional<std::size_t> m_dataIndex;
+    EntityId m_data = 0;
 };
 
 class LookupCallNode final : public BoundCallNode

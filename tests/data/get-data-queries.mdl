@@ -1,0 +1,49 @@
+{UTF-8}
+samples :=
+	~ widgets
+	~ Empty Data used to verify import and execution of all GET DATA queries.
+	|
+
+at value = GET DATA AT TIME(samples, 0)
+	~ widgets
+	~ |
+between value = GET DATA BETWEEN TIMES(samples, 0, 0)
+	~ widgets
+	~ |
+first value = INITIAL(GET DATA FIRST TIME(samples))
+	~ widgets
+	~ |
+last value = INITIAL(GET DATA LAST TIME(samples))
+	~ widgets
+	~ |
+total value = INITIAL(GET DATA TOTAL POINTS(samples))
+	~ widgets
+	~ |
+minimum value = INITIAL(GET DATA MIN(samples, 0, 1))
+	~ widgets
+	~ |
+maximum value = INITIAL(GET DATA MAX(samples, 0, 1))
+	~ widgets
+	~ |
+average value = INITIAL(GET DATA MEAN(samples, 0, 1))
+	~ widgets
+	~ |
+median value = INITIAL(GET DATA MEDIAN(samples, 0, 1))
+	~ widgets
+	~ |
+standard deviation = INITIAL(GET DATA STDV(samples, 0, 1))
+	~ widgets
+	~ |
+
+FINAL TIME = 1
+	~ Month
+	~ |
+INITIAL TIME = 0
+	~ Month
+	~ |
+SAVEPER = TIME STEP
+	~ Month
+	~ |
+TIME STEP = 1
+	~ Month
+	~ |
