@@ -392,6 +392,36 @@ int main(int argc, char **argv)
             << QString::number(elapsedNs / double(iterations), 'f', 3) << ','
             << QString::number(checksum / iterations, 'g', 17) << ",\n";
     }
+    const Formula logScalar = analyzeFormula("LOG(4, 2)");
+    const Formula logArray = analyzeFormula("LOG(input, 2)");
+    double logArrayExpected = 0.0;
+    for (int index = 0; index < arraySize; ++index)
+        logArrayExpected += std::log(index + 1.0) / std::log(2.0);
+    for (int scenario = 0; scenario < 2; ++scenario) {
+        const Formula &formula = scenario == 0 ? logScalar : logArray;
+        QElapsedTimer timer;
+        timer.start();
+        double checksum = 0.0;
+        for (int iteration = 0; iteration < iterations; ++iteration) {
+            const EvaluationResult result = evaluateFormula(formula.root(), context);
+            if (!result.value)
+                return 65;
+            if (scenario == 0)
+                checksum += std::get<double>(*result.value);
+            else {
+                for (const double value : std::get<ArrayValue>(*result.value).values())
+                    checksum += value;
+            }
+        }
+        const qint64 elapsedNs = timer.nsecsElapsed();
+        const double expected = scenario == 0 ? 2.0 : logArrayExpected;
+        if (std::abs(checksum / iterations - expected) > 1e-9 * std::max(1.0, std::abs(expected)))
+            return 66;
+        out << (scenario == 0 ? "log_base_scalar" : "log_base_array") << ','
+            << iterations << ',' << arraySize << ',' << QString::number(elapsedNs / 1e6, 'f', 6) << ','
+            << QString::number(elapsedNs / double(iterations), 'f', 3) << ','
+            << QString::number(checksum / iterations, 'g', 17) << ",\n";
+    }
     const Formula integerQuantumScalar = analyzeFormula("INTEGER(5.4) + QUANTUM(112.3, 10)");
     const Formula integerQuantumArray = analyzeFormula("INTEGER(input / 2) + QUANTUM(input, 2)");
     double integerQuantumArrayExpected = 0.0;

@@ -309,7 +309,7 @@ const FunctionSignature *findFunctionSignature(const QString &nameKey)
         {"sum", {1, 1, Id::Sum, State::None, true, 0, true}},
         {"if_then_else", {3, 3, Id::IfThenElse, State::None, true, 0, true}},
         {"sample_if_true", {3, 3, Id::SampleIfTrue, State::CachedValue, true, 0, false, sampleDependency}},
-        {"log", {1, 1, Id::Log, State::None, true, 0, true}},
+        {"log", {1, 2, Id::Log, State::None, true, 0, true}},
         {"integ", {2, 2, Id::Integ, State::IntegratedState, true, 0, false, integDependency}},
         {"integr", {2, 2, Id::Integ, State::IntegratedState, true, 0, false, integDependency}},
         {"smooth", {2, 3, Id::Smooth, State::Delay, true, 0, false, informationDelayDependency}},

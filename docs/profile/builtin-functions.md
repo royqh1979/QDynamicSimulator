@@ -232,3 +232,13 @@ PROD 复用现有数组 reduce，标量保持原值、数组按全部元素乘�
 | 53.8098 / 53.6400 | 538.098 / 536.400 | 20922789888013.23 |
 
 数组、非法输入和参数个数测试通过；没有新增状态或重复求值。全量 Release/Debug 按本轮批次安排统一执行。
+
+## LOG 任意底对数
+
+`LOG(X,Y)` 使用 `LN(X)/LN(Y)`，真数必须大于 0，底数必须大于 0 且不等于 1。原单参数 LOG、LN 和 LOG10 路径保持不变。
+
+`test-formula --suite=TestEvaluation constantsAndMath` 覆盖官方 LOG(4,2)=2、LOG(4,16)=0.5、LOG(POWER(A,Y),A)=Y 和非法定义域；`TestArrayEvaluation arrayFunctions` 覆盖数组，`TestSimulation powerModuloFunction` 覆盖宏、Euler/RK4 和非法底数失败。
+
+`profile-builtins.exe 100000 16` 新增 log_base_scalar/array，实测约 112–120 ns/次和 998–1011 ns/次，checksum 分别为 2 和 44.250140469926819。全部既有场景 checksum 不变。基线中的 modulo、vector_select 和 previous_array 异常高值经同目录复测及历史同场景对照确认不是 LOG 回退，其余旧场景未见稳定异常。
+
+Debug 全量 CTest 31/31 通过；Release 全部核心、公式、仿真、状态函数和 IO 数值测试通过。

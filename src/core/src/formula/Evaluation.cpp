@@ -451,6 +451,13 @@ double vensimModulo(double value, double modulus)
     return value - modulus * std::trunc(value / modulus);
 }
 
+double vensimLog(double value, double base)
+{
+    if (value <= 0.0 || base <= 0.0 || base == 1.0)
+        return std::numeric_limits<double>::quiet_NaN();
+    return std::log(value) / std::log(base);
+}
+
 std::size_t delayCapacity(const DelayPlan &plan)
 {
     return plan.initializeOrder || plan.kind == DelayKind::Fixed
@@ -3698,6 +3705,8 @@ private:
             return elementwise(arguments[0], arguments[1], node, vensimPower);
         if (id == FunctionId::Modulo)
             return elementwise(arguments[0], arguments[1], node, vensimModulo);
+        if (id == FunctionId::Log && arguments.size() == 2)
+            return elementwise(arguments[0], arguments[1], node, vensimLog);
         if (id == FunctionId::Quantum) {
             return elementwise(arguments[0], arguments[1], node, [](double value, double quantum) {
                 return quantum > 0.0 ? quantum * std::trunc(value / quantum) : value;

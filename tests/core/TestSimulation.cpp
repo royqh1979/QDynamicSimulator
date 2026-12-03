@@ -369,12 +369,20 @@ void TestSimulation::powerModuloFunction()
     power.parameters = {{"base", {}}, {"exponent", {}}};
     power.equations = {{"PowerFn", "POWER(base, exponent)"}};
     QVERIFY(document.defineMacro(power));
+    MacroDefinitionData logarithm;
+    logarithm.displayName = "LogFn";
+    logarithm.parameters = {{"value", {}}, {"base", {}}};
+    logarithm.equations = {{logarithm.displayName, "LOG(value, base)"}};
+    QVERIFY(document.defineMacro(logarithm));
     const EntityId output = document.createVariable(ElementKind::Variable);
     document.rename(output, "output");
     document.setEquation(output, "PowerFn(2, 0.8) + MODULO(-5, 3)");
     const EntityId direct = document.createVariable(ElementKind::Variable);
     document.rename(direct, "direct");
     document.setEquation(direct, "2 ^ 0.8");
+    const EntityId logOutput = document.createVariable(ElementKind::Variable);
+    document.rename(logOutput, "logarithm");
+    document.setEquation(logOutput, "LogFn(4, 2) + LOG(4, 16)");
     for (const IntegrationMethod method : {IntegrationMethod::Euler, IntegrationMethod::RungeKutta4}) {
         document.setSimulationSettings({0.0, 2.0, 1.0, 1.0, method});
         const SimulationRun run = runModel(document);
@@ -384,7 +392,14 @@ void TestSimulation::powerModuloFunction()
         for (const double value : outputValues)
             QVERIFY(qAbs(value + 0.2588988734077518) < 1e-12);
         QCOMPARE(run.series("direct"), (QVector<double> {1.7411011265922482, 1.7411011265922482, 1.7411011265922482}));
+        QCOMPARE(run.series("logarithm"), (QVector<double> {2.5, 2.5, 2.5}));
     }
+    Document invalid;
+    const EntityId invalidOutput = invalid.createVariable(ElementKind::Variable);
+    invalid.rename(invalidOutput, "output");
+    invalid.setEquation(invalidOutput, "LOG(4, 1)");
+    invalid.setSimulationSettings({0.0, 1.0, 1.0, 1.0});
+    QCOMPARE(runModel(invalid).status(), SimulationRunStatus::Failed);
 }
 
 void TestSimulation::supplyAtPriceFunction()

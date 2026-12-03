@@ -263,6 +263,9 @@ void TestArrayEvaluation::arrayFunctions()
         {std::lgamma(1.0), std::lgamma(2.0), std::lgamma(3.0), std::lgamma(4.0), std::lgamma(5.0), std::lgamma(6.0)});
     expectArray(evaluate("QUANTUM(A, 2)"), {"location", "n"}, {3, 2}, {0.0, 2.0, 2.0, 4.0, 4.0, 6.0});
     expectArray(evaluate("POWER(A, 2)"), {"location", "n"}, {3, 2}, {1.0, 4.0, 9.0, 16.0, 25.0, 36.0});
+    expectArray(evaluate("LOG(A, 2)"), {"location", "n"}, {3, 2},
+        {0.0, 1.0, std::log(3.0) / std::log(2.0), 2.0,
+            std::log(5.0) / std::log(2.0), std::log(6.0) / std::log(2.0)});
     expectArray(evaluate("MODULO(A, 3)"), {"location", "n"}, {3, 2}, {1.0, 2.0, 0.0, 1.0, 2.0, 0.0});
     expectArray(evaluate("MODULO(-A, 3)"), {"location", "n"}, {3, 2}, {-1.0, -2.0, 0.0, -1.0, -2.0, 0.0});
     expectArray(evaluate("MODULO(A, 0)"), {"location", "n"}, {3, 2}, {0.0, 0.0, 0.0, 0.0, 0.0, 0.0});

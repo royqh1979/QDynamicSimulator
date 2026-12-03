@@ -169,6 +169,12 @@ void TestEvaluation::constantsAndMath()
     expectValue("PI", 3.14159265358979323846);
     expectValue("ABS(-2) + INT(-1.2) + MAX(3, 4) + MIN(3, 4) + MAX(5) + MIN(5)", 17.0);
     expectValue("LN(EXP(1)) + LOG(EXP(1)) + LOG10(100) + SQRT(9)", 7.0);
+    expectValue("LOG(4, 2) + LOG(4, 16) + LOG(POWER(2, 5), 2)", 7.5);
+    for (const QString &equation : {QStringLiteral("LOG(0, 5)"), QStringLiteral("LOG(4, 0)"),
+             QStringLiteral("LOG(4, 1)"), QStringLiteral("LOG(4, -2)")}) {
+        const EvaluationResult invalid = evaluate(analyzeFormula(equation));
+        QVERIFY(invalid.value && std::isnan(*std::get_if<double>(&*invalid.value)));
+    }
     expectValue("ARCCOS(1) + ARCSIN(0) + ARCTAN(0) + COS(0) + SIN(0) + TAN(0)", 1.0);
     expectValue("COSH(0) + SINH(0) + TANH(0)", 1.0);
     expectValue("COSH(1) * COSH(1) - SINH(1) * SINH(1)", 1.0);
