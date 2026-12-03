@@ -72,6 +72,8 @@ enum class FunctionId {
     GetDataMean,
     GetDataMedian,
     GetDataStdv,
+    GetVdfData,
+    GetDirectData,
     Dt,
     StartTime,
     StopTime,
@@ -167,5 +169,6 @@ struct FunctionSignature {
 
 const FunctionSignature *findFunctionSignature(const QString &nameKey);
 bool isDataQueryFunction(FunctionId id);
+bool isExternalDataFunction(FunctionId id);
 
 } // namespace qds::core

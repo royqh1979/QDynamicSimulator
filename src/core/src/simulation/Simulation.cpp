@@ -133,6 +133,7 @@ bool hasCallNamed(const FormulaNode *node, const QString &nameKey)
         return false;
     }
     case FormulaNodeKind::Number:
+    case FormulaNodeKind::StringLiteral:
     case FormulaNodeKind::Reference:
     case FormulaNodeKind::Wildcard:
     case FormulaNodeKind::DimensionPosition:
@@ -329,6 +330,7 @@ void visitFormula(const FormulaNode *node, Visitor visitor)
         return;
     }
     case FormulaNodeKind::Number:
+    case FormulaNodeKind::StringLiteral:
     case FormulaNodeKind::Reference:
     case FormulaNodeKind::Wildcard:
     case FormulaNodeKind::DimensionPosition:
@@ -494,6 +496,7 @@ void scanSupportedCalls(const FormulaNode *node, EntityId owner, SimulationCompi
         return;
     }
     case FormulaNodeKind::Number:
+    case FormulaNodeKind::StringLiteral:
     case FormulaNodeKind::Wildcard:
     case FormulaNodeKind::DimensionPosition:
         return;
@@ -2306,6 +2309,10 @@ private:
             const auto *number = static_cast<const NumberNode *>(node);
             return std::make_unique<NumberNode>(number->value(), node->span());
         }
+        case FormulaNodeKind::StringLiteral:
+            addIssue(*m_result, m_owner, "String literal is only valid in external Data arguments",
+                "invalid-string-literal", node->span());
+            return nullptr;
         case FormulaNodeKind::Reference:
             return reference(*static_cast<const ReferenceNode *>(node));
         case FormulaNodeKind::Unary: {
@@ -2408,7 +2415,8 @@ QVector<EntityId> SimulationPlan::references(EntityId dependent) const
     return sortedIds(source != m_sourceReferences.constEnd() ? source.value() : m_references.value(dependent));
 }
 
-SimulationCompileResult compileSimulation(const Document &document, quint64 simulationRevision)
+SimulationCompileResult compileSimulation(const Document &document, quint64 simulationRevision,
+    const QHash<EntityId, DataSeries> *externalSeries)
 {
     SimulationCompileResult result;
     const SimulationSettings &settings = document.simulationSettings();
@@ -2434,7 +2442,7 @@ SimulationCompileResult compileSimulation(const Document &document, quint64 simu
         }
     }
 
-    DataCompilationResult data = compileDataSeries(document);
+    DataCompilationResult data = compileDataSeries(document, externalSeries);
     if (!data.issues.isEmpty()) {
         result.issues.append(data.issues);
         return result;

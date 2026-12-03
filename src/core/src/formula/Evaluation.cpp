@@ -697,6 +697,8 @@ public:
         case FormulaNodeKind::Range:
         case FormulaNodeKind::DimensionPosition:
             return failure(node, "Subscript component requires an array subscript");
+        case FormulaNodeKind::StringLiteral:
+            return failure(node, "String literal requires external Data compilation");
         case FormulaNodeKind::ArrayLiteral:
             return arrayLiteral(*static_cast<const ArrayLiteralNode *>(node));
         }

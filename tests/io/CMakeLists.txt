@@ -34,6 +34,13 @@ target_compile_definitions(test-mdl PRIVATE
 add_test(NAME io-mdl COMMAND test-mdl)
 add_dependencies(all-test-targets test-mdl)
 
+add_executable(test-external-data
+    TestExternalData.cpp
+)
+target_link_libraries(test-external-data PRIVATE QDS::IO Qt5::Test)
+add_test(NAME io-external-data COMMAND test-external-data)
+add_dependencies(all-test-targets test-external-data)
+
 add_executable(test-array-files
     TestArrayFiles.cpp
 )

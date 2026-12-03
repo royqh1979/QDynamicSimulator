@@ -16,6 +16,7 @@ enum class TokenType {
     Invalid,
     Number,
     Identifier,
+    StringLiteral,
     Plus,
     Minus,
     Star,
@@ -117,6 +118,16 @@ public:
             return identifier();
         if (c == QChar('"'))
             return quotedIdentifier();
+        if (c == QChar('\'')) {
+            int previous = begin - 1;
+            while (previous >= 0 && space(m_input.at(previous)))
+                --previous;
+            const bool transpose = previous >= 0 && (identifierPart(m_input.at(previous))
+                || m_input.at(previous) == QChar(')') || m_input.at(previous) == QChar(']')
+                || m_input.at(previous) == QChar('\''));
+            if (!transpose)
+                return stringLiteral();
+        }
 
         ++m_position;
         switch (c.unicode()) {
@@ -222,6 +233,28 @@ private:
         if (keyword == "THEN") return {TokenType::Then, text, span};
         if (keyword == "ELSE") return {TokenType::Else, text, span};
         return {TokenType::Identifier, text, span};
+    }
+
+    Token stringLiteral()
+    {
+        const int begin = m_position++;
+        QString decoded;
+        bool terminated = false;
+        while (m_position < m_input.size()) {
+            const QChar c = m_input.at(m_position++);
+            if (c == QChar('\'')) {
+                terminated = true;
+                break;
+            }
+            if (c == QChar('\\') && m_position < m_input.size()
+                && (m_input.at(m_position) == QChar('\\') || m_input.at(m_position) == QChar('\'')))
+                decoded.push_back(m_input.at(m_position++));
+            else
+                decoded.push_back(c);
+        }
+        if (!terminated)
+            return {TokenType::Invalid, "Unterminated string literal", {begin, m_input.size()}};
+        return {TokenType::StringLiteral, decoded, {begin, m_position}};
     }
 
     Token quotedIdentifier()
@@ -471,6 +504,10 @@ private:
         }
         if (m_current.type == TokenType::Identifier)
             return identifierOrCall();
+        if (m_current.type == TokenType::StringLiteral) {
+            const Token literal = consume();
+            return std::make_unique<StringLiteralNode>(literal.text, literal.span);
+        }
         if (m_current.type == TokenType::Colon) {
             const Token open = consume();
             if (m_current.type == TokenType::Identifier && normalizeIdentifier(m_current.text) == "na") {
@@ -642,6 +679,7 @@ std::size_t formulaNodeCount(const FormulaNode *node)
         break;
     }
     case FormulaNodeKind::Number:
+    case FormulaNodeKind::StringLiteral:
     case FormulaNodeKind::Reference:
     case FormulaNodeKind::Wildcard:
     case FormulaNodeKind::DimensionPosition:

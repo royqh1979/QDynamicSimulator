@@ -88,6 +88,7 @@ bool hasVensimPulse(const core::FormulaNode *node)
         return false;
     }
     case FormulaNodeKind::Number:
+    case FormulaNodeKind::StringLiteral:
     case FormulaNodeKind::Reference:
     case FormulaNodeKind::Wildcard:
     case FormulaNodeKind::DimensionPosition:

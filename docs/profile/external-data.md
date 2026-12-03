@@ -1,0 +1,42 @@
+# 外部文本数据加载 Profile
+
+## 工具与固定场景
+
+工具为 `tests/profile/ExternalDataProfile.cpp`，目标 `profile-external-data`：
+
+```bash
+profile-external-data.exe 10000
+```
+
+输入为 QTemporaryDir 中一份 UTF-8 CSV，含 64 个时间点。每轮 10000 次完整加载；`shared_8_load` 每次有 8 个 DataVariable 读取同一来源。输出总耗时、归一化耗时、checksum、实际文件读取数和解析数。`plan_run` 在同一 Plan 上执行 10000 个 64 步 Run。
+
+三轮原始输出为 `/r/profile-external-data-r1.txt` 至 `r3.txt`。
+
+| 场景 | 总耗时中位数 ms | μs/次 | 文件读取 | 文件解析 |
+| --- | ---: | ---: | ---: | ---: |
+| 单 Data 加载 | 382.6922 | 38.269 | 10000 | 10000 |
+| 单 Data + 取消检查 | 384.4311 | 38.443 | 10000 | 10000 |
+| 8 Data 共享加载 | 1136.4227 | 113.642 | 10000 | 10000 |
+| 编译后 Run | 147.8987 | 14.790 | 0 | 0 |
+
+取消检查的中位数差约 0.45%，没有明显额外分配或重复解析。8 个 Data 共享时，每次编译仍只读、解析文件一次；checksum 为 16640，是单 Data 2080 的 8 倍。Run 不进入外部加载器，读取和解析计数为 0。
+
+## 基础仿真回归
+
+基线为 master 合并提交 `60d26e1` 的独立 Release worktree，当前与基线使用相同 MinGW GCC 8.1.0、Qt 5.15.18 静态 Release。`profile-simulation 1000` 先交替三轮；RK4 首轮中位数出现约 +3.53% 的暂时差异，但两边自身波动同量级，因此保留原始结果并增加两轮反向顺序、轮次间 2 秒冷却，不归因于代码。
+
+五轮中位数：
+
+| 场景 | 基线 ms | 当前 ms | 变化 |
+| --- | ---: | ---: | ---: |
+| 标量 Euler | 293.481 | 293.982 | +0.17% |
+| 标量 RK4 | 772.908 | 778.543 | +0.73% |
+| 16 元素数组 Euler | 2322.690 | 2313.700 | -0.39% |
+
+checksum 均保持一致，没有超过 3% 的稳定回退。原始输出为 `/r/external-baseline-simulation-r1.txt` 至 `r5.txt` 与 `/r/external-candidate-simulation-r1.txt` 至 `r5.txt`。本功能没有进行生产性能优化，不需要额外 history 优化计划。
+
+## 正确性门禁
+
+专项 `test-external-data` 覆盖横向/纵向、CSV 引号和转义、TAB、BOM、非法 UTF-8、空值 NA、路径、格式、重复时间、同文件去重、取消、QDS、旧 Plan/历史 Run 隔离和 SimulationController 目录传递。VDF 和 Excel 明确拒绝，普通字符串公式和数组外部 Data 明确诊断。
+
+最终 Release 后 Debug 的 all-test-targets 与 CTest 均为 26/26 通过。此前 Release 的 Windows 剪贴板占用曾使既有 `pngExportAndClipboard` 失败，环境恢复后未经修改即通过，不计为本功能回归。

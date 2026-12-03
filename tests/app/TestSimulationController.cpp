@@ -7,6 +7,8 @@
 
 #include <QComboBox>
 #include <QDoubleSpinBox>
+#include <QFile>
+#include <QTemporaryDir>
 #include <QFont>
 #include <QLabel>
 #include <QLineSeries>
@@ -59,6 +61,7 @@ private slots:
     void namedRunsAndOverwrite();
     void revisionsAndReset();
     void compilationFailure();
+    void externalData();
     void cancellation();
     void missingValuePresentation();
     void resetDuringRun();
@@ -213,6 +216,29 @@ void TestSimulationController::compilationFailure()
     QCOMPARE(failures.count(), 1);
     QVERIFY(controller.runs().isEmpty());
     QVERIFY(!controller.isBusy());
+}
+
+void TestSimulationController::externalData()
+{
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    QFile file(directory.filePath("input.csv"));
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    const QByteArray content("Time,0,1\nData,3,5\n");
+    QCOMPARE(file.write(content), content.size());
+    file.close();
+
+    Document model;
+    const EntityId input = model.createVariable(ElementKind::Data);
+    model.rename(input, "input");
+    model.setEquation(input, "GET_DIRECT_DATA('input.csv', '', '1', 'B2')");
+    model.setSimulationSettings({0.0, 1.0, 1.0, 1.0});
+    DocumentController document;
+    document.replaceDocument(std::move(model));
+    SimulationController controller(&document);
+    QVERIFY(controller.start("external", false, directory.path()));
+    waitCompleted(controller);
+    QCOMPARE(controller.lastRun()->series("input"), (QVector<double> {3.0, 5.0}));
 }
 
 void TestSimulationController::cancellation()

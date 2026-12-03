@@ -4,6 +4,7 @@
 #include "SimulationCauses.h"
 #include <core/formula/Formula.h>
 #include <io/DocumentFile.h>
+#include <io/ExternalData.h>
 
 #include <QSignalBlocker>
 #include <QThread>
@@ -108,7 +109,7 @@ SimulationController::~SimulationController()
     reset();
 }
 
-bool SimulationController::start(const QString &runName, bool overwrite)
+bool SimulationController::start(const QString &runName, bool overwrite, const QString &externalDataBaseDirectory)
 {
     if (isBusy()) {
         emit errorOccurred(tr("A simulation is already running."));
@@ -142,7 +143,14 @@ bool SimulationController::start(const QString &runName, bool overwrite)
         return false;
     }
     auto model = std::make_shared<const Document>(std::move(copied));
-    SimulationCompileResult compiled = compileSimulation(*model, m_documentController->simulationRevision());
+    qds::io::ExternalDataLoadContext externalContext;
+    externalContext.baseDirectory = externalDataBaseDirectory;
+    SimulationCompileResult compiled = qds::io::compileSimulationWithExternalData(*model, externalContext,
+        m_documentController->simulationRevision());
+    if (compiled.cancelled) {
+        setStatus(SimulationSessionStatus::Cancelled);
+        return false;
+    }
     if (!compiled.plan) {
         setStatus(SimulationSessionStatus::Failed);
         emit compilationFailed(compiled.issues);

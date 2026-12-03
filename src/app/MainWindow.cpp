@@ -645,7 +645,8 @@ void MainWindow::runSimulation()
         if (choice != QMessageBox::Yes)
             return;
     }
-    m_simulation->start(name, overwrite);
+    m_simulation->start(name, overwrite,
+        m_fileName.isEmpty() ? QString() : QFileInfo(m_fileName).absolutePath());
 }
 
 void MainWindow::showSimulationResults(SimulationResultView view)

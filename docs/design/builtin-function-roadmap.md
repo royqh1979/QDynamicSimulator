@@ -57,7 +57,8 @@
 - LOOKUP INVERT、LOOKUP SLOPE：需要 `:NA:` 表示域外或重复点无有效结果，不能映射为普通 NaN/失败。
 - TIME SHIFT、CUMULATE/CUMULATEF：已实现 DataSeries 变换，属于 DataCompiler，不是 PREVIOUS/Delay。
 - GET DATA AT TIME/BETWEEN TIMES 和 FIRST/LAST/TOTAL POINTS、MIN/MAX/MEAN/MEDIAN/STDV：标量原始/派生 Data 查询已实现；数组语义另行审计。
-- GET DIRECT/VDF DATA、GET DIRECT/VDF/XLS CONSTANTS/LOOKUPS/SUBSCRIPT、GET TIME VALUE：仍需外部资源、字符串参数、缓存所有权和错误协议；XLS/XLSX 当前明确不支持。
+- GET DIRECT DATA：标量 CSV/TAB/TXT 编译期加载已实现，含完整 CSV、路径、取消、去重和 Plan/Run 隔离；数组、DAT UI 导入另行推进。
+- GET VDF DATA 与非公开 VDF/VDFX 格式明确不支持；GET DIRECT/VDF/XLS CONSTANTS/LOOKUPS/SUBSCRIPT、GET TIME VALUE 仍需独立协议；XLS/XLSX 当前明确不支持。
 - TIME BASE 与 datetime 函数：需要日期时间映射及值类型审查，不能默认都是当前 double 公式。
 - GAME：需要 Gaming/交互输入会话，不是普通无状态函数。
 - MESSAGE：需要 Run 诊断/消息输出通道和调用次数规则；不是数值缓存。

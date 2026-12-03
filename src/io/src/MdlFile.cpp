@@ -401,7 +401,9 @@ QString normalizeExpression(const QString &expression, const QVector<Symbol> &sy
             static const Symbol pulseTrain {QStringLiteral("PULSE TRAIN"), QStringLiteral("pulse_train")};
             static const Symbol pulse {QStringLiteral("PULSE"), QStringLiteral("vensim_pulse")};
             static const Symbol gammaLn {QStringLiteral("GAMMA LN"), QStringLiteral("gamma_ln")};
-            static const QVector<Symbol> dataQueries {
+            static const QVector<Symbol> dataOperations {
+                {QStringLiteral("GET DIRECT DATA"), QStringLiteral("get_direct_data")},
+                {QStringLiteral("GET VDF DATA"), QStringLiteral("get_vdf_data")},
                 {QStringLiteral("GET DATA AT TIME"), QStringLiteral("get_data_at_time")},
                 {QStringLiteral("GET DATA BETWEEN TIMES"), QStringLiteral("get_data_between_times")},
                 {QStringLiteral("GET DATA FIRST TIME"), QStringLiteral("get_data_first_time")},
@@ -464,7 +466,7 @@ QString normalizeExpression(const QString &expression, const QVector<Symbol> &sy
                 continue;
             }
             bool dataQuery = false;
-            for (const Symbol &operation : dataQueries) {
+            for (const Symbol &operation : dataOperations) {
                 if (matchSymbolAt(expression, index, operation.displayName, end, true)) {
                     result += operation.nameKey;
                     index = end;

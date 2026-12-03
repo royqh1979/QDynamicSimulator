@@ -67,7 +67,8 @@ public:
     std::optional<std::size_t> flatIndex(const QVector<std::size_t> &indices) const;
 
 private:
-    friend SimulationCompileResult compileSimulation(const Document &document, quint64 simulationRevision);
+    friend SimulationCompileResult compileSimulation(const Document &document, quint64 simulationRevision,
+        const QHash<EntityId, DataSeries> *externalSeries);
     ArrayLayout(QVector<QString> dimensions, QVector<std::size_t> shape);
 
     QVector<QString> m_dimensions;
@@ -120,7 +121,8 @@ public:
     QVector<EntityId> references(EntityId dependent) const;
 
 private:
-    friend SimulationCompileResult compileSimulation(const Document &document, quint64 simulationRevision);
+    friend SimulationCompileResult compileSimulation(const Document &document, quint64 simulationRevision,
+        const QHash<EntityId, DataSeries> *externalSeries);
     friend class SimulationBinder;
     friend class SimulationRunner;
     SimulationPlan() = default;
@@ -162,9 +164,11 @@ private:
 struct SimulationCompileResult {
     std::optional<SimulationPlan> plan;
     QVector<ModelIssue> issues;
+    bool cancelled = false;
 };
 
-SimulationCompileResult compileSimulation(const Document &document, quint64 simulationRevision = 0);
+SimulationCompileResult compileSimulation(const Document &document, quint64 simulationRevision = 0,
+    const QHash<EntityId, DataSeries> *externalSeries = nullptr);
 
 enum class SimulationRunStatus {
     Completed,

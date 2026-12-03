@@ -10,6 +10,7 @@ struct DataCompilationResult {
     QVector<ModelIssue> issues;
 };
 
-DataCompilationResult compileDataSeries(const Document &document);
+DataCompilationResult compileDataSeries(const Document &document,
+    const QHash<EntityId, DataSeries> *externalSeries = nullptr);
 
 } // namespace qds::core

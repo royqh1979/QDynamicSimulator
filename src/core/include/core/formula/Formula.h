@@ -31,7 +31,8 @@ enum class FormulaNodeKind {
     Wildcard,
     Range,
     DimensionPosition,
-    ArrayLiteral
+    ArrayLiteral,
+    StringLiteral
 };
 
 enum class ReferenceTargetKind {
@@ -299,6 +300,21 @@ public:
 
 private:
     std::size_t m_position;
+};
+
+class StringLiteralNode final : public FormulaNode
+{
+public:
+    StringLiteralNode(QString value, SourceSpan span)
+        : FormulaNode(FormulaNodeKind::StringLiteral, span)
+        , m_value(std::move(value))
+    {
+    }
+
+    const QString &value() const { return m_value; }
+
+private:
+    QString m_value;
 };
 
 class ArrayLiteralNode final : public FormulaNode

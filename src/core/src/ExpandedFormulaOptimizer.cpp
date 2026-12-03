@@ -130,6 +130,7 @@ private:
             return;
         }
         case FormulaNodeKind::Number:
+        case FormulaNodeKind::StringLiteral:
         case FormulaNodeKind::Wildcard:
         case FormulaNodeKind::DimensionPosition:
             return;
@@ -175,6 +176,8 @@ private:
         case FormulaNodeKind::Wildcard:
         case FormulaNodeKind::DimensionPosition:
             return true;
+        case FormulaNodeKind::StringLiteral:
+            return false;
         case FormulaNodeKind::Reference: {
             const auto *reference = static_cast<const ReferenceNode *>(node);
             const FunctionSignature *signature = findFunctionSignature(reference->nameKey());
@@ -299,6 +302,10 @@ private:
         case FormulaNodeKind::Number: {
             const auto *number = static_cast<const NumberNode *>(node);
             return std::make_unique<NumberNode>(number->value(), node->span());
+        }
+        case FormulaNodeKind::StringLiteral: {
+            const auto *literal = static_cast<const StringLiteralNode *>(node);
+            return std::make_unique<StringLiteralNode>(literal->value(), node->span());
         }
         case FormulaNodeKind::Reference: {
             const auto *reference = static_cast<const ReferenceNode *>(node);
