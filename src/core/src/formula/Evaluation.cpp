@@ -5,6 +5,7 @@
 #include <core/formula/Allocation.h>
 #include "Depreciation.h"
 #include "Irr.h"
+#include "RandomFunctions.h"
 #include <core/formula/Binding.h>
 #include <core/formula/Function.h>
 #include <core/Lookup.h>
@@ -25,6 +26,20 @@
 namespace qds::core {
 
 constexpr int maximumRandomAttempts = 2000;
+
+bool isExtendedRandomFunction(FunctionId id)
+{
+    switch (id) {
+    case FunctionId::Random01:
+    case FunctionId::RandomExponential:
+    case FunctionId::RandomGamma:
+    case FunctionId::RandomUniform:
+    case FunctionId::RandomWeibull:
+        return true;
+    default:
+        return false;
+    }
+}
 
 void processDelayBatchBoundary(DelayBatchState &state, double time, double size, double duration)
 {
@@ -1850,10 +1865,10 @@ private:
         return value ? success(*value) : failure(&node, "Invalid random distribution parameters");
     }
 
-    template <typename Call, typename Operation>
+    template <std::size_t N, typename Call, typename Operation>
     EvaluationResult evaluateMappedItem(const Call &node, Operation &operation,
         QVector<ArrayElementView> &arguments,
-        std::array<double, ExecutionStack::maximumTimeFunctionArguments> &values,
+        std::array<double, N> &values,
         QVector<double> &outputValues, std::size_t outputFlat,
         const QVector<std::size_t> *outputCoordinates)
     {
@@ -1873,8 +1888,8 @@ private:
         return success(0.0);
     }
 
-    template <typename Call, typename Operation>
-    EvaluationResult mappedFunction(const Call &node, FunctionId id, Operation operation)
+    template <std::size_t N, typename Call, typename Operation>
+    EvaluationResult mappedFunctionN(const Call &node, FunctionId id, Operation operation)
     {
         ExecutionStack &stack = m_context.executionStack;
         const ExecutionStackGuard guard(stack);
@@ -1893,7 +1908,7 @@ private:
         }
         if (dimensions.isEmpty() && m_context.scope.indices.isEmpty())
             dimensions = m_context.scope.dimensions;
-        std::array<double, ExecutionStack::maximumTimeFunctionArguments> values {};
+        std::array<double, N> values {};
         if (dimensions.isEmpty()) {
             for (int position = 0; position < node.argumentCount(); ++position) {
                 values[position] = std::get<double>(stack.directValue(base + position));
@@ -1915,7 +1930,8 @@ private:
         }
         QVector<double> outputValues(elementCount(*shape));
         const bool ordered = id == FunctionId::Random || id == FunctionId::Normal
-            || id == FunctionId::Lognormal || id == FunctionId::Poisson || id == FunctionId::Exprnd;
+            || id == FunctionId::Lognormal || id == FunctionId::Poisson || id == FunctionId::Exprnd
+            || isExtendedRandomFunction(id);
         if (ordered) {
             for (std::size_t flat = 0; flat < outputValues.size(); ++flat) {
                 const QVector<std::size_t> outputCoordinates = coordinates(flat, *shape);
@@ -1931,6 +1947,12 @@ private:
             }
         }
         return success(ArrayValue {dimensions, *shape, std::move(outputValues)});
+    }
+
+    template <typename Call, typename Operation>
+    EvaluationResult mappedFunction(const Call &node, FunctionId id, Operation operation)
+    {
+        return mappedFunctionN<ExecutionStack::maximumTimeFunctionArguments>(node, id, operation);
     }
 
     std::optional<quint32> streamId(double value) const
@@ -3462,6 +3484,52 @@ private:
     }
 
     template <typename Call>
+    std::optional<double> extendedRandomSample(const Call &node, FunctionId id,
+        const std::array<double, 7> &values)
+    {
+        for (const double value : values) {
+            if (!std::isfinite(value))
+                return std::nullopt;
+        }
+        const auto stream = streamId(values[node.argumentCount() - 1]);
+        if (!stream)
+            return std::nullopt;
+        std::mt19937 &engine = m_context.randomStreams.stream(*stream);
+        switch (id) {
+        case FunctionId::RandomExponential:
+            return random_functions::transformed(values[0], values[1], values[2], values[3], engine,
+                [](std::mt19937 &engine) { return std::exponential_distribution<double>(1.0)(engine); });
+        case FunctionId::RandomGamma: {
+            double order = values[2];
+            if (order < 1.0) {
+                qWarning("RANDOM GAMMA order below 1 is replaced by 1");
+                order = 1.0;
+            }
+            return random_functions::transformed(values[0], values[1], values[3], values[4], engine,
+                [order](std::mt19937 &engine) { return std::gamma_distribution<double>(order, 1.0)(engine); });
+        }
+        case FunctionId::RandomWeibull: {
+            const double shape = values[2];
+            if (shape <= 0.0)
+                return std::nullopt;
+            const double scale = 1.0 / std::tgamma(1.0 + 1.0 / shape);
+            return random_functions::transformed(values[0], values[1], values[3], values[4], engine,
+                [shape, scale](std::mt19937 &engine) { return std::weibull_distribution<double>(shape, scale)(engine); });
+        }
+        default:
+            return std::nullopt;
+        }
+    }
+
+    template <typename Call>
+    EvaluationResult extendedRandom(const Call &node, FunctionId id)
+    {
+        return mappedFunctionN<7>(node, id, [this, &node, id](const std::array<double, 7> &values) {
+            return extendedRandomSample(node, id, values);
+        });
+    }
+
+    template <typename Call>
     EvaluationResult builtin(const Call &node, const FunctionSignature &signature)
     {
         if (node.argumentCount() < signature.minArguments || node.argumentCount() > signature.maxArguments)
@@ -3533,10 +3601,14 @@ private:
                 return values[0] * (values[2] - values[1]);
             });
         }
-        if (id == FunctionId::Random) {
+        if (id == FunctionId::RandomExponential || id == FunctionId::RandomGamma || id == FunctionId::RandomWeibull)
+            return extendedRandom(node, id);
+        if (id == FunctionId::Random || id == FunctionId::RandomUniform || id == FunctionId::Random01) {
             return mappedFunction(node, id, [this, &node, id](const std::array<double, ExecutionStack::maximumTimeFunctionArguments> &values)
                 -> std::optional<double> {
-                if (!std::isfinite(values[0]) || !std::isfinite(values[1]) || values[0] >= values[1])
+                const double minimum = id == FunctionId::Random01 ? 0.0 : values[0];
+                const double maximum = id == FunctionId::Random01 ? 1.0 : values[1];
+                if (!std::isfinite(minimum) || !std::isfinite(maximum) || minimum >= maximum)
                     return std::nullopt;
                 const auto stream = streamId(node, values, id);
                 if (!stream)
@@ -3547,8 +3619,8 @@ private:
                     const double unit = distribution(random);
                     if (unit <= 0.0 || unit >= 1.0)
                         continue;
-                    const double value = values[0] + (values[1] - values[0]) * unit;
-                    if (value > values[0] && value < values[1])
+                    const double value = minimum + (maximum - minimum) * unit;
+                    if (value > minimum && value < maximum)
                         return value;
                 }
                 return std::nullopt;

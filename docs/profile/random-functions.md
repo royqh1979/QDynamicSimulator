@@ -43,3 +43,11 @@ exponential_output: scipy_D=0.00401320660886 grouped_D=0.00401320660886 p=0.9027
 同种子重复 Run 的 checksum 完全一致。插桩中，标准分布算法、C++ 数学函数和通用 Evaluator 是主要可见成本，没有异常截断循环或逐 Run 之外的随机流重建热点。`RandomStreamState::stream` 的调用归属存在模板/内联噪声，不据此推断每次取样都创建新流。绝对耗时以普通 Release 为准。
 
 验证同时覆盖固定种子、不同种子、独立/共享 Stream ID、数组逐元素、宏实际调用、Euler/RK4、非法参数、动态 NOISE SEED 和不支持 NOISE RNG。Release、Debug 全量 CTest 均为 18/18，包含完整 XMILE corpus。
+
+## 完整 RANDOM 连续组
+
+新增 RANDOM 0 1、UNIFORM、EXPONENTIAL、GAMMA、WEIBULL。`test-simulation --suite=TestSimulation extendedRandomContinuous` 覆盖均值/方差、CDF/KS、固定种子、r=0、截断后 NA、非法参数和数组/RK4；`test-io --suite=TestMdlFile extendedRandomFunctions` 验证多词 MDL 映射。
+
+20000 样本经 `random-samples` 与 `check_random_samples.py` 独立校验，新增连续组的 SciPy D 为：Exponential 0.004393、Gamma(order=2) 0.005741、归一化 Weibull(shape=2) 0.004668，均通过 p>0.01 门禁；原五函数和原始 MT 对照保持通过。
+
+性能采用 `profile-builtins`、扩展后的 `profile-simulation` 和同目录 stash A/B。候选轮次曾出现整体 4–5 倍变慢，但 stash 后不含 RANDOM 的 HEAD 在相同构建目录也同样缓慢，checksum 完全一致，因此不归因于代码。旧函数 mapped 参数容量保持 4，新 RANDOM 才使用容量 7。

@@ -56,3 +56,18 @@ value = exp(N(mu,sqrt(sigma²)))
 - 大样本范围、均值和标准差采用固定种子的宽松统计容差，不用单次随机值判断分布。
 - SimulationProfile 增加五函数组合负载，记录总耗时、归一化耗时、样本数、checksum 和随机流数量；检查没有全局状态或逐调用流对象分配。
 - Release 后 Debug 全量回归及完整 XMILE corpus。
+
+## 7. 完整 RANDOM 公共协议
+
+新增函数使用现有 Run 内 RandomStreamState，不增加跨 Run 状态。公共参数按官方协议在适用时执行 stretch、shift，再在闭区间 [m,x] 内接受结果；RANDOM UNIFORM 仍排除端点。2000 次拒绝后返回 NA，非法参数仍走求值错误。r=0 时结果是常量 h，只有位于区间内才有效。
+
+`mappedFunction` 保留容量 4；扩展 RANDOM 使用编译期容量 7 的同一模板实现，不扩大旧函数的参数数组。新分布的变换/截断由 `RandomFunctions.h` 的普通模板函数提供，算法回调只负责从标准分布生成一个样本。
+
+### 第一组连续分布
+
+- `RANDOM 0 1()` 与 `RANDOM UNIFORM(0,1,0)` 共用当前均匀流。
+- `RANDOM EXPONENTIAL(m,x,h,r,s)`：先取均值 1 的指数样本。
+- `RANDOM GAMMA(m,x,O,h,r,s)`：取 order=O 的 Gamma 样本；O<1 时按官方说明警告并使用 1。
+- `RANDOM WEIBULL(m,x,S,h,r,s)`：形状 S 必须大于 0，标准 Weibull 的 scale 设为 `1/Gamma(1+1/S)`，使拉伸前均值为 1；S=1 与 Exponential 一致。
+
+所有标量/数组参数先按现有 mapped 协议求值；数组按逻辑行主序逐元素取样。变换后的结果再检查 m/x，非法或非有限输入不会进入截断循环。

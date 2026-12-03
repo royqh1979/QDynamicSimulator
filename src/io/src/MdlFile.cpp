@@ -448,6 +448,13 @@ QString normalizeExpression(const QString &expression, const QVector<Symbol> &sy
             static const Symbol delayN {QStringLiteral("DELAY N"), QStringLiteral("delayn")};
             static const Symbol smoothN {QStringLiteral("SMOOTH N"), QStringLiteral("smthn")};
             static const Symbol sampleIfTrue {QStringLiteral("SAMPLE IF TRUE"), QStringLiteral("sample_if_true")};
+            static const QVector<Symbol> randomOperations {
+                {QStringLiteral("RANDOM 0 1"), QStringLiteral("random_01")},
+                {QStringLiteral("RANDOM EXPONENTIAL"), QStringLiteral("random_exponential")},
+                {QStringLiteral("RANDOM GAMMA"), QStringLiteral("random_gamma")},
+                {QStringLiteral("RANDOM UNIFORM"), QStringLiteral("random_uniform")},
+                {QStringLiteral("RANDOM WEIBULL"), QStringLiteral("random_weibull")}
+            };
             int end = index;
             if (matchSymbolAt(expression, index, ifThenElse.displayName, end, true)) {
                 result += ifThenElse.nameKey;
@@ -469,6 +476,17 @@ QString normalizeExpression(const QString &expression, const QVector<Symbol> &sy
                 index = end;
                 continue;
             }
+            bool randomOperation = false;
+            for (const Symbol &operation : randomOperations) {
+                if (matchSymbolAt(expression, index, operation.displayName, end, true)) {
+                    result += operation.nameKey;
+                    index = end;
+                    randomOperation = true;
+                    break;
+                }
+            }
+            if (randomOperation)
+                continue;
             bool dataQuery = false;
             for (const Symbol &operation : dataOperations) {
                 if (matchSymbolAt(expression, index, operation.displayName, end, true)) {

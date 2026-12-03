@@ -123,7 +123,12 @@ enum class FunctionId {
     FindZero,
     DepreciateBySchedule,
     DepreciateStraightline,
-    InternalRateOfReturn
+    InternalRateOfReturn,
+    Random01,
+    RandomExponential,
+    RandomGamma,
+    RandomUniform,
+    RandomWeibull
 };
 
 enum class FunctionStateKind {

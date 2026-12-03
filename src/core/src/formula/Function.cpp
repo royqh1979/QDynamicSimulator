@@ -345,7 +345,12 @@ const FunctionSignature *findFunctionSignature(const QString &nameKey)
         {"queue_age_oldest", {1, 1, Id::QueueAgeOldest, State::QueueState, true, 0, false, queueAgeOldestDependency}},
         {"queue_age_in_range", {3, 3, Id::QueueAgeInRange, State::QueueState, true, 0, false, queueAgeRangeDependency}},
         {"simultaneous", {2, 2, Id::Simultaneous, State::Simultaneous, true, 0, false, simultaneousDependency}},
-        {"find_zero", {9, 9, Id::FindZero, State::FindZero, true, 0, false}}
+        {"find_zero", {9, 9, Id::FindZero, State::FindZero, true, 0, false}},
+        {"random_01", {0, 0, Id::Random01, State::None, true}},
+        {"random_exponential", {5, 5, Id::RandomExponential, State::None, true}},
+        {"random_gamma", {6, 6, Id::RandomGamma, State::None, true}},
+        {"random_uniform", {3, 3, Id::RandomUniform, State::None, true}},
+        {"random_weibull", {6, 6, Id::RandomWeibull, State::None, true}}
     };
     const auto found = signatures.find(nameKey);
     return found == signatures.end() ? nullptr : &found.value();

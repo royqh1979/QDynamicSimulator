@@ -168,6 +168,7 @@ private slots:
     void timeFunctionBoundaries();
     void randomFunctionsReproducibility();
     void randomFunctionDistributionsAndErrors();
+    void extendedRandomContinuous();
     void initialFunctionState();
     void activeInitialFunction();
     void conditionalDependencies();
@@ -1919,6 +1920,78 @@ void TestSimulation::randomFunctionDistributionsAndErrors()
     rng.setEquation(engine, "1");
     rng.setSimulationSettings({0.0, 0.0, 1.0, 1.0});
     QVERIFY(hasIssue(compileSimulation(rng), "unsupported-noise-rng"));
+}
+
+void TestSimulation::extendedRandomContinuous()
+{
+    Document document;
+    const auto add = [&document](const QString &name, const QString &equation) {
+        const EntityId id = document.createVariable(ElementKind::Variable);
+        document.rename(id, name);
+        document.setEquation(id, equation);
+    };
+    add("uniform_alias", "RANDOM_UNIFORM(0, 10, 0)");
+    add("zero_one", "RANDOM_01()");
+    add("exponential", "RANDOM_EXPONENTIAL(0, 100, 0, 1, 0)");
+    add("gamma", "RANDOM_GAMMA(0, 100, 2, 0, 1, 0)");
+    add("weibull", "RANDOM_WEIBULL(0, 100, 2, 0, 1, 0)");
+    document.setSimulationSettings({0.0, 9999.0, 1.0, 1.0});
+    const SimulationRun run = runModel(document);
+    QCOMPARE(run.status(), SimulationRunStatus::Completed);
+    QCOMPARE(runModel(document).series("gamma"), run.series("gamma"));
+    expectNear(meanVariance(run.series("uniform_alias")).first, 5.0, 0.15);
+    expectNear(meanVariance(run.series("zero_one")).first, 0.5, 0.03);
+    expectNear(meanVariance(run.series("exponential")).first, 1.0, 0.05);
+    expectNear(meanVariance(run.series("gamma")).first, 2.0, 0.05);
+    expectNear(meanVariance(run.series("gamma")).second, 2.0, 0.15);
+    expectNear(meanVariance(run.series("weibull")).first, 1.0, 0.05);
+    const double weibullScale = 1.0 / std::tgamma(1.5);
+    const double weibullVariance = (std::tgamma(2.0) - std::tgamma(1.5) * std::tgamma(1.5))
+        / (std::tgamma(1.5) * std::tgamma(1.5));
+    expectNear(meanVariance(run.series("weibull")).second, weibullVariance, 0.2);
+    QVERIFY(ksStatistic(run.series("exponential"), [](double value) {
+        return 1.0 - std::exp(-value);
+    }) < 0.02);
+    QVERIFY(ksStatistic(run.series("weibull"), [weibullScale](double value) {
+        return value <= 0.0 ? 0.0 : 1.0 - std::exp(-std::pow(value / weibullScale, 2.0));
+    }) < 0.02);
+
+    Document edges;
+    const EntityId constant = edges.createVariable(ElementKind::Variable);
+    edges.rename(constant, "constant");
+    edges.setEquation(constant, "RANDOM_EXPONENTIAL(0, 10, 5, 0, 0)");
+    const EntityId truncated = edges.createVariable(ElementKind::Variable);
+    edges.rename(truncated, "truncated");
+    edges.setEquation(truncated, "RANDOM_GAMMA(0, 1, 2, 5, 1, 0)");
+    edges.setSimulationSettings({0.0, 1.0, 1.0, 1.0});
+    const SimulationRun edgeRun = runModel(edges);
+    QCOMPARE(edgeRun.status(), SimulationRunStatus::Completed);
+    QCOMPARE(edgeRun.series("constant"), (QVector<double> {5.0, 5.0}));
+    for (const double value : edgeRun.series("truncated"))
+        QVERIFY(isMissingValue(value));
+
+    for (const QString &equation : {QStringLiteral("RANDOM_EXPONENTIAL(1, 1, 0, 1, 0)"),
+             QStringLiteral("RANDOM_WEIBULL(0, 1, 0, 0, 1, 0)"),
+             QStringLiteral("RANDOM_GAMMA(0, 1, 2, 0, 1, -1)")}) {
+        Document invalid;
+        const EntityId output = invalid.createVariable(ElementKind::Variable);
+        invalid.rename(output, "output");
+        invalid.setEquation(output, equation);
+        invalid.setSimulationSettings({0.0, 0.0, 1.0, 1.0});
+        QCOMPARE(runModel(invalid).status(), SimulationRunStatus::Failed);
+    }
+
+    Document arrays;
+    arrays.defineDimension("N", 4);
+    const EntityId values = arrays.createVariable(ElementKind::Variable);
+    arrays.rename(values, "values");
+    arrays.setDimensions(values, {"N"});
+    arrays.setEquation(values, "RANDOM_WEIBULL(0, 100, 2, 0, 1, 0)");
+    arrays.setSimulationSettings({0.0, 1.0, 1.0, 1.0, IntegrationMethod::RungeKutta4});
+    const SimulationRun arrayRun = runModel(arrays);
+    QCOMPARE(arrayRun.status(), SimulationRunStatus::Completed);
+    QCOMPARE(arrayRun.arraySeries("values").front().values(), runModel(arrays).arraySeries("values").front().values());
+    QVERIFY(arrayRun.arraySeries("values").front().values().size() == 4);
 }
 
 void TestSimulation::initialFunctionState()

@@ -41,6 +41,7 @@ private slots:
     void lookupDefinitionsAndWithLookup();
     void dataEquations();
     void getDataFunctionModels();
+    void extendedRandomFunctions();
     void documentFileRoundTrip();
 };
 
@@ -655,6 +656,29 @@ void TestMdlFile::getDataFunctionModels()
         QVERIFY2(!values.isEmpty(), qPrintable(name));
         QVERIFY2(isMissingValue(values.first()), qPrintable(name + QStringLiteral(": %1").arg(values.first())));
     }
+}
+
+void TestMdlFile::extendedRandomFunctions()
+{
+    Document document = import(QStringLiteral(
+        "zero=RANDOM 0 1()~~|\n"
+        "uniform=RANDOM UNIFORM(0,10,0)~~|\n"
+        "exponential=RANDOM EXPONENTIAL(0,100,0,1,0)~~|\n"
+        "gamma=RANDOM GAMMA(0,100,2,0,1,0)~~|\n"
+        "weibull=RANDOM WEIBULL(0,100,2,0,1,0)~~|\n"));
+    QCOMPARE(document.findByName("zero")->equation(), QStringLiteral("random_01()"));
+    QCOMPARE(document.findByName("uniform")->equation(), QStringLiteral("random_uniform(0,10,0)"));
+    QCOMPARE(document.findByName("exponential")->equation(), QStringLiteral("random_exponential(0,100,0,1,0)"));
+    QCOMPARE(document.findByName("gamma")->equation(), QStringLiteral("random_gamma(0,100,2,0,1,0)"));
+    QCOMPARE(document.findByName("weibull")->equation(), QStringLiteral("random_weibull(0,100,2,0,1,0)"));
+    document.setSimulationSettings({0.0, 1.0, 1.0, 1.0});
+    const SimulationCompileResult compiled = compileSimulation(document);
+    QVERIFY(compiled.plan);
+    const SimulationRun run = SimulationRunner(*compiled.plan).run();
+    QCOMPARE(run.status(), SimulationRunStatus::Completed);
+    for (const QString &name : {QStringLiteral("zero"), QStringLiteral("uniform"), QStringLiteral("exponential"),
+             QStringLiteral("gamma"), QStringLiteral("weibull")})
+        QVERIFY(!run.series(name).isEmpty());
 }
 
 void TestMdlFile::documentFileRoundTrip()

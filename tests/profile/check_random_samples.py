@@ -1,4 +1,5 @@
 import sys
+import math
 
 import numpy as np
 from scipy import stats
@@ -46,6 +47,11 @@ def main(path):
         ),
         "poisson_output": lambda x: stats.poisson.cdf(np.floor(x), 3.0),
         "exponential_output": lambda x: 1.0 - np.exp(-x),
+        "zero_one": lambda x: np.clip(x, 0.0, 1.0),
+        "uniform_alias": lambda x: np.clip(x / 10.0, 0.0, 1.0),
+        "random_exponential_output": lambda x: 1.0 - np.exp(-x),
+        "random_gamma_output": lambda x: stats.gamma.cdf(x, 2.0, scale=1.0),
+        "random_weibull_output": lambda x: 1.0 - np.exp(-np.power(x * math.gamma(1.5), 2.0)),
     }
     for name, cdf in cases.items():
         grouped = grouped_ks(rows[name], cdf, discrete=name == "poisson_output")

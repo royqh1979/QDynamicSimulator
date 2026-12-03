@@ -21,6 +21,11 @@ int main(int argc, char **argv)
     add("lognormal_output", "LOGNORMAL(10, 1)");
     add("poisson_output", "POISSON(3)");
     add("exponential_output", "EXPRND(1)");
+    add("zero_one", "RANDOM_01()");
+    add("uniform_alias", "RANDOM_UNIFORM(0, 10, 0)");
+    add("random_exponential_output", "RANDOM_EXPONENTIAL(0, 100, 0, 1, 0)");
+    add("random_gamma_output", "RANDOM_GAMMA(0, 100, 2, 0, 1, 0)");
+    add("random_weibull_output", "RANDOM_WEIBULL(0, 100, 2, 0, 1, 0)");
     document.setSimulationSettings({0.0, count - 1.0, 1.0, 1.0});
     const SimulationCompileResult compiled = compileSimulation(document);
     if (!compiled.plan)
@@ -37,7 +42,9 @@ int main(int argc, char **argv)
     for (int index = 0; index < 16; ++index)
         output << "raw," << index << ',' << raw() << "\n";
     for (const QString &name : {QStringLiteral("uniform"), QStringLiteral("normal_output"),
-             QStringLiteral("lognormal_output"), QStringLiteral("poisson_output"), QStringLiteral("exponential_output")}) {
+             QStringLiteral("lognormal_output"), QStringLiteral("poisson_output"), QStringLiteral("exponential_output"),
+             QStringLiteral("zero_one"), QStringLiteral("uniform_alias"), QStringLiteral("random_exponential_output"),
+             QStringLiteral("random_gamma_output"), QStringLiteral("random_weibull_output")}) {
         const QVector<double> series = run.series(name);
         for (int index = 0; index < series.size(); ++index)
             output << name << ',' << index << ',' << series[index] << "\n";
