@@ -1,6 +1,6 @@
 # 外部数据与 GET DATA 协议设计
 
-状态：E1 标量 GET DATA 查询、E2 CSV/TAB/TXT DIRECT 加载、E3 DAT 导入 API 和 E4 DIRECT 多维数组映射已实现；DAT 暂无 UI，数组 Data 查询、VDF/VDFX 和 Excel 不在当前实现范围。本文是 [Data 与 NA 目标设计](data-and-na.md) 阶段 E 的展开；外部加载、Data 查询和字符串参数分开推进，不作为一个大功能同时修改。
+状态：E1 GET DATA 查询、E2 CSV/TAB/TXT DIRECT 加载、E3 DAT 导入 API 和 E4 DIRECT 多维数组映射已实现；数组 AT TIME/BETWEEN TIMES 查询已实现。DAT 暂无 UI，其它数组统计查询、VDF/VDFX 和 Excel 不在当前实现范围。本文是 [Data 与 NA 目标设计](data-and-na.md) 阶段 E 的展开；外部加载、Data 查询和字符串参数分开推进，不作为一个大功能同时修改。
 
 ## 1. 范围与依据
 
@@ -185,6 +185,7 @@ StringLiteralNode
 DataQueryNode
 ├─ operation: FunctionId
 ├─ dataIndex: 可选 DataPlan 下标
+├─ dataDimensions/dataShape：输入 Data 布局，标量均为空
 └─ numericArguments: 除 datavar 外的普通绑定数值参数
 ```
 
@@ -210,7 +211,7 @@ DataQueryNode
 
 `start > end`、NA/非有限 start/end 按无有效样本返回 NA，不静默交换区间。mode 只接受精确的 -1/0/1，其它值给出运行期诊断，不取整或选择近似模式。数值参数为数组时明确报错。
 
-首版优先完成官方样例覆盖的标量 Data。数组 Data、下标选择以及统计结果按元素还是归约的官方语义尚无足够证据，未审计前明确拒绝，不把整个数组首元素或所有元素混为一个标量。
+首版优先完成官方样例覆盖的标量 Data。AT TIME/BETWEEN TIMES 已支持数组 Data，返回输入 Data 的维度和形状；无有效结果时由绑定的输入布局构造全 NA ArrayValue，不走通用标量 NA 广播。BETWEEN 对部分 NA 数组逐元素寻找有效锚点，但范围外仍返回 NA，不沿用普通 Data 引用的端点保持。空数组序列也通过绑定布局返回全 NA 数组。FIRST/LAST/TOTAL 和 MIN/MAX/MEAN/MEDIAN/STDV 的数组结果及下标选择语义尚无足够外部证据，继续明确拒绝，不把整个数组首元素或所有元素混为一个标量。
 
 官方建议把这些较慢查询放在 `INITIAL` 中，但首版不因此禁止动态使用，也不增加隐式缓存；每次实际调用按序列二分或区间扫描执行。只有 profile 证明有必要，才另立优化设计。
 

@@ -175,6 +175,40 @@ void profileQueries(int iterations, QTextStream &out)
     }
 }
 
+void profileArrayQueries(int iterations, QTextStream &out)
+{
+    const DataSeries series = makeSeries(64, 16);
+    const char *names[] = {"array_at_time", "array_between_times"};
+    for (int scenario = 0; scenario < 2; ++scenario) {
+        double expectedChecksum = 0.0;
+        for (int iteration = 0; iteration < iterations; ++iteration) {
+            const double time = scenario == 0 ? iteration % series.size() : (iteration % 251) / 4.0;
+            const DataInterpolationMode mode = scenario == 0 ? DataInterpolationMode::Raw
+                : DataInterpolationMode::Interpolate;
+            expectedChecksum += checksum(referenceSample(series, mode, time));
+        }
+        const quint64 allocationBase = allocationCount.load(std::memory_order_relaxed);
+        const quint64 byteBase = allocationBytes.load(std::memory_order_relaxed);
+        QElapsedTimer timer;
+        timer.start();
+        double actualChecksum = 0.0;
+        for (int iteration = 0; iteration < iterations; ++iteration) {
+            const Value value = scenario == 0 ? dataAtTime(series, iteration % series.size())
+                : dataBetweenTimes(series, (iteration % 251) / 4.0, DataInterpolationMode::Interpolate);
+            actualChecksum += checksum(value);
+        }
+        const qint64 elapsedNs = timer.nsecsElapsed();
+        if (std::abs(actualChecksum - expectedChecksum) > 1e-9 * std::max(1.0, std::abs(expectedChecksum)))
+            std::abort();
+        out << names[scenario] << ',' << iterations << ",64,16,"
+            << QString::number(elapsedNs / 1e6, 'f', 6) << ','
+            << QString::number(elapsedNs / double(iterations), 'f', 3) << ','
+            << QString::number(actualChecksum / iterations, 'g', 17) << ','
+            << allocationCount.load(std::memory_order_relaxed) - allocationBase << ','
+            << allocationBytes.load(std::memory_order_relaxed) - byteBase << '\n';
+    }
+}
+
 void profileBoundQueries(int iterations, QTextStream &out)
 {
     const char *names[] = {"bound_sample_run", "bound_between_run"};
@@ -346,6 +380,7 @@ int main(int argc, char **argv)
             << allocationBytes.load(std::memory_order_relaxed) - byteBase << '\n';
     }
     profileQueries(iterations, out);
+    profileArrayQueries(iterations, out);
     profileBoundQueries(iterations, out);
     profileDerived(iterations, out);
     return 0;

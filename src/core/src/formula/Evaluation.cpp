@@ -1949,6 +1949,16 @@ private:
         return evaluate(node.argument(0));
     }
 
+    Value dataQueryResult(Value value, const DataQueryNode &node)
+    {
+        const auto *scalar = std::get_if<double>(&value);
+        if (scalar && isMissingValue(*scalar) && !node.dataDimensions().isEmpty()) {
+            return ArrayValue {node.dataDimensions(), node.dataShape(),
+                QVector<double>(static_cast<int>(ArrayStorage::elementCount(node.dataShape())), missingValue())};
+        }
+        return value;
+    }
+
     EvaluationResult dataQuery(const DataQueryNode &node)
     {
         QVector<double> arguments;
@@ -1968,22 +1978,15 @@ private:
             return failure(&node, "Invalid GET DATA plan binding");
         const DataSeries &series = m_context.dataPlans->at(*node.dataIndex()).series;
         switch (node.operation()) {
-        case FunctionId::GetDataAtTime: {
-            Value value = dataAtTime(series, arguments[0]);
-            if (!std::get_if<double>(&value))
-                return failure(&node, "GET DATA currently requires scalar Data");
-            return success(std::move(value));
-        }
+        case FunctionId::GetDataAtTime:
+            return success(dataQueryResult(dataAtTime(series, arguments[0]), node));
         case FunctionId::GetDataBetweenTimes: {
             const double modeValue = arguments[1];
             if (modeValue != -1.0 && modeValue != 0.0 && modeValue != 1.0)
                 return failure(&node, "GET DATA BETWEEN TIMES mode must be -1, 0 or 1");
             const DataInterpolationMode mode = modeValue < 0.0 ? DataInterpolationMode::HoldBackward
                 : modeValue > 0.0 ? DataInterpolationMode::LookForward : DataInterpolationMode::Interpolate;
-            Value value = dataBetweenTimes(series, arguments[0], mode);
-            if (!std::get_if<double>(&value))
-                return failure(&node, "GET DATA currently requires scalar Data");
-            return success(std::move(value));
+            return success(dataQueryResult(dataBetweenTimes(series, arguments[0], mode), node));
         }
         case FunctionId::GetDataFirstTime:
             return success(dataFirstTime(series));

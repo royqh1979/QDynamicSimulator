@@ -68,6 +68,13 @@ void expectNear(double actual, double expected)
         qPrintable(QStringLiteral("actual=%1 expected=%2").arg(actual).arg(expected)));
 }
 
+void expectArrayValues(const SimulationRun &run, const QString &name, const QVector<double> &expected)
+{
+    const QVector<ArrayValue> samples = run.arraySeries(name);
+    QVERIFY(!samples.isEmpty());
+    QCOMPARE(samples.first().values(), expected);
+}
+
 void addOrdinaryQueries(Document &document, const QString &data = QStringLiteral("samples"))
 {
     addVariable(document, "at_exact", "GET_DATA_AT_TIME(" + data + ", 2)");
@@ -88,6 +95,7 @@ class TestDataQueries : public QObject
 
 private slots:
     void atTimeAndBetweenTimes();
+    void arrayAtTimeAndBetweenTimes();
     void statisticsAndMetadata();
     void derivedInitialAndDynamic();
     void emptyNonDataAndRunIsolation();
@@ -118,6 +126,60 @@ void TestDataQueries::atTimeAndBetweenTimes()
     QCOMPARE(run.series("forward").first(), 3.0);
     QCOMPARE(run.series("before").first(), missingValue());
     QCOMPARE(run.series("after").first(), missingValue());
+}
+
+void TestDataQueries::arrayAtTimeAndBetweenTimes()
+{
+    Document document;
+    QVERIFY(document.defineDimension("N", 2));
+    const EntityId input = document.createVariable(ElementKind::Data);
+    document.rename(input, "samples");
+    document.setDimensions(input, {"N"});
+    const auto series = DataSeries::create({0.0, 1.0, 2.0, 4.0}, {
+        Value(ArrayValue {{"n"}, {2}, {1.0, 10.0}}),
+        Value(ArrayValue {{"n"}, {2}, {missingValue(), 20.0}}),
+        Value(ArrayValue {{"n"}, {2}, {3.0, missingValue()}}),
+        Value(ArrayValue {{"n"}, {2}, {5.0, 40.0}})});
+    QVERIFY(series);
+    QVERIFY(document.setRawSeries(input, *series));
+    const auto addQuery = [&document](const QString &name, const QString &equation) {
+        const EntityId id = addVariable(document, name, equation);
+        document.setDimensions(id, {"N"});
+    };
+    addQuery("at_exact", "GET_DATA_AT_TIME(samples, 2)");
+    addQuery("at_missing", "GET_DATA_AT_TIME(samples, 3)");
+    addQuery("at_na_time", "GET_DATA_AT_TIME(samples, :NA:)");
+    addQuery("between_na", "GET_DATA_BETWEEN_TIMES(samples, 1, 0)");
+    addQuery("between", "GET_DATA_BETWEEN_TIMES(samples, 3, 0)");
+    addQuery("backward", "GET_DATA_BETWEEN_TIMES(samples, 3, -1)");
+    addQuery("forward", "GET_DATA_BETWEEN_TIMES(samples, 3, 1)");
+    addQuery("before", "GET_DATA_BETWEEN_TIMES(samples, -1, 0)");
+    addQuery("after", "GET_DATA_BETWEEN_TIMES(samples, 7, 0)");
+    const EntityId empty = document.createVariable(ElementKind::Data);
+    document.rename(empty, "empty");
+    document.setDimensions(empty, {"N"});
+    addQuery("empty_at", "GET_DATA_AT_TIME(empty, 0)");
+
+    for (const IntegrationMethod method : {IntegrationMethod::Euler, IntegrationMethod::RungeKutta4}) {
+        document.setSimulationSettings({0.0, 4.0, 1.0, 1.0, method});
+        const SimulationCompileResult compiled = compileSimulation(document);
+        QVERIFY(compiled.plan);
+        const SimulationRun run = SimulationRunner(*compiled.plan).run();
+        QCOMPARE(run.status(), SimulationRunStatus::Completed);
+        expectArrayValues(run, "at_exact", {3.0, missingValue()});
+        expectArrayValues(run, "at_missing", {missingValue(), missingValue()});
+        expectArrayValues(run, "at_na_time", {1.0, 10.0});
+        expectArrayValues(run, "between_na", {missingValue(), 20.0});
+        expectArrayValues(run, "backward", {3.0, 20.0});
+        expectArrayValues(run, "forward", {5.0, 40.0});
+        expectArrayValues(run, "before", {missingValue(), missingValue()});
+        expectArrayValues(run, "after", {missingValue(), missingValue()});
+        expectArrayValues(run, "empty_at", {missingValue(), missingValue()});
+        const QVector<double> between = run.arraySeries("between").first().values();
+        QCOMPARE(between.size(), 2);
+        QCOMPARE(between[0], 4.0);
+        expectNear(between[1], 100.0 / 3.0);
+    }
 }
 
 void TestDataQueries::statisticsAndMetadata()
