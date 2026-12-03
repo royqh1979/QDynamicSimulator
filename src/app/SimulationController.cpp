@@ -307,7 +307,7 @@ void SimulationController::workerFinished(std::shared_ptr<const SimulationRun> r
     m_lastRunName = m_activeRequest->runName;
     switch (m_lastRun->status()) {
     case SimulationRunStatus::Completed: {
-        const SimulationRun named = m_lastRun->withMetadata({m_nextRunId++, m_activeRequest->runName,
+        SimulationRun named = m_lastRun->withMetadata({m_nextRunId++, m_activeRequest->runName,
             m_activeRequest->modelRevision, m_activeRequest->variables, m_activeRequest->causes});
         m_lastRunId = named.id();
         auto existing = std::find_if(m_runs.begin(), m_runs.end(), [this](const SimulationRun &candidate) {
