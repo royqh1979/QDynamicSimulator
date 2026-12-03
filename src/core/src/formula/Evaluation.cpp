@@ -424,6 +424,10 @@ double evaluateVectorLookup(const LookupDefinition &table, double input, double 
     case 3: return table.evaluateExtrapolate(input);
     case 4: return table.evaluateForward(input);
     case 7: return table.areaExtrapolate(minimum, input);
+    case 5: return table.invert(input);
+    case 6: return table.slope(input, -1);
+    case 8: return table.invertExtrapolate(input);
+    case 9: return table.slope(input, 1);
     default: return std::numeric_limits<double>::quiet_NaN();
     }
 }
@@ -950,10 +954,10 @@ private:
     }
 
     template <typename Operation>
-    EvaluationResult elementwise(const Value &input, const FormulaNode &node, Operation operation)
+    EvaluationResult elementwise(const Value &input, const FormulaNode &node, Operation operation, bool allowMissing = false)
     {
         if (const auto *scalar = std::get_if<double>(&input)) {
-            if (isMissingValue(*scalar))
+            if (!allowMissing && isMissingValue(*scalar))
                 return failure(&node, "NA is not supported by this operation");
             return success(operation(*scalar));
         }
@@ -1722,9 +1726,6 @@ private:
             || *modeValue < 0.0 || *modeValue > 9.0)
             return failure(&node, "Invalid VECTOR LOOKUP range or mode");
         const int mode = static_cast<int>(*modeValue);
-        if (mode == 5 || mode == 6 || mode == 8 || mode == 9)
-            return failure(&node, "VECTOR LOOKUP mode requires NA support: " + QString::number(mode));
-
         const int count = static_cast<int>(vector->shape().back());
         if (count < 2)
             return failure(&node, "VECTOR LOOKUP requires at least two finite values");
@@ -1738,7 +1739,7 @@ private:
                 return failure(&node, "VECTOR LOOKUP requires at least two finite values");
             return elementwise(arguments[1], node, [&table, minimum = *minimum, mode](double input) {
                 return evaluateVectorLookup(*table, input, minimum, mode);
-            });
+            }, mode >= 5);
         }
 
         QVector<QString> dimensions = vector->dimensions();

@@ -126,6 +126,33 @@ double LookupDefinition::invert(double output) const
     return missingValue();
 }
 
+double LookupDefinition::invertExtrapolate(double output) const
+{
+    const double interior = invert(output);
+    if (!isMissingValue(interior))
+        return interior;
+    if (isMissingValue(output))
+        return missingValue();
+    if (!std::isfinite(output))
+        return std::numeric_limits<double>::quiet_NaN();
+    double minimum = m_y.front();
+    double maximum = m_y.front();
+    for (const double value : m_y) {
+        minimum = std::min(minimum, value);
+        maximum = std::max(maximum, value);
+    }
+    if (output < minimum) {
+        const double slope = (m_y[1] - m_y[0]) / (m_x[1] - m_x[0]);
+        return slope == 0.0 ? missingValue() : m_x[0] + (output - m_y[0]) / slope;
+    }
+    if (output > maximum) {
+        const int last = m_x.size() - 1;
+        const double slope = (m_y[last] - m_y[last - 1]) / (m_x[last] - m_x[last - 1]);
+        return slope == 0.0 ? missingValue() : m_x[last] + (output - m_y[last]) / slope;
+    }
+    return missingValue();
+}
+
 double LookupDefinition::slope(double input, int mode) const
 {
     if (isMissingValue(input))

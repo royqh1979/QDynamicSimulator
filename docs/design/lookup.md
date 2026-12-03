@@ -57,7 +57,7 @@ LookupDefinition 以值存入 ElementData 和 ModelElement；编译时复制到 
 - `VECTOR LOOKUP(vec,x,xmin,xmax,mode)` 将最后一维映射到 `[xmin,xmax]` 的等距 x 点。前面的下标用于选择行，输出去掉最后一维；每次调用或每个行批次只建立一次临时 LookupDefinition。mode 0–4 分别复用普通、AREA、BACKWARD、EXTRAPOLATE、FORWARD，mode 7 使用带端部线性外推的 xmin→x 面积。
 - `LOOKUP INVERT(table,y)` 按 x 顺序返回首个满足反演的 x；非单调表选择最小 x，平台段返回其左端，域外和 NA 输入返回 `:NA:`，不使用域外外推。
 - `LOOKUP SLOPE(table,x,mode)` 返回分段斜率，内部顶点取前后斜率平均，端点取相邻段；域外 mode 0 返回 0、1 使用最近段、-1 返回 `:NA:`。重复 x 已由 LookupDefinition 严格递增不变量拒绝，不产生另一套重复点结果。
-- VECTOR LOOKUP 的 mode 5、6、8、9 仍需 `:NA:` 协议并另行实施。
+- VECTOR LOOKUP 的 mode 0–9 已实现：5/8 分别为普通/外推反演，6/9 分别为域外 NA/最近段外推斜率，域外和 NA 结果使用 `:NA:`，不以普通数值结果替代。
 
 ## 5. 持久化与 XMILE
 

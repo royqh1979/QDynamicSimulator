@@ -1376,6 +1376,9 @@ void TestSimulation::lookupDefinitions()
     QVERIFY(isMissingValue(inverse->invert(-1.0)));
     QVERIFY(isMissingValue(inverse->invert(3.0)));
     QVERIFY(isMissingValue(inverse->invert(missingValue())));
+    expectNear(inverse->invertExtrapolate(3.0), 5.0, 1e-12);
+    expectNear(inverse->invertExtrapolate(-1.0), -1.0, 1e-12);
+    QVERIFY(isMissingValue(inverse->invertExtrapolate(missingValue())));
 
     const auto nonMonotonic = LookupDefinition::create({0.0, 1.0, 2.0, 3.0}, {0.0, 1.0, 0.0, 1.0},
         LookupKind::Continuous);
