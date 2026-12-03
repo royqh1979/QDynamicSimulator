@@ -263,6 +263,22 @@ private:
     std::size_t m_state;
 };
 
+class SimultaneousNode final : public BoundCallNode
+{
+public:
+    SimultaneousNode(QString nameKey, std::vector<std::unique_ptr<FormulaNode>> arguments, SourceSpan span)
+        : BoundCallNode(CallTargetKind::Builtin, FunctionStateKind::Simultaneous, std::move(nameKey),
+            std::move(arguments), span)
+    {
+    }
+
+    std::optional<std::size_t> group() const { return m_group; }
+    void setGroup(std::size_t group) { m_group = group; }
+
+private:
+    std::optional<std::size_t> m_group;
+};
+
 class CompiledFormula
 {
 public:

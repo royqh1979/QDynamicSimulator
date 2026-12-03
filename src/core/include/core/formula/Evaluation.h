@@ -240,6 +240,9 @@ struct EvaluationContext {
     bool initialization = false;
     bool delaySampling = false;
     bool discreteBoundary = false;
+    bool simultaneousIteration = false;
+    int simultaneousGroup = -1;
+    const std::function<bool()> *cancelled = nullptr;
     int combinedDelayState = -1;
     VariableReader readVariable;
     StateReader readState;

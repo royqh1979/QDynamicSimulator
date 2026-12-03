@@ -26,6 +26,13 @@ target_link_libraries(test-data-compiler PRIVATE QDS::Core Qt5::Test)
 add_test(NAME core-data-compiler COMMAND test-data-compiler)
 add_dependencies(all-test-targets test-data-compiler)
 
+add_executable(test-simultaneous
+    TestSimultaneous.cpp
+)
+target_link_libraries(test-simultaneous PRIVATE QDS::IO Qt5::Test)
+add_test(NAME core-simultaneous COMMAND test-simultaneous)
+add_dependencies(all-test-targets test-simultaneous)
+
 add_executable(test-data-queries
     TestDataQueries.cpp
 )
