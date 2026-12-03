@@ -1,8 +1,10 @@
 #pragma once
 
 #include <core/ArrayStorage.h>
+#include <core/Data.h>
 #include <core/Dimension.h>
 #include <core/Element.h>
+#include <core/Value.h>
 #include <core/formula/Formula.h>
 
 #include <array>
@@ -20,32 +22,9 @@
 
 namespace qds::core {
 
-struct ArrayData {
-    QVector<QString> dimensions;
-    QVector<std::size_t> shape;
-    QVector<double> values;
-};
-
-class ArrayValue
-{
-public:
-    ArrayValue() : ArrayValue({}, {}, {}) {}
-    ArrayValue(QVector<QString> dimensions, QVector<std::size_t> shape, QVector<double> values);
-
-    const QVector<QString> &dimensions() const { return m_data->dimensions; }
-    const QVector<std::size_t> &shape() const { return m_data->shape; }
-    const QVector<double> &values() const { return m_data->values; }
-    QVector<double> &values();
-
-    bool operator==(const ArrayValue &other) const;
-
-private:
-    std::shared_ptr<ArrayData> m_data;
-};
-
-using Value = std::variant<double, ArrayValue>;
 using VariableReader = std::function<std::optional<Value>(const QString &nameKey)>;
 using StateReader = std::function<std::optional<Value>(StateSlot slot)>;
+using DataReader = std::function<std::optional<Value>(std::size_t index, double time)>;
 using StateSlotWriter = std::function<Value *(StateSlot slot)>;
 using LookupReader = std::function<std::optional<double>(const QString &nameKey, double input)>;
 using DimensionReader = std::function<const Dimension *(const QString &)>;
@@ -228,6 +207,13 @@ struct DelayBatchState {
 
 void processDelayBatchBoundary(DelayBatchState &state, double time, double size, double duration);
 
+struct DataPlan {
+    EntityId owner = 0;
+    StateSlot ownerSlot = 0;
+    DataSeries series;
+    DataInterpolationMode interpolationMode = DataInterpolationMode::Interpolate;
+};
+
 struct EvaluationScope {
     QVector<QString> dimensions;
     QVector<std::size_t> indices;
@@ -257,6 +243,7 @@ struct EvaluationContext {
     int combinedDelayState = -1;
     VariableReader readVariable;
     StateReader readState;
+    DataReader readData;
     StateSlotWriter writeStateSlot;
     LookupReader readLookup;
     DimensionReader readDimension;
@@ -264,6 +251,7 @@ struct EvaluationContext {
     mutable ExecutionStack executionStack;
     StateSlot stateBase = 0;
     mutable RandomStreamState randomStreams;
+    const QVector<DataPlan> *dataPlans = nullptr;
     QVector<DelayPlan> *delayPlans = nullptr;
     QVector<double> *delayLevels = nullptr;
     QVector<double> *delayInputs = nullptr;

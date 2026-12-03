@@ -8,6 +8,7 @@
 #include <QFile>
 #include <QRegularExpression>
 #include <QSet>
+#include <QTemporaryDir>
 #include <QtTest>
 
 #include <algorithm>
@@ -184,6 +185,7 @@ private slots:
     void inlineLookupModel();
     void timeInputModel();
     void naModel();
+    void dataModel();
     void xmilePulseModel();
     void hyperbolicModel();
     void gammaLnModel();
@@ -323,6 +325,63 @@ void TestSimulationResults::naModel()
     const auto restoredDefinition = restoredLookup.model().findByName("lookup1")->lookup();
     QVERIFY(restoredDefinition.has_value());
     QCOMPARE(restoredDefinition->y()[1], missingValue());
+}
+
+void TestSimulationResults::dataModel()
+{
+    Document document;
+    QVERIFY(document.defineDimension("N", 2));
+    const EntityId array = document.createVariable(ElementKind::Data);
+    document.rename(array, "array_data");
+    document.setDimensions(array, {"N"});
+    const auto arraySeries = DataSeries::create({0.0, 1.0}, {
+        Value(ArrayValue {{"n"}, {2}, {1.0, 2.0}}), Value(ArrayValue {{"n"}, {2}, {3.0, 4.0}})});
+    QVERIFY(arraySeries);
+    QVERIFY(document.setRawSeries(array, *arraySeries));
+    QVERIFY(document.setDataInterpolationMode(array, DataInterpolationMode::HoldBackward));
+    const EntityId scalar = document.createVariable(ElementKind::Data);
+    document.rename(scalar, "scalar_data");
+    const auto scalarSeries = DataSeries::create({0.0, 1.0}, {5.0, missingValue()});
+    QVERIFY(scalarSeries);
+    QVERIFY(document.setRawSeries(scalar, *scalarSeries));
+    QVERIFY(document.setDataInterpolationMode(scalar, DataInterpolationMode::Raw));
+    document.setSimulationSettings({0.0, 1.0, 1.0, 1.0});
+
+    QString error;
+    const QByteArray xml = DocumentFile::toXml(document, {}, &error);
+    QVERIFY2(!xml.isEmpty(), qPrintable(error));
+    QVERIFY(xml.contains("<data"));
+    QVERIFY(xml.contains(":NA:"));
+    Document restored;
+    qds::io::Workspace workspace;
+    QVERIFY2(DocumentFile::fromXml(xml, restored, workspace, &error), qPrintable(error));
+    const auto *restoredArray = dynamic_cast<const DataVariable *>(restored.findByName("array_data"));
+    const auto *restoredScalar = dynamic_cast<const DataVariable *>(restored.findByName("scalar_data"));
+    QVERIFY(restoredArray && restoredScalar);
+    QCOMPARE(restoredArray->rawSeries().size(), arraySeries->size());
+    QCOMPARE(restoredArray->rawSeries().times(), arraySeries->times());
+    for (int index = 0; index < arraySeries->size(); ++index) {
+        const ArrayValue &actual = std::get<ArrayValue>(restoredArray->rawSeries().values()[index]);
+        const ArrayValue &expected = std::get<ArrayValue>(arraySeries->values()[index]);
+        QCOMPARE(actual.dimensions(), expected.dimensions());
+        QCOMPARE(actual.shape(), expected.shape());
+        QCOMPARE(actual.values(), expected.values());
+    }
+    QCOMPARE(restoredArray->interpolationMode(), DataInterpolationMode::HoldBackward);
+    QCOMPARE(restoredScalar->rawSeries(), *scalarSeries);
+    QCOMPARE(restoredScalar->interpolationMode(), DataInterpolationMode::Raw);
+    const SimulationCompileResult compiled = compileSimulation(restored);
+    QVERIFY(compiled.plan);
+    const SimulationRun run = SimulationRunner(*compiled.plan).run();
+    QCOMPARE(run.status(), SimulationRunStatus::Completed);
+    QCOMPARE(run.arraySeries("array_data")[0].values(), (QVector<double> {1.0, 2.0}));
+    QCOMPARE(run.arraySeries("array_data")[1].values(), (QVector<double> {3.0, 4.0}));
+    QCOMPARE(run.series("scalar_data")[0], 5.0);
+    QCOMPARE(run.series("scalar_data")[1], missingValue());
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    QVERIFY(!XmileFile::exportFile(directory.filePath(QStringLiteral("data.xmile")), restored, &error));
+    QVERIFY(!error.isEmpty());
 }
 
 void TestSimulationResults::xmilePulseModel()

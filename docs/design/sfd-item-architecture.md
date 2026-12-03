@@ -40,7 +40,7 @@ core::Document
 │   ├── Stock                    Vensim Level / XMILE stock
 │   ├── Flow                     Vensim Rate / XMILE flow
 │   ├── Variable                 普通仿真变量，XMILE 使用 aux
-│   └── DataVariable             原始/派生 Data（目标，待实施），XMILE 使用 aux
+│   └── DataVariable             原始/派生 Data，XMILE 使用 aux；派生 Data 待后续阶段
 ├── Dimension                    Document 级数组维度定义
 ├── MacroDefinition              Document 级自定义函数定义
 └── DiagramDefinition            当前视图的图形对象与持久布局
@@ -56,7 +56,7 @@ MainWindow / DiagramView
 
 | 对象 | 在 Document | 在 Model | 在 DiagramDefinition | 说明 |
 | --- | :---: | :---: | :---: | --- |
-| Stock、Flow、Variable、DataVariable（目标） | 是 | 是 | 保存其布局 | 具有名称和方程等模型语义；Data 可保存原始序列 |
+| Stock、Flow、Variable、DataVariable | 是 | 是 | 保存其布局 | 具有名称和方程等模型语义；Data 可保存原始序列 |
 | Arrow / Connector | 是 | 否 | 是 | 保存 from/to 和 Route；不是可计算变量 |
 | Cloud | 是 | 否 | 是 | 只表示流量的源/汇 |
 | Comment / Annotation | 是 | 否 | 是 | 保存正文；作为 Arrow Junction 时可接 Connector |
@@ -115,7 +115,7 @@ ChangeSet 不需要 UUID，也不经过 XMILE save/load。EntityId 保持 uint64
 ```cpp
 enum class ElementKind {
     Stock, Flow, Variable, Lookup,
-    Data, // 目标扩展，待实施
+    Data,
     Connector, Cloud, Comment
 };
 

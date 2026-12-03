@@ -25,6 +25,7 @@ struct SimulationDependencyAnalysis {
     SimulationDependencyMap rate;
     SimulationDependencyMap commit;
     SimulationDependencyMap scheduling;
+    SimulationDependencyMap exogenous;
     SimulationDependencyMap runtime;
     QVector<DelaySamplingAnalysis> delaySampling;
     QVector<DelaySamplingAnalysis> delayInitialization;

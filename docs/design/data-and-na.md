@@ -1,6 +1,6 @@
 # Data 与 NA 目标设计
 
-状态：阶段 A（NA 基础）已实现并通过双配置回归，标量 NA 检查的性能成本见 [NA Profile](../profile/na.md)；DataVariable、DataSeries 和 DataPlan 尚未实施。后续阶段按本文边界推进。
+状态：阶段 A（NA 基础）和阶段 B（DataVariable、原始 DataSeries、DataPlan）已实现并通过双配置回归；NA 检查性能见 [NA Profile](../profile/na.md)，Data 取数见 [Data Profile](../profile/data.md)。派生 DataCompiler 和外部数据尚未实施，后续阶段按本文边界推进。
 
 ## 1. 范围与依据
 

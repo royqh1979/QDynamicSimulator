@@ -1,5 +1,6 @@
 #pragma once
 
+#include <core/Data.h>
 #include <core/Element.h>
 #include <core/ElementRange.h>
 #include <core/formula/Formula.h>
@@ -140,6 +141,27 @@ public:
         : ModelElement(id, kind)
     {
     }
+};
+
+class DataVariable final : public ModelElement
+{
+public:
+    explicit DataVariable(EntityId id)
+        : ModelElement(id, ElementKind::Data)
+    {
+    }
+
+    DataInterpolationMode interpolationMode() const { return m_interpolationMode; }
+    const DataSeries &rawSeries() const { return m_rawSeries; }
+
+private:
+    friend class Document;
+
+    void setInterpolationMode(DataInterpolationMode mode) { m_interpolationMode = mode; }
+    void setRawSeries(DataSeries series) { m_rawSeries = std::move(series); }
+
+    DataInterpolationMode m_interpolationMode = DataInterpolationMode::Interpolate;
+    DataSeries m_rawSeries;
 };
 
 class Lookup final : public ModelElement

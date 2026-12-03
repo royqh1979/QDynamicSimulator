@@ -37,6 +37,7 @@ enum class FormulaNodeKind {
 enum class ReferenceTargetKind {
     Unresolved,
     ModelVariable,
+    DataVariable,
     Dimension,
     DimensionElement,
     Time,

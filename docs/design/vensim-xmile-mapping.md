@@ -20,7 +20,7 @@
 | Stock | Level | model `<stock>` + view `<stock>` | 保留；语义变量，具有初始值及 inflow/outflow |
 | Flow | Rate；其图形中心为 Valve | model `<flow>` + view `<flow>` | 一个流量实体直接拥有路径和端点；阀门不是另一个变量；XMILE 可存在未连接 flow |
 | Variable | Vensim Auxiliary/Constant/Initial 等普通变量 | model/view `<aux>` | 统一为 ElementKind::Variable；常量等显示角色由实际公式判断 |
-| DataVariable（目标，待实施） | Vensim Data 变量类型 | model/view `<aux>`；Data 专属语义无标准表示 | 独立 ElementKind::Data 和 ModelElement 子类，保存原始/派生序列及取数策略，见 [Data 与 NA 目标设计](data-and-na.md) |
+| DataVariable | Vensim Data 变量类型 | model/view `<aux>`；Data 专属语义无标准表示 | 独立 ElementKind::Data 和 ModelElement 子类，已支持原始序列及取数策略；派生 Data 留待后续阶段，见 [Data 与 NA 设计](data-and-na.md) |
 | Cloud | Rate 的 source/sink 云团 | XMILE 1.1 无标准 `<cloud>`；不是 model 变量 | 移出语义变量集合，成为只有 EntityId 的视图对象；布局与端点绑定保存在 workspace |
 | Annotation | Sketch Comment；可为 Arrow Junction | view `<text_box>` 等 | 移出语义变量集合，不拥有模型方程；只有 content，不需要唯一名称 |
 | “依赖线” / Information | Arrow；变量间可称因果箭头 | view `<connector>` | 更名“箭头”；不使用“依赖线”作为正式术语 |
@@ -78,7 +78,7 @@ Document
 
 Vensim 内置 Sketch 工具集只提供一个 `Variable` 工具，用于创建 Constant、Auxiliary 和 Data；官方 Variable Types 文档同时明确 Data 是独立变量类型，可使用空方程表示原始数据或 `:=` 表示派生数据。画布工具和核心计算类型不必一一对应。
 
-当前实现将 Auxiliary、Constant、Data 统一为 `ElementKind::Variable`，这只适用于已有普通仿真变量，无法表达无方程原始 Data 及其取数策略。目标设计保留普通 `Variable`，新增独立 `DataVariable` 和 `ElementKind::Data`；面板、工具、画布外形仍共用 Variable 投影，模拟编译使用独立 DataPlan。数值常量仅由实际公式识别，用于结果列表过滤等显示决策。Vensim 的 Existing Variable、Shadow Variable、Merge、Control、Reference Modes 等完整工具集也不因这份清单自动进入当前最小范围。
+本项目保留普通 `Variable`，并使用独立 `DataVariable` 和 `ElementKind::Data`；面板、工具、画布外形共用 Variable 投影，模拟编译使用独立 DataPlan。原始序列和取数策略已实现，派生 Data 方程仍由后续 DataCompiler 阶段实现。数值常量仅由实际公式识别，用于结果列表过滤等显示决策。Vensim 的 Existing Variable、Shadow Variable、Merge、Control、Reference Modes 等完整工具集也不因这份清单自动进入当前最小范围。
 
 Vensim Sketch 工具默认 sticky，并支持键盘选择；本项目当前创建操作结束后返回选择工具。该差异与既定的拖放创建、左键拖拽连线一样，不随参考资料自动改变。
 

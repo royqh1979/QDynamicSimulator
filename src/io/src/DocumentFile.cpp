@@ -308,6 +308,8 @@ QString nativeKindTag(core::ElementKind kind)
         return QStringLiteral("flow");
     case core::ElementKind::Variable:
         return QStringLiteral("variable");
+    case core::ElementKind::Data:
+        return QStringLiteral("data");
     case core::ElementKind::Lookup:
         return QStringLiteral("lookup");
     case core::ElementKind::Cloud:
@@ -329,6 +331,8 @@ core::ElementKind nativeKind(const QString &tag, bool &valid)
         return core::ElementKind::Flow;
     if (tag == QStringLiteral("variable"))
         return core::ElementKind::Variable;
+    if (tag == QStringLiteral("data"))
+        return core::ElementKind::Data;
     if (tag == QStringLiteral("lookup"))
         return core::ElementKind::Lookup;
     if (tag == QStringLiteral("cloud"))
@@ -390,6 +394,109 @@ std::optional<QVector<double>> parseNumberList(const QString &text)
         values.push_back(value);
     }
     return values;
+}
+
+QString dataModeName(core::DataInterpolationMode mode)
+{
+    switch (mode) {
+    case core::DataInterpolationMode::Interpolate:
+        return QStringLiteral("interpolate");
+    case core::DataInterpolationMode::HoldBackward:
+        return QStringLiteral("hold-backward");
+    case core::DataInterpolationMode::LookForward:
+        return QStringLiteral("look-forward");
+    case core::DataInterpolationMode::Raw:
+        return QStringLiteral("raw");
+    }
+    return {};
+}
+
+std::optional<core::DataInterpolationMode> dataMode(const QString &name)
+{
+    if (name == QStringLiteral("interpolate"))
+        return core::DataInterpolationMode::Interpolate;
+    if (name == QStringLiteral("hold-backward"))
+        return core::DataInterpolationMode::HoldBackward;
+    if (name == QStringLiteral("look-forward"))
+        return core::DataInterpolationMode::LookForward;
+    if (name == QStringLiteral("raw"))
+        return core::DataInterpolationMode::Raw;
+    return std::nullopt;
+}
+
+QString dataSampleText(const core::Value &value)
+{
+    if (const auto *scalar = std::get_if<double>(&value)) {
+        if (core::isMissingValue(*scalar))
+            return QStringLiteral(":NA:");
+        return QString::number(*scalar, 'g', 15);
+    }
+    return numberList(std::get<core::ArrayValue>(value).values());
+}
+
+void writeNativeDataSeries(QXmlStreamWriter &writer, const core::DataSeries &series)
+{
+    writer.writeStartElement(QStringLiteral("series"));
+    for (int index = 0; index < series.size(); ++index) {
+        writer.writeStartElement(QStringLiteral("point"));
+        writer.writeAttribute(QStringLiteral("time"), QString::number(series.times()[index], 'g', 15));
+        writer.writeCharacters(dataSampleText(series.values()[index]));
+        writer.writeEndElement();
+    }
+    writer.writeEndElement();
+}
+
+bool parseNativeDataSeries(QXmlStreamReader &reader, core::ElementData &data, const core::Document &document)
+{
+    QVector<double> times;
+    QVector<core::Value> values;
+    while (reader.readNext() != QXmlStreamReader::Invalid) {
+        if (reader.isEndElement() && reader.name() == QStringLiteral("series")) {
+            const auto series = core::DataSeries::create(std::move(times), std::move(values));
+            if (!series)
+                return false;
+            data.rawSeries = *series;
+            return true;
+        }
+        if (!reader.isStartElement())
+            continue;
+        if (reader.name() != QStringLiteral("point"))
+            return false;
+        bool validTime = false;
+        const double time = reader.attributes().value(QStringLiteral("time")).toDouble(&validTime);
+        if (!validTime)
+            return false;
+        const QString text = reader.readElementText().trimmed();
+        core::Value value;
+        if (data.dimensions.isEmpty() || text.compare(QStringLiteral(":NA:"), Qt::CaseInsensitive) == 0) {
+            if (text.compare(QStringLiteral(":NA:"), Qt::CaseInsensitive) == 0) {
+                value = core::missingValue();
+            } else {
+                bool validValue = false;
+                const double scalar = text.toDouble(&validValue);
+                if (!validValue)
+                    return false;
+                value = scalar;
+            }
+        } else {
+            const auto items = parseNumberList(text);
+            if (!items)
+                return false;
+            QVector<QString> normalizedDimensions;
+            QVector<std::size_t> shape;
+            for (const QString &name : data.dimensions) {
+                const core::Dimension *dimension = document.findDimension(name);
+                if (!dimension)
+                    return false;
+                normalizedDimensions.push_back(dimension->nameKey);
+                shape.push_back(dimension->elements.size());
+            }
+            value = core::ArrayValue {normalizedDimensions, shape, *items};
+        }
+        times.push_back(time);
+        values.push_back(std::move(value));
+    }
+    return false;
 }
 
 void writeNativeLookup(QXmlStreamWriter &writer, const core::LookupDefinition &lookup)
@@ -537,7 +644,11 @@ QByteArray writeNativeXml(const core::Document &document, const Workspace &works
             writer.writeAttribute(QStringLiteral("to"), QString::number(flow.endpoints().to));
             writeNativeRoute(writer, document.diagram().route(element.id()));
         }
+        if (const auto *data = dynamic_cast<const core::DataVariable *>(&element))
+            writer.writeAttribute(QStringLiteral("interpolation"), dataModeName(data->interpolationMode()));
         writeNativeArrayDefinition(writer, document, element);
+        if (const auto *data = dynamic_cast<const core::DataVariable *>(&element))
+            writeNativeDataSeries(writer, data->rawSeries());
         if (element.lookup())
             writeNativeLookup(writer, *element.lookup());
         if (element.elementEquations().empty()) {
@@ -725,7 +836,7 @@ bool parseNativeArrayElement(QXmlStreamReader &reader, core::ArrayElementEquatio
     return false;
 }
 
-bool parseNativeElement(QXmlStreamReader &reader, NativeRecord &record)
+bool parseNativeElement(QXmlStreamReader &reader, NativeRecord &record, const core::Document &document)
 {
     const QString tag = reader.name().toString();
     bool validKind = false;
@@ -748,6 +859,14 @@ bool parseNativeElement(QXmlStreamReader &reader, NativeRecord &record)
         record.data.font.pointSize = attributes.value(QStringLiteral("font-size")).toInt(&fontSizeOk);
         if (!fontSizeOk || record.data.font.pointSize <= 0)
             return false;
+    }
+    if (attributes.hasAttribute(QStringLiteral("interpolation"))) {
+        if (record.data.kind != core::ElementKind::Data)
+            return false;
+        const auto parsedMode = dataMode(attributes.value(QStringLiteral("interpolation")).toString());
+        if (!parsedMode)
+            return false;
+        record.data.dataInterpolation = *parsedMode;
     }
     const quint64 from = attributes.value(QStringLiteral("from")).toULongLong();
     const quint64 to = attributes.value(QStringLiteral("to")).toULongLong();
@@ -792,6 +911,11 @@ bool parseNativeElement(QXmlStreamReader &reader, NativeRecord &record)
             if (!lookup)
                 return false;
             record.data.lookup = *lookup;
+        } else if (child == QStringLiteral("series")) {
+            if (record.data.kind != core::ElementKind::Data)
+                return false;
+            if (!parseNativeDataSeries(reader, record.data, document))
+                return false;
         } else if (child == QStringLiteral("units"))
             record.data.unit = reader.readElementText();
         else if (child == QStringLiteral("doc"))
@@ -929,7 +1053,7 @@ bool parseNativeXml(const QByteArray &xml, core::Document &document, Workspace &
             continue;
         }
         NativeRecord record;
-        if (!parseNativeElement(reader, record) || !uniqueUids.insert(record.uid).second) {
+        if (!parseNativeElement(reader, record, parsed) || !uniqueUids.insert(record.uid).second) {
             setError(errorMessage, translate("The QDS document contains an invalid or duplicate element."));
             return false;
         }

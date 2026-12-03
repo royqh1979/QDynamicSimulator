@@ -38,6 +38,7 @@ private slots:
     void invalidInput_data();
     void invalidInput();
     void lookupDefinitionsAndWithLookup();
+    void dataEquations();
     void documentFileRoundTrip();
 };
 
@@ -599,6 +600,32 @@ void TestMdlFile::lookupDefinitionsAndWithLookup()
     QCOMPARE(run.series("direct_output"), QVector<double> {1.5});
     QCOMPARE(run.series("forward_output"), QVector<double> {2.0});
     QCOMPARE(run.series("inline_output"), QVector<double> {1.5});
+}
+
+void TestMdlFile::dataEquations()
+{
+    const Document document = import(QStringLiteral(
+        "{UTF-8}\n"
+        "raw data :RAW: :=\n\t~ widgets\n\t~ |\n"
+        "held data :HOLD BACKWARD: :=\n\t~ widgets\n\t~ |\n"
+        "forward data :LOOK FORWARD: :=\n\t~ widgets\n\t~ |\n"
+        "interpolated data :INTERPOLATE: :=\n\t~ widgets\n\t~ |\n"
+        "derived data := 1 + 2\n\t~ widgets\n\t~ |\n"));
+    const struct {
+        const char *name;
+        DataInterpolationMode mode;
+    } expected[] = {
+        {"raw_data", DataInterpolationMode::Raw},
+        {"held_data", DataInterpolationMode::HoldBackward},
+        {"forward_data", DataInterpolationMode::LookForward},
+        {"interpolated_data", DataInterpolationMode::Interpolate},
+        {"derived_data", DataInterpolationMode::Interpolate},
+    };
+    for (const auto &entry : expected) {
+        const auto *data = dynamic_cast<const DataVariable *>(document.findByName(entry.name));
+        QVERIFY2(data, entry.name);
+        QCOMPARE(data->interpolationMode(), entry.mode);
+    }
 }
 
 void TestMdlFile::documentFileRoundTrip()
