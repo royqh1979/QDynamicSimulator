@@ -91,6 +91,13 @@ private:
         }
         case FormulaNodeKind::Call: {
             const auto *call = static_cast<const CallNode *>(node);
+            const FunctionSignature *signature = findFunctionSignature(call->nameKey());
+            if (signature && signature->id == FunctionId::FindZero && call->argumentCount() > 1
+                && call->argument(1)->kind() == FormulaNodeKind::Reference) {
+                const auto *reference = static_cast<const ReferenceNode *>(call->argument(1));
+                if (const ExpandedVariable *target = m_model.findByName(reference->nameKey()))
+                    m_pinned.insert(target->id());
+            }
             for (std::size_t position = 0; position < call->argumentCount(); ++position)
                 analyzeNode(owner, call->argument(position), eager);
             for (std::size_t position = 0; position < call->outputCount(); ++position) {

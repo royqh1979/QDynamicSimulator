@@ -275,6 +275,7 @@ EvaluationContext EvaluationContext::derive() const
     result.delaySampling = delaySampling;
     result.discreteBoundary = discreteBoundary;
     result.simultaneousIteration = simultaneousIteration;
+    result.findZeroIteration = findZeroIteration;
     result.simultaneousGroup = simultaneousGroup;
     result.cancelled = cancelled;
     result.combinedDelayState = combinedDelayState;
@@ -2006,6 +2007,8 @@ private:
                 return queueState(static_cast<const QueueStateNode &>(node));
             case FunctionStateKind::Simultaneous:
                 return simultaneous(static_cast<const SimultaneousNode &>(node));
+            case FunctionStateKind::FindZero:
+                return failure(&node, "FIND ZERO requires an iterative task group");
             }
             break;
         case CallTargetKind::Lookup: {

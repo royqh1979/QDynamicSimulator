@@ -95,7 +95,8 @@ enum class SimulationTaskKind {
     SampleDelayInput,
     EvaluateAndSampleDelay,
     SampleConveyorInput,
-    SolveSimultaneous
+    SolveSimultaneous,
+    SolveFindZero
 };
 
 struct SimulationTask {
@@ -114,6 +115,15 @@ struct SimultaneousGroupPlan {
     QVector<SimulationTask> evaluationTasks;
     QVector<StateSlot> drivers;
     QVector<StateSlot> observed;
+    EntityId owner = 0;
+};
+
+struct FindZeroGroupPlan {
+    QVector<SimulationTask> initializationTasks;
+    QVector<SimulationTask> evaluationTasks;
+    QVector<StateSlot> members;
+    StateSlot ownerSlot = 0;
+    StateSlot residualSlot = 0;
     EntityId owner = 0;
 };
 
@@ -174,6 +184,7 @@ private:
     QVector<QueueStatePlan> m_queues;
     std::size_t m_queueSlots = 0;
     QVector<SimultaneousGroupPlan> m_simultaneousGroups;
+    QVector<FindZeroGroupPlan> m_findZeroGroups;
     std::unordered_map<EntityId, CompiledElementFormula> m_formulas;
 };
 

@@ -53,6 +53,12 @@ add_executable(profile-simultaneous
 target_link_libraries(profile-simultaneous PRIVATE QDS::Core Qt5::Core)
 add_dependencies(all-profile-targets profile-simultaneous)
 
+add_executable(profile-find-zero
+    FindZeroProfile.cpp
+)
+target_link_libraries(profile-find-zero PRIVATE QDS::Core Qt5::Core)
+add_dependencies(all-profile-targets profile-find-zero)
+
 add_executable(profile-output-parameters
     OutputParameterProfile.cpp
 )

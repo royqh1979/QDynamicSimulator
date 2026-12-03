@@ -322,7 +322,8 @@ const FunctionSignature *findFunctionSignature(const QString &nameKey)
         {"queue_age_average", {2, 2, Id::QueueAgeAverage, State::QueueState, true, 0, false, queueAgeAverageDependency}},
         {"queue_age_oldest", {1, 1, Id::QueueAgeOldest, State::QueueState, true, 0, false, queueAgeOldestDependency}},
         {"queue_age_in_range", {3, 3, Id::QueueAgeInRange, State::QueueState, true, 0, false, queueAgeRangeDependency}},
-        {"simultaneous", {2, 2, Id::Simultaneous, State::Simultaneous, true, 0, false, simultaneousDependency}}
+        {"simultaneous", {2, 2, Id::Simultaneous, State::Simultaneous, true, 0, false, simultaneousDependency}},
+        {"find_zero", {9, 9, Id::FindZero, State::FindZero, true, 0, false}}
     };
     const auto found = signatures.find(nameKey);
     return found == signatures.end() ? nullptr : &found.value();

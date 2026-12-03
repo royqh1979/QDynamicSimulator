@@ -279,6 +279,26 @@ private:
     std::optional<std::size_t> m_group;
 };
 
+class FindZeroNode final : public BoundCallNode
+{
+public:
+    FindZeroNode(QString nameKey, EntityId residual, std::vector<std::unique_ptr<FormulaNode>> arguments,
+        SourceSpan span)
+        : BoundCallNode(CallTargetKind::Builtin, FunctionStateKind::FindZero, std::move(nameKey),
+            std::move(arguments), span)
+        , m_residual(residual)
+    {
+    }
+
+    EntityId residual() const { return m_residual; }
+    std::optional<std::size_t> group() const { return m_group; }
+    void setGroup(std::size_t group) { m_group = group; }
+
+private:
+    EntityId m_residual = 0;
+    std::optional<std::size_t> m_group;
+};
+
 class CompiledFormula
 {
 public:

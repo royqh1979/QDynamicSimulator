@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- 新增 FIND ZERO：支持九参数标量/末维向量及前置批次、xs/zs 缩放、n/skip、Broyden 与 method 0/1、宏、取消和 Euler/RK4；上一 DT 解与 RK 快照按 Run 隔离，失败明确诊断，通过解析根、MDL 和性能 profile 验证。
 - 线性代数统一改用 Eigen 3.4.0 固定子模块；`INVERT MATRIX` 移除手写 Gauss–Jordan，改用 Eigen 完全主元 LU 分解，构建前需初始化 git submodule。
 - 产品与仓库更名为知常仿真 / ZhiChangSim；README 改为英文并保留 `README_CN.md`，CMake 项目、应用、可执行文件及 XMILE 产品元数据同步更新。
 - 新增 SIMULTANEOUS：按 SCC 组织直接/间接代数环，组内变量固定拓扑并整体迭代，初始化使用 initval，后续从上一 DT 快照求解；支持多组、多 driver、宏、取消和 Euler/RK4，不收敛时保留中间值并发出警告，非法嵌套、随机、状态副作用和数组明确拒绝。
