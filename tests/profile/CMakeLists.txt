@@ -47,6 +47,12 @@ add_executable(profile-array-shift
 target_link_libraries(profile-array-shift PRIVATE QDS::Core Qt5::Core)
 add_dependencies(all-profile-targets profile-array-shift)
 
+add_executable(profile-simultaneous
+    SimultaneousProfile.cpp
+)
+target_link_libraries(profile-simultaneous PRIVATE QDS::Core Qt5::Core)
+add_dependencies(all-profile-targets profile-simultaneous)
+
 add_executable(profile-output-parameters
     OutputParameterProfile.cpp
 )

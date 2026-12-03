@@ -65,7 +65,7 @@
 
 ### 2.5 求解器及低优先级扩展
 
-- SIMULTANEOUS：隐式方程求解和自引用断环；需要求解工作区、收敛/失败协议。
+- SIMULTANEOUS：已实现 [迭代任务组](simultaneous.md)，包含 SCC、组内固定拓扑、初始化/上一 DT 快照、收敛警告、取消及 Euler/RK4；数组、嵌套、随机和状态副作用明确拒绝。
 - FIND ZERO：向量求根、Broyden 工作区、初始解及方法语义；需审计是否跨 DT 保留上次解/Jacobian，不能预设为纯函数。
 - DEMAND AT PRICE 已实现。DEPRECIATE、NPV/NPVE、INTERNAL RATE OF RETURN 已移入状态/历史表；财务/市场/RC 等其它扩展按实际模型需求排期，不与核心函数混批。
 

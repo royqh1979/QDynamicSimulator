@@ -14,6 +14,13 @@ constexpr std::array<FunctionArgumentDependency, 2> activeInitialArguments {{
 constexpr FunctionDependencySpec activeInitialDependency {
     FunctionOutputDependency::Algebraic, false, activeInitialArguments.data()
 };
+constexpr std::array<FunctionArgumentDependency, 2> simultaneousArguments {{
+    {FunctionArgumentPhase::Caller},
+    {FunctionArgumentPhase::Initialization}
+}};
+constexpr FunctionDependencySpec simultaneousDependency {
+    FunctionOutputDependency::Algebraic, false, simultaneousArguments.data()
+};
 
 constexpr std::array<FunctionArgumentDependency, 2> integArguments {{
     {FunctionArgumentPhase::Rate},
@@ -314,7 +321,8 @@ const FunctionSignature *findFunctionSignature(const QString &nameKey)
         {"queue_fifo", {5, 5, Id::QueueFifo, State::QueueState, true, 0, false, queueFifoDependency}},
         {"queue_age_average", {2, 2, Id::QueueAgeAverage, State::QueueState, true, 0, false, queueAgeAverageDependency}},
         {"queue_age_oldest", {1, 1, Id::QueueAgeOldest, State::QueueState, true, 0, false, queueAgeOldestDependency}},
-        {"queue_age_in_range", {3, 3, Id::QueueAgeInRange, State::QueueState, true, 0, false, queueAgeRangeDependency}}
+        {"queue_age_in_range", {3, 3, Id::QueueAgeInRange, State::QueueState, true, 0, false, queueAgeRangeDependency}},
+        {"simultaneous", {2, 2, Id::Simultaneous, State::Simultaneous, true, 0, false, simultaneousDependency}}
     };
     const auto found = signatures.find(nameKey);
     return found == signatures.end() ? nullptr : &found.value();

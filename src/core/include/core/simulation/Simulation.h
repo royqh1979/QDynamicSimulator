@@ -94,13 +94,27 @@ enum class SimulationTaskKind {
     EvaluateVariable,
     SampleDelayInput,
     EvaluateAndSampleDelay,
-    SampleConveyorInput
+    SampleConveyorInput,
+    SolveSimultaneous
 };
 
 struct SimulationTask {
     SimulationTaskKind kind = SimulationTaskKind::EvaluateVariable;
     StateSlot variable = 0;
     std::size_t delay = 0;
+    std::size_t group = 0;
+};
+
+struct SimultaneousGroupPlan {
+    static constexpr double absoluteTolerance = 1e-10;
+    static constexpr double relativeTolerance = 1e-9;
+    static constexpr int maximumIterations = 1000;
+
+    QVector<SimulationTask> initializationTasks;
+    QVector<SimulationTask> evaluationTasks;
+    QVector<StateSlot> drivers;
+    QVector<StateSlot> observed;
+    EntityId owner = 0;
 };
 
 class SimulationPlan
@@ -124,6 +138,7 @@ private:
     friend SimulationCompileResult compileSimulation(const Document &document, quint64 simulationRevision,
         const QHash<EntityId, DataSeries> *externalSeries);
     friend class SimulationBinder;
+    friend class SimulationScheduler;
     friend class SimulationRunner;
     SimulationPlan() = default;
 
@@ -158,6 +173,7 @@ private:
     std::size_t m_conveyorSlots = 0;
     QVector<QueueStatePlan> m_queues;
     std::size_t m_queueSlots = 0;
+    QVector<SimultaneousGroupPlan> m_simultaneousGroups;
     std::unordered_map<EntityId, CompiledElementFormula> m_formulas;
 };
 

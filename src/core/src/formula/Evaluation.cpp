@@ -207,6 +207,9 @@ EvaluationContext &EvaluationContext::operator=(EvaluationContext &&other) noexc
     initialization = other.initialization;
     delaySampling = other.delaySampling;
     discreteBoundary = other.discreteBoundary;
+    simultaneousIteration = other.simultaneousIteration;
+    simultaneousGroup = other.simultaneousGroup;
+    cancelled = other.cancelled;
     combinedDelayState = other.combinedDelayState;
     readVariable = std::move(other.readVariable);
     readState = std::move(other.readState);
@@ -269,6 +272,9 @@ EvaluationContext EvaluationContext::derive() const
     result.initialization = initialization;
     result.delaySampling = delaySampling;
     result.discreteBoundary = discreteBoundary;
+    result.simultaneousIteration = simultaneousIteration;
+    result.simultaneousGroup = simultaneousGroup;
+    result.cancelled = cancelled;
     result.combinedDelayState = combinedDelayState;
     result.stateBase = stateBase;
     result.dataPlans = dataPlans;
@@ -1919,6 +1925,14 @@ private:
         return node.argumentCount() > position ? streamId(values[position]) : std::optional<quint32>(0);
     }
 
+    EvaluationResult simultaneous(const SimultaneousNode &node)
+    {
+        if (!m_context.simultaneousIteration || !node.group()
+            || m_context.simultaneousGroup != static_cast<int>(*node.group()))
+            return failure(&node, "SIMULTANEOUS requires an iterative task group");
+        return evaluate(node.argument(0));
+    }
+
     EvaluationResult dataQuery(const DataQueryNode &node)
     {
         QVector<double> arguments;
@@ -2015,6 +2029,8 @@ private:
                 return conveyorState(static_cast<const ConveyorStateNode &>(node));
             case FunctionStateKind::QueueState:
                 return queueState(static_cast<const QueueStateNode &>(node));
+            case FunctionStateKind::Simultaneous:
+                return simultaneous(static_cast<const SimultaneousNode &>(node));
             }
             break;
         case CallTargetKind::Lookup: {

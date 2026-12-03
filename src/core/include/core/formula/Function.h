@@ -118,7 +118,8 @@ enum class FunctionId {
     QueueFifo,
     QueueAgeAverage,
     QueueAgeOldest,
-    QueueAgeInRange
+    QueueAgeInRange,
+    Simultaneous
 };
 
 enum class FunctionStateKind {
@@ -128,7 +129,8 @@ enum class FunctionStateKind {
     IntegratedState,
     ArrayShift,
     QueueState,
-    ConveyorState
+    ConveyorState,
+    Simultaneous
 };
 
 enum class FunctionOutputDependency {
