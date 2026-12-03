@@ -46,6 +46,8 @@ add_library(qds-core STATIC
     src/SimulationSettings.cpp
     src/simulation/DependencyAnalysis.cpp
     src/simulation/DependencyAnalysis.h
+    src/simulation/FindZeroSolver.cpp
+    src/simulation/FindZeroSolver.h
     src/simulation/Simulation.cpp
     src/Validation.cpp
 )

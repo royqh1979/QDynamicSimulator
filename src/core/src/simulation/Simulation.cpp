@@ -3,10 +3,12 @@
 
 #include "../ExpandedFormulaOptimizer.h"
 #include "DependencyAnalysis.h"
+#include "FindZeroSolver.h"
 
 #include "../../../tests/profile/DelayTimer.h"
 #include "../../../tests/profile/AdvanceTimer.h"
 #include "../../../tests/profile/SimultaneousProfile.h"
+#include "../../../tests/profile/FindZeroProfile.h"
 
 #include <core/formula/Analysis.h>
 #include <core/formula/Function.h>
@@ -371,6 +373,32 @@ bool validSimultaneousContent(const FormulaNode *root, EntityId owner, Simulatio
     return valid;
 }
 
+bool validFindZeroContent(const FormulaNode *root, EntityId owner, SimulationCompileResult &result)
+{
+    bool valid = true;
+    visitFormula(root, [&](const FormulaNode *current) {
+        if (current->kind() != FormulaNodeKind::Call)
+            return;
+        const CallNode &call = static_cast<const CallNode &>(*current);
+        const FunctionSignature *signature = findFunctionSignature(call.nameKey());
+        if (signature && signature->id == FunctionId::FindZero && current != root) {
+            addIssue(result, owner, "Nested FIND ZERO calls are not supported", "nested-find-zero", current->span());
+            valid = false;
+            return;
+        }
+        if (!signature || (signature->id != FunctionId::FindZero && signature->stateKind == FunctionStateKind::None
+                && !randomFunction(signature->id) && !isExternalDataFunction(signature->id)
+                && call.outputCount() == 0))
+            return;
+        if (signature && signature->id == FunctionId::FindZero && current == root)
+            return;
+        addIssue(result, owner, "Random, stateful, external or output calls cannot be iterated by FIND ZERO",
+            "unsafe-find-zero-content", current->span());
+        valid = false;
+    });
+    return valid;
+}
+
 QSet<QString> formulaDependencies(const FormulaNode *node)
 {
     QSet<QString> result;
@@ -405,6 +433,10 @@ bool checkStatefulPlacement(const Formula &formula, EntityId owner, SimulationCo
     const auto *call = root->kind() == FormulaNodeKind::Call ? static_cast<const CallNode *>(root) : nullptr;
     if (hasCallNamed(root, QStringLiteral("simultaneous")) && (!call || call->nameKey() != "simultaneous")) {
         addIssue(result, owner, "SIMULTANEOUS must be the whole equation", "invalid-simultaneous-placement", root->span());
+        return false;
+    }
+    if (hasCallNamed(root, QStringLiteral("find_zero")) && (!call || call->nameKey() != "find_zero")) {
+        addIssue(result, owner, "FIND ZERO must be the whole equation", "invalid-find-zero-placement", root->span());
         return false;
     }
     if (hasGenericDelay(root)) {
@@ -1184,6 +1216,12 @@ struct SimultaneousRunState {
     quint64 iterations = 0;
 };
 
+struct FindZeroRunState {
+    std::optional<Value> previousSolution;
+    std::optional<Value> previousTime;
+    FindZeroWork work;
+};
+
 struct SimulationFormulaRuntime {
     const ExpandedModel &model;
     const std::unordered_map<EntityId, CompiledElementFormula> &formulas;
@@ -1200,6 +1238,8 @@ struct SimulationExecutionContext {
     DelayState *delays;
     const QVector<SimultaneousGroupPlan> *simultaneousGroups = nullptr;
     QVector<SimultaneousRunState> *simultaneous = nullptr;
+    const QVector<FindZeroGroupPlan> *findZeroGroups = nullptr;
+    QVector<FindZeroRunState> *findZero = nullptr;
     QVector<ModelIssue> *issues = nullptr;
 };
 
@@ -1319,7 +1359,7 @@ std::optional<ModelIssue> evaluateVariable(const SimulationFormulaRuntime &runti
             }
         }
     }
-    if (!finiteValue(target.value(stateSlot)) && !context.simultaneousIteration)
+    if (!finiteValue(target.value(stateSlot)) && !context.simultaneousIteration && !context.findZeroIteration)
         return ModelIssue {id, IssueSeverity::Error, "Simulation formula produced a non-finite value", "non-finite-simulation-value", {}};
 #ifdef QT_DEBUG
     target.initialized[stateSlot] = true;
@@ -1455,6 +1495,228 @@ std::optional<ModelIssue> solveSimultaneousGroup(const SimulationFormulaRuntime 
     return std::nullopt;
 }
 
+class FindZeroIterationGuard
+{
+public:
+    explicit FindZeroIterationGuard(EvaluationContext &context)
+        : m_context(context)
+        , m_previous(context.findZeroIteration)
+    {
+        context.findZeroIteration = true;
+    }
+
+    ~FindZeroIterationGuard() { m_context.findZeroIteration = m_previous; }
+
+private:
+    EvaluationContext &m_context;
+    bool m_previous;
+};
+
+struct FindZeroResidualContext {
+    const SimulationFormulaRuntime *runtime = nullptr;
+    VariableState *target = nullptr;
+    const FindZeroGroupPlan *plan = nullptr;
+    const QVector<SimulationTask> *tasks = nullptr;
+    const ArrayLayout *layout = nullptr;
+};
+
+std::optional<ModelIssue> evaluateFindZeroResidual(void *opaque, const QVector<double> &x, QVector<double> &residual)
+{
+    FindZeroResidualContext &context = *static_cast<FindZeroResidualContext *>(opaque);
+    const FindZeroGroupPlan &plan = *context.plan;
+    EvaluationContext &evaluation = context.runtime->evaluation;
+    if (evaluation.cancelled && *evaluation.cancelled && (*evaluation.cancelled)())
+        return ModelIssue {plan.owner, IssueSeverity::Warning, "Simulation cancelled", "simulation-cancelled", {}};
+    if (!context.layout) {
+        if (x.size() != 1)
+            return ModelIssue {plan.owner, IssueSeverity::Error, "Invalid scalar FIND ZERO candidate",
+                "invalid-find-zero-arguments", {}};
+        context.target->value(plan.ownerSlot) = x[0];
+    } else {
+        if (x.size() != static_cast<int>(context.layout->count()))
+            return ModelIssue {plan.owner, IssueSeverity::Error, "Invalid FIND ZERO candidate size",
+                "invalid-find-zero-arguments", {}};
+        Value &ownerValue = context.target->value(plan.ownerSlot);
+        ArrayValue *array = std::get_if<ArrayValue>(&ownerValue);
+        if (!array || !ArrayStorage::sameLayout(array->dimensions(), array->shape(),
+                context.layout->dimensions(), context.layout->shape())) {
+            ownerValue = ArrayValue {context.layout->dimensions(), context.layout->shape(), QVector<double>(x.size())};
+            array = &std::get<ArrayValue>(ownerValue);
+        }
+        QVector<double> &targetValues = array->values();
+        for (int index = 0; index < x.size(); ++index)
+            targetValues[index] = x[index];
+    }
+#ifdef QT_DEBUG
+    context.target->initialized[plan.ownerSlot] = true;
+#endif
+    for (const SimulationTask &task : *context.tasks) {
+        if (task.kind != SimulationTaskKind::EvaluateVariable)
+            return ModelIssue {plan.owner, IssueSeverity::Error, "Invalid FIND ZERO residual task",
+                "simulation-evaluation", {}};
+        if (const auto issue = evaluateVariable(*context.runtime, task.variable, *context.target))
+            return issue;
+    }
+    const Value &residualValue = context.target->value(plan.residualSlot);
+    if (!context.layout) {
+        const auto *scalar = std::get_if<double>(&residualValue);
+        if (!scalar)
+            return ModelIssue {plan.owner, IssueSeverity::Error, "FIND ZERO residual dimensions do not match its owner",
+                "invalid-find-zero-arguments", {}};
+        residual = {*scalar};
+        return std::nullopt;
+    }
+    const auto *array = std::get_if<ArrayValue>(&residualValue);
+    if (!array || !ArrayStorage::sameLayout(array->dimensions(), array->shape(),
+            context.layout->dimensions(), context.layout->shape())
+        || array->values().size() != x.size()) {
+        return ModelIssue {plan.owner, IssueSeverity::Error, "FIND ZERO residual dimensions do not match its owner",
+            "invalid-find-zero-arguments", {}};
+    }
+    residual = array->values();
+    return std::nullopt;
+}
+
+bool findZeroVector(const Value &value, const ArrayLayout *layout, QVector<double> &result)
+{
+    if (!layout) {
+        const auto *scalar = std::get_if<double>(&value);
+        if (!scalar)
+            return false;
+        result = {*scalar};
+        return true;
+    }
+    const auto *array = std::get_if<ArrayValue>(&value);
+    if (!array || !ArrayStorage::sameLayout(array->dimensions(), array->shape(),
+            layout->dimensions(), layout->shape())
+        || array->values().size() != static_cast<int>(layout->count()))
+        return false;
+    result = array->values();
+    return true;
+}
+
+std::optional<ModelIssue> evaluateFindZeroVector(const FormulaNode *node, EvaluationContext &context,
+    const ArrayLayout *layout, QVector<double> &result)
+{
+    const EvaluationResult evaluated = evaluateFormula(node, context);
+    if (!evaluated.value)
+        return ModelIssue {0, IssueSeverity::Error, evaluated.error, "simulation-evaluation", evaluated.errorSpan};
+    if (!findZeroVector(*evaluated.value, layout, result))
+        return ModelIssue {0, IssueSeverity::Error, "FIND ZERO scale and initial arguments must match the owner layout",
+            "invalid-find-zero-arguments", node->span()};
+    return std::nullopt;
+}
+
+std::optional<ModelIssue> evaluateFindZeroScalar(const FormulaNode *node, EvaluationContext &context, double &result)
+{
+    const EvaluationResult evaluated = evaluateFormula(node, context);
+    const auto *scalar = evaluated.value ? std::get_if<double>(&*evaluated.value) : nullptr;
+    if (!scalar)
+        return ModelIssue {0, IssueSeverity::Error, evaluated.error, "simulation-evaluation", evaluated.errorSpan};
+    if (!std::isfinite(*scalar) || isMissingValue(*scalar))
+        return ModelIssue {0, IssueSeverity::Error, "FIND ZERO control arguments must be finite scalars",
+            "invalid-find-zero-arguments", node->span()};
+    result = *scalar;
+    return std::nullopt;
+}
+
+bool finiteFindZeroValues(const QVector<double> &values, bool nonzero)
+{
+    for (const double value : values) {
+        if (!std::isfinite(value) || isMissingValue(value) || (nonzero && value == 0.0))
+            return false;
+    }
+    return true;
+}
+
+std::optional<ModelIssue> solveFindZeroGroup(const SimulationFormulaRuntime &runtime,
+    SimulationExecutionContext &resolved, std::size_t groupIndex, VariableState &target, bool restorePreviousTime)
+{
+    if (!resolved.findZeroGroups || !resolved.findZero || groupIndex >= resolved.findZeroGroups->size()
+        || groupIndex >= static_cast<std::size_t>(resolved.findZero->size()))
+        return ModelIssue {0, IssueSeverity::Error, "Invalid FIND ZERO group binding", "simulation-evaluation", {}};
+    const FindZeroGroupPlan &plan = resolved.findZeroGroups->at(groupIndex);
+    FindZeroRunState &state = (*resolved.findZero)[groupIndex];
+    const auto compiled = runtime.formulas.find(plan.owner);
+    const FormulaNode *root = compiled == runtime.formulas.end() ? nullptr : compiled->second.formula.root();
+    const auto *call = root && root->kind() == FormulaNodeKind::Call
+        && static_cast<const CallNode *>(root)->targetKind() == CallTargetKind::Builtin
+        && static_cast<const BoundCallNode *>(root)->stateKind() == FunctionStateKind::FindZero
+        ? static_cast<const FindZeroNode *>(root) : nullptr;
+    if (!call || call->group() != groupIndex || call->residual() != runtime.outputOrder[plan.residualSlot])
+        return ModelIssue {plan.owner, IssueSeverity::Error, "Invalid FIND ZERO owner binding", "simulation-evaluation", {}};
+    const auto layoutPosition = runtime.arrayLayouts.constFind(plan.owner);
+    const ArrayLayout *layout = layoutPosition == runtime.arrayLayouts.constEnd() ? nullptr : &layoutPosition.value();
+    const QVector<SimulationTask> &tasks = runtime.evaluation.initialization
+        ? plan.initializationTasks : plan.evaluationTasks;
+    if (tasks.isEmpty())
+        return ModelIssue {plan.owner, IssueSeverity::Error, "FIND ZERO group has no residual tasks", "simulation-evaluation", {}};
+
+    EvaluationContext &context = runtime.evaluation;
+    context.scope = {};
+    QVector<double> xs;
+    QVector<double> zs;
+    QVector<double> xi;
+    if (const auto issue = evaluateFindZeroVector(call->argument(0), context, layout, xs))
+        return issue;
+    if (const auto issue = evaluateFindZeroVector(call->argument(2), context, layout, zs))
+        return issue;
+    if (const auto issue = evaluateFindZeroVector(call->argument(3), context, layout, xi))
+        return issue;
+    if (!finiteFindZeroValues(xs, true) || !finiteFindZeroValues(zs, true) || !finiteFindZeroValues(xi, false))
+        return ModelIssue {plan.owner, IssueSeverity::Error, "FIND ZERO scales must be finite and nonzero; initial values must be finite",
+            "invalid-find-zero-arguments", call->span()};
+    double controls[5] = {};
+    for (int position = 4; position <= 8; ++position) {
+        if (const auto issue = evaluateFindZeroScalar(call->argument(position), context, controls[position - 4]))
+            return issue;
+    }
+    const int lastSize = layout ? static_cast<int>(layout->shape().back()) : 1;
+    const double integerLimit = static_cast<double>(std::numeric_limits<int>::max());
+    if (controls[0] < 1.0 || controls[0] > lastSize || std::floor(controls[0]) != controls[0]
+        || std::abs(controls[1]) >= controls[0] || std::floor(controls[1]) != controls[1]
+        || controls[2] <= 0.0 || controls[3] < 1.0 || controls[3] > integerLimit
+        || std::floor(controls[3]) != controls[3]) {
+        return ModelIssue {plan.owner, IssueSeverity::Error, "Invalid FIND ZERO n, skip, tolerance or iteration limit",
+            "invalid-find-zero-arguments", call->span()};
+    }
+    FindZeroOptions options;
+    options.n = static_cast<int>(controls[0]);
+    options.skip = static_cast<int>(controls[1]);
+    options.tolerance = controls[2];
+    options.maximumIterations = static_cast<int>(controls[3]);
+    const bool resetInitial = controls[4] != 0.0;
+
+    QVector<double> x = xi;
+    if (!context.initialization && !resetInitial) {
+        const std::optional<Value> &previous = restorePreviousTime ? state.previousTime : state.previousSolution;
+        if (previous) {
+            QVector<double> previousValues;
+            if (findZeroVector(*previous, layout, previousValues))
+                x = previousValues;
+            if (restorePreviousTime)
+                ++qds_find_zero_profile::previousTimeRestores;
+        }
+    }
+    FindZeroResidualContext residualContext {&runtime, &target, &plan, &tasks, layout};
+    ++qds_find_zero_profile::solves;
+    FindZeroNumericResult numeric;
+    {
+        FindZeroIterationGuard guard(context);
+        numeric = solveFindZeroNumeric(&residualContext, evaluateFindZeroResidual, x, xs, zs, xi,
+            lastSize, options, state.work);
+    }
+    if (numeric.evaluationIssue)
+        return numeric.evaluationIssue;
+    if (!numeric.code.isEmpty()) {
+        ++qds_find_zero_profile::failures;
+        return ModelIssue {plan.owner, IssueSeverity::Error, numeric.message, numeric.code, call->span()};
+    }
+    if (!restorePreviousTime)
+        state.previousSolution = target.value(plan.ownerSlot);
+    return std::nullopt;
+}
+
 std::optional<ModelIssue> sampleDataValues(const EvaluationContext &context, VariableState &target)
 {
     if (!context.dataPlans)
@@ -1509,6 +1771,12 @@ std::optional<ModelIssue> evaluateScheduled(const SimulationFormulaRuntime &runt
         if (task.kind == SimulationTaskKind::SolveSimultaneous) {
             context.combinedDelayState = -1;
             if (const auto issue = solveSimultaneousGroup(runtime, resolved, task.group, target, time, restorePreviousTime))
+                return issue;
+            continue;
+        }
+        if (task.kind == SimulationTaskKind::SolveFindZero) {
+            context.combinedDelayState = -1;
+            if (const auto issue = solveFindZeroGroup(runtime, resolved, task.group, target, restorePreviousTime))
                 return issue;
             continue;
         }
@@ -2005,6 +2273,13 @@ public:
 
     const QSet<EntityId> &integralOwners() const { return m_integralOwners; }
     const QSet<EntityId> &simultaneousOwners() const { return m_simultaneousOwners; }
+    const QSet<EntityId> &findZeroOwners() const { return m_findZeroOwners; }
+    const FindZeroNode *findZeroNode(EntityId owner) const { return m_findZeroNodes.value(owner, nullptr); }
+    void setFindZeroGroup(EntityId owner, std::size_t group)
+    {
+        if (FindZeroNode *node = m_findZeroNodes.value(owner, nullptr))
+            node->setGroup(group);
+    }
     void setSimultaneousGroup(EntityId owner, std::size_t group)
     {
         if (SimultaneousNode *node = m_simultaneousNodes.value(owner, nullptr))
@@ -2332,6 +2607,35 @@ private:
         return compiled;
     }
 
+    std::unique_ptr<FormulaNode> findZero(const CallNode &node,
+        std::vector<std::unique_ptr<FormulaNode>> arguments)
+    {
+        const ExpandedVariable *owner = static_cast<const ExpandedModel &>(m_model).find(m_owner);
+        if (m_inElementEquation || (owner && owner->kind() == ElementKind::Stock)) {
+            addIssue(*m_result, m_owner, "FIND ZERO requires a whole non-Stock variable equation",
+                "invalid-find-zero-placement", node.span());
+            return nullptr;
+        }
+        const FormulaNode *source = node.argument(1);
+        const ReferenceNode *reference = source && source->kind() == FormulaNodeKind::Reference
+            ? static_cast<const ReferenceNode *>(source) : nullptr;
+        const BoundReferenceNode *boundResidual = reference && arguments[1]->kind() == FormulaNodeKind::Reference
+            && static_cast<const ReferenceNode *>(arguments[1].get())->targetKind() == ReferenceTargetKind::ModelVariable
+            ? static_cast<const BoundReferenceNode *>(arguments[1].get()) : nullptr;
+        const ExpandedVariable *residual = boundResidual
+            ? static_cast<const ExpandedModel &>(m_model).find(boundResidual->entityId()) : nullptr;
+        if (!residual || residual->kind() == ElementKind::Lookup || residual->kind() == ElementKind::Data
+            || residual->kind() == ElementKind::Stock) {
+            addIssue(*m_result, m_owner, "FIND ZERO residual must be an ordinary variable reference",
+                "invalid-find-zero-residual", source ? source->span() : node.span());
+            return nullptr;
+        }
+        auto compiled = std::make_unique<FindZeroNode>(node.nameKey(), residual->id(), std::move(arguments), node.span());
+        m_findZeroOwners.insert(m_owner);
+        m_findZeroNodes.insert(m_owner, compiled.get());
+        return compiled;
+    }
+
     std::unique_ptr<FormulaNode> dataQuery(const CallNode &node, const FunctionSignature &signature)
     {
         if (node.outputCount() != 0) {
@@ -2413,6 +2717,8 @@ private:
         }
         if (signature && signature->stateKind != FunctionStateKind::None) {
             const FunctionId id = signature->id;
+            if (signature->stateKind == FunctionStateKind::FindZero)
+                return findZero(node, std::move(arguments));
             if (signature->stateKind == FunctionStateKind::Simultaneous)
                 return simultaneous(node, std::move(arguments));
             const bool initial = id == FunctionId::Initial || id == FunctionId::Reinitial;
@@ -2632,6 +2938,8 @@ private:
     QSet<EntityId> m_integralOwners;
     QSet<EntityId> m_simultaneousOwners;
     QHash<EntityId, SimultaneousNode *> m_simultaneousNodes;
+    QSet<EntityId> m_findZeroOwners;
+    QHash<EntityId, FindZeroNode *> m_findZeroNodes;
     QSet<EntityId> m_arrayShiftTargets;
     QHash<EntityId, std::size_t> m_queueOwners;
     bool m_requiresSplitScheduling = false;
@@ -2658,19 +2966,19 @@ public:
     {
     }
 
-    QHash<EntityId, int> createSimultaneousGroups(const ExpandedModel &model,
+    QHash<EntityId, int> createSolverGroups(const ExpandedModel &model,
         const QSet<EntityId> &integratedStates, const SimulationDependencyAnalysis &analysis, bool initialization,
         SimulationBinder &binder, SimulationCompileResult &result)
     {
         QHash<EntityId, int> groupByVariable;
         const QSet<EntityId> &drivers = binder.simultaneousOwners();
-        if (drivers.isEmpty())
+        const QSet<EntityId> &findZeroDrivers = binder.findZeroOwners();
+        if (drivers.isEmpty() && findZeroDrivers.isEmpty())
             return groupByVariable;
         m_model = &model;
         m_integratedStates = &integratedStates;
         m_analysis = &analysis;
         m_result = &result;
-        m_drivers = drivers;
         QVector<EntityId> variables;
         for (const ExpandedVariable &element : model.variables()) {
             if (element.kind() != ElementKind::Lookup && element.kind() != ElementKind::Data)
@@ -2691,9 +2999,66 @@ public:
         }
         for (const QVector<EntityId> &members : components) {
             QVector<EntityId> groupDrivers;
+            QVector<EntityId> groupFindZero;
             for (const EntityId id : members) {
                 if (drivers.contains(id))
                     groupDrivers.push_back(id);
+                if (findZeroDrivers.contains(id))
+                    groupFindZero.push_back(id);
+            }
+            if (!groupFindZero.isEmpty()) {
+                if (groupFindZero.size() != 1 || !groupDrivers.isEmpty()) {
+                    addIssue(result, groupFindZero.front(),
+                        "FIND ZERO requires one owner and cannot be nested with SIMULTANEOUS", "nested-find-zero", {});
+                    continue;
+                }
+                const EntityId owner = groupFindZero.front();
+                const FindZeroNode *call = binder.findZeroNode(owner);
+                if (!call || !members.contains(call->residual())) {
+                    addIssue(result, owner, "FIND ZERO residual must form an algebraic cycle with its owner",
+                        "invalid-find-zero-residual", call ? call->span() : SourceSpan {});
+                    continue;
+                }
+                const ExpandedVariable *ownerElement = model.find(owner);
+                const FormulaNode *root = ownerElement ? ownerElement->formula().root() : nullptr;
+                const CallNode *sourceCall = root && root->kind() == FormulaNodeKind::Call
+                    ? static_cast<const CallNode *>(root) : nullptr;
+                bool externalArguments = true;
+                if (sourceCall) {
+                    for (std::size_t position = 0; position < sourceCall->argumentCount(); ++position) {
+                        if (position == 1)
+                            continue;
+                        for (const QString &name : formulaDependencies(sourceCall->argument(position))) {
+                            const ExpandedVariable *dependency = model.findByName(name);
+                            if (dependency && members.contains(dependency->id())) {
+                                addIssue(result, owner, "FIND ZERO scale, initial and control arguments must be outside its residual cycle",
+                                    "unsafe-find-zero-content", sourceCall->argument(position)->span());
+                                externalArguments = false;
+                            }
+                        }
+                    }
+                }
+                if (!externalArguments)
+                    continue;
+                const int group = m_plan.m_findZeroGroups.size();
+                FindZeroGroupPlan groupPlan;
+                groupPlan.owner = owner;
+                groupPlan.ownerSlot = m_plan.m_stateSlots.value(owner);
+                groupPlan.residualSlot = m_plan.m_stateSlots.value(call->residual());
+                for (const EntityId id : members) {
+                    const ExpandedVariable *element = model.find(id);
+                    if (element && !element->elementEquations().empty()) {
+                        addIssue(result, id, "FIND ZERO does not support explicit element equations in its residual cycle",
+                            "unsupported-find-zero-elements", {});
+                    }
+                    if (element && !validFindZeroContent(element->formula().root(), id, result))
+                        continue;
+                    groupPlan.members.push_back(m_plan.m_stateSlots.value(id));
+                    groupByVariable.insert(id, findZeroGroupFlag + group);
+                }
+                binder.setFindZeroGroup(owner, group);
+                m_plan.m_findZeroGroups.push_back(std::move(groupPlan));
+                continue;
             }
             if (groupDrivers.isEmpty())
                 continue;
@@ -2720,17 +3085,30 @@ public:
         return groupByVariable;
     }
 
-    QVector<SimulationTask> insertSimultaneousTasks(const QVector<SimulationTask> &ordered,
+    QVector<SimulationTask> insertSolverTasks(const QVector<SimulationTask> &ordered,
         const QHash<EntityId, int> &groupByVariable, bool initialization)
     {
         QVector<SimulationTask> result;
         QVector<bool> emitted(m_plan.m_simultaneousGroups.size(), false);
+        QVector<bool> emittedFindZero(m_plan.m_findZeroGroups.size(), false);
         for (const SimulationTask &task : ordered) {
             int group = -1;
             if (task.kind == SimulationTaskKind::EvaluateVariable && task.variable < m_plan.m_outputOrder.size())
                 group = groupByVariable.value(m_plan.m_outputOrder[task.variable], -1);
             if (group < 0) {
                 result.push_back(task);
+                continue;
+            }
+            if (group >= findZeroGroupFlag) {
+                const int findZero = group - findZeroGroupFlag;
+                FindZeroGroupPlan &groupPlan = m_plan.m_findZeroGroups[findZero];
+                QVector<SimulationTask> &groupTasks = initialization
+                    ? groupPlan.initializationTasks : groupPlan.evaluationTasks;
+                groupTasks.push_back(task);
+                if (!emittedFindZero[findZero]) {
+                    emittedFindZero[findZero] = true;
+                    result.push_back({SimulationTaskKind::SolveFindZero, 0, 0, static_cast<std::size_t>(findZero)});
+                }
                 continue;
             }
             SimultaneousGroupPlan &groupPlan = m_plan.m_simultaneousGroups[group];
@@ -2743,39 +3121,56 @@ public:
             }
         }
         for (int group = 0; group < emitted.size(); ++group) {
-            if (emitted[group])
-                orderGroup(group, initialization);
+            if (emitted[group]) {
+                SimultaneousGroupPlan &plan = m_plan.m_simultaneousGroups[group];
+                QSet<EntityId> drivers;
+                for (const StateSlot slot : plan.drivers)
+                    drivers.insert(m_plan.m_outputOrder[slot]);
+                orderSolverMembers(plan.observed, drivers, false, initialization
+                    ? plan.initializationTasks : plan.evaluationTasks, initialization);
+            }
+        }
+        for (int group = 0; group < emittedFindZero.size(); ++group) {
+            if (emittedFindZero[group]) {
+                FindZeroGroupPlan &plan = m_plan.m_findZeroGroups[group];
+                orderSolverMembers(plan.members, {plan.owner}, true, initialization
+                    ? plan.initializationTasks : plan.evaluationTasks, initialization);
+            }
         }
         return result;
     }
 
 private:
-    void orderGroup(int group, bool initialization)
+    static constexpr int findZeroGroupFlag = 1 << 30;
+
+    void orderSolverMembers(const QVector<StateSlot> &members, const QSet<EntityId> &drivers,
+        bool skipDrivers, QVector<SimulationTask> &tasks, bool initialization)
     {
         if (!m_model || !m_integratedStates || !m_analysis || !m_result)
             return;
-        SimultaneousGroupPlan &groupPlan = m_plan.m_simultaneousGroups[group];
-        QVector<SimulationTask> &tasks = initialization ? groupPlan.initializationTasks : groupPlan.evaluationTasks;
         const SimulationDependencyMap &source = initialization ? m_analysis->initialization : m_analysis->scheduling;
         SimulationDependencyMap filtered;
-        for (const StateSlot slot : groupPlan.observed) {
+        for (const StateSlot slot : members) {
             const EntityId id = m_plan.m_outputOrder[slot];
             for (const EntityId dependency : dependencies(source, id)) {
                 const auto dependencySlot = m_plan.m_stateSlots.constFind(dependency);
-                if (dependencySlot != m_plan.m_stateSlots.constEnd() && groupPlan.observed.contains(*dependencySlot)
-                    && !m_drivers.contains(dependency))
+                if (dependencySlot != m_plan.m_stateSlots.constEnd() && members.contains(*dependencySlot)
+                    && !drivers.contains(dependency))
                     filtered[id].insert(dependency);
             }
         }
         const QHash<EntityId, int> noGroups;
-        QVector<EntityId> members;
-        for (const StateSlot slot : groupPlan.observed)
-            members.push_back(m_plan.m_outputOrder[slot]);
-        const QVector<EntityId> orderedMembers = topologicalOrder(members, *m_model, *m_integratedStates,
+        QVector<EntityId> memberIds;
+        for (const StateSlot slot : members)
+            memberIds.push_back(m_plan.m_outputOrder[slot]);
+        const QVector<EntityId> orderedMembers = topologicalOrder(memberIds, *m_model, *m_integratedStates,
             filtered, initialization, *m_result, noGroups);
         tasks.clear();
-        for (const EntityId id : orderedMembers)
+        for (const EntityId id : orderedMembers) {
+            if (skipDrivers && drivers.contains(id))
+                continue;
             tasks.push_back({SimulationTaskKind::EvaluateVariable, m_plan.m_stateSlots.value(id), 0});
+        }
     }
 
     SimulationPlan &m_plan;
@@ -2783,7 +3178,6 @@ private:
     const QSet<EntityId> *m_integratedStates = nullptr;
     const SimulationDependencyAnalysis *m_analysis = nullptr;
     SimulationCompileResult *m_result = nullptr;
-    QSet<EntityId> m_drivers;
 };
 
 ArrayLayout::ArrayLayout(QVector<QString> dimensions, QVector<std::size_t> shape)
@@ -2969,7 +3363,7 @@ SimulationCompileResult compileSimulation(const Document &document, quint64 simu
     const SimulationBindingView bindingView {&plan.m_formulas, &outputProducers};
     const SimulationDependencyAnalysis dependencies = analyzeSimulationDependencies(bindingView);
     SimulationScheduler scheduler(plan);
-    const QHash<EntityId, int> simultaneousGroups = scheduler.createSimultaneousGroups(model, binder.integralOwners(),
+    const QHash<EntityId, int> simultaneousGroups = scheduler.createSolverGroups(model, binder.integralOwners(),
         dependencies, false, binder, result);
     if (!result.issues.isEmpty())
         return result;
@@ -2999,7 +3393,7 @@ SimulationCompileResult compileSimulation(const Document &document, quint64 simu
             if (!roots.contains(id))
                 roots.push_back(id);
         }
-        plan.m_initializationTasks = scheduler.insertSimultaneousTasks(advancedEvaluationOrder(roots, model,
+        plan.m_initializationTasks = scheduler.insertSolverTasks(advancedEvaluationOrder(roots, model,
             binder.integralOwners(), dependencies, plan.m_stateSlots, result, true, simultaneousGroups),
             simultaneousGroups, true);
         plan.m_initializationOrder.clear();
@@ -3011,10 +3405,10 @@ SimulationCompileResult compileSimulation(const Document &document, quint64 simu
         QVector<SimulationTask> orderedTasks;
         for (StateSlot slot : plan.m_initializationOrder)
             orderedTasks.push_back({SimulationTaskKind::EvaluateVariable, slot, 0});
-        plan.m_initializationTasks = scheduler.insertSimultaneousTasks(orderedTasks, simultaneousGroups, true);
+        plan.m_initializationTasks = scheduler.insertSolverTasks(orderedTasks, simultaneousGroups, true);
     }
     if (plan.m_requiresSplitScheduling) {
-        plan.m_evaluationTasks = scheduler.insertSimultaneousTasks(coalesceAdjacentDelayTasks(
+        plan.m_evaluationTasks = scheduler.insertSolverTasks(coalesceAdjacentDelayTasks(
             advancedEvaluationOrder(runtimeRoots, model, binder.integralOwners(), dependencies,
                 plan.m_stateSlots, result, false, simultaneousGroups),
             dependencies, plan.m_outputOrder), simultaneousGroups, false);
@@ -3028,7 +3422,7 @@ SimulationCompileResult compileSimulation(const Document &document, quint64 simu
         QVector<SimulationTask> orderedTasks;
         for (StateSlot slot : plan.m_evaluationOrder)
             orderedTasks.push_back({SimulationTaskKind::EvaluateVariable, slot, 0});
-        plan.m_evaluationTasks = scheduler.insertSimultaneousTasks(orderedTasks, simultaneousGroups, false);
+        plan.m_evaluationTasks = scheduler.insertSolverTasks(orderedTasks, simultaneousGroups, false);
     }
     for (EntityId stock : stocks) {
         StockFlows binding;
@@ -3229,6 +3623,7 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
     QVector<CachedValuePlan> cachedValuePlans = m_plan.m_cachedValues;
     QVector<IntegratedStatePlan> integratedStatePlans = m_plan.m_integratedStates;
     QVector<SimultaneousRunState> simultaneousState(m_plan.m_simultaneousGroups.size());
+    QVector<FindZeroRunState> findZeroState(m_plan.m_findZeroGroups.size());
     if (m_plan.settings().integrationMethod() == IntegrationMethod::RungeKutta4) {
         for (int index = 0; index < m_plan.m_simultaneousGroups.size(); ++index)
             simultaneousState[index].previousTime.resize(m_plan.m_simultaneousGroups[index].observed.size());
@@ -3262,6 +3657,8 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
     SimulationExecutionContext resolved {m_plan.m_model, context, &values, &delayState};
     resolved.simultaneousGroups = &m_plan.m_simultaneousGroups;
     resolved.simultaneous = &simultaneousState;
+    resolved.findZeroGroups = &m_plan.m_findZeroGroups;
+    resolved.findZero = &findZeroState;
     resolved.issues = &run.m_issues;
     SimulationFormulaRuntime formulaRuntime {m_plan.m_model, m_plan.m_formulas, m_plan.m_outputOrder,
         m_plan.m_arrayLayouts, m_plan.m_assignmentTargets, context};
@@ -3367,6 +3764,8 @@ SimulationRun SimulationRunner::run(const Cancellation &cancelled)
         context.inputTime = currentTime;
         context.inputDt = dt;
         if (m_plan.settings().integrationMethod() == IntegrationMethod::RungeKutta4) {
+            for (int group = 0; group < m_plan.m_findZeroGroups.size(); ++group)
+                findZeroState[group].previousTime = findZeroState[group].previousSolution;
             for (int group = 0; group < m_plan.m_simultaneousGroups.size(); ++group) {
                 const SimultaneousGroupPlan &groupPlan = m_plan.m_simultaneousGroups[group];
                 for (int index = 0; index < groupPlan.observed.size(); ++index) {

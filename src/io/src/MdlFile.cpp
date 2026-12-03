@@ -423,6 +423,7 @@ QString normalizeExpression(const QString &expression, const QVector<Symbol> &sy
                 {QStringLiteral("VECTOR RANK"), QStringLiteral("vector_rank")},
                 {QStringLiteral("VECTOR REORDER"), QStringLiteral("vector_reorder")},
                 {QStringLiteral("INVERT MATRIX"), QStringLiteral("invert_matrix")},
+                {QStringLiteral("FIND ZERO"), QStringLiteral("find_zero")},
                 {QStringLiteral("ALLOCATE BY PRIORITY"), QStringLiteral("allocate_by_priority")},
                 {QStringLiteral("ALLOCATE AVAILABLE"), QStringLiteral("allocate_available")},
                 {QStringLiteral("ALLOC P"), QStringLiteral("alloc_p")},

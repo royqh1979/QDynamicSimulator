@@ -1,6 +1,6 @@
 # SIMULTANEOUS 迭代任务组设计
 
-状态：已实现，双配置全量回归为 28/28；性能见 [SIMULTANEOUS Profile](../profile/simultaneous.md)。本文只覆盖 SIMULTANEOUS；FIND ZERO 的向量求根、Broyden 工作区和参数协议另行设计。
+状态：已实现，双配置全量回归为 28/28；性能见 [SIMULTANEOUS Profile](../profile/simultaneous.md)。本文只覆盖 SIMULTANEOUS；FIND ZERO 见 [向量求根设计](find-zero.md)。
 
 ## 1. 官方语义与证据边界
 

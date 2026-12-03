@@ -33,6 +33,13 @@ target_link_libraries(test-simultaneous PRIVATE QDS::IO Qt5::Test)
 add_test(NAME core-simultaneous COMMAND test-simultaneous)
 add_dependencies(all-test-targets test-simultaneous)
 
+add_executable(test-find-zero
+    TestFindZero.cpp
+)
+target_link_libraries(test-find-zero PRIVATE QDS::IO Qt5::Test)
+add_test(NAME core-find-zero COMMAND test-find-zero)
+add_dependencies(all-test-targets test-find-zero)
+
 add_executable(test-data-queries
     TestDataQueries.cpp
 )
