@@ -3104,12 +3104,27 @@ void TestEditor::simulationControls()
     QVERIFY(runAction->isEnabled());
     QVERIFY(!cancelAction->isEnabled());
 
-    documents->createVariable(ElementKind::Stock, QPointF());
+    const EntityId invalidStock = documents->createVariable(ElementKind::Stock, QPointF());
     runName->setCurrentText("invalid");
     runAction->trigger();
     QCOMPARE(simulation->status(), SimulationSessionStatus::Failed);
-    auto *issues = window.findChild<QListWidget *>();
+    auto *issuesDock = window.findChild<QDockWidget *>(QStringLiteral("issuesDock"));
+    auto *issues = issuesDock ? issuesDock->findChild<QListWidget *>() : nullptr;
     QVERIFY(issues && issues->count() > 0);
+    QListWidgetItem *stockIssue = nullptr;
+    for (int row = 0; row < issues->count(); ++row) {
+        QListWidgetItem *item = issues->item(row);
+        if (item->data(Qt::UserRole).toULongLong() == invalidStock) {
+            stockIssue = item;
+            break;
+        }
+    }
+    QVERIFY(stockIssue);
+    QCOMPARE(stockIssue->data(Qt::UserRole).type(), QVariant::ULongLong);
+    auto *scene = window.findChild<DiagramScene *>();
+    QVERIFY(scene);
+    emit issues->itemDoubleClicked(stockIssue);
+    QVERIFY(scene->item(invalidStock)->isSelected());
 }
 
 void TestEditor::resultsDock()
