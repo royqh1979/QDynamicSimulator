@@ -57,3 +57,20 @@ NA 等值场景 `na_equality` 的候选耗时为 3.2122 ms（16 元素）和 2.8
 数组预扫描、非内联辅助调用和重复类型查询已消除。标量 NA 比较本身仍有成本，最终 `safe_division_scalar` 约 +5–8%，因此不能宣称全部场景低于 3%。该残余成本已明确记录并审核，不继续用局部补丁追逐微小波动。
 
 原始数据、基线 worktree 和插桩构建保留在 `/r/profile-na/`、`/r/qds-na-baseline`、`/r/build-qds-na-gprof`。实施过程见 [NA 求值检查性能计划](../history/2026-12-02-na-evaluation-performance-done.md)。后续二元专项消融见 [Safe Division 标量回退专项分析](safe-division.md)。
+
+## Delay / IntegratedState NA 输入边界
+
+`test-simulation stateNaBoundaries` 覆盖 DELAY1 的 input/time/init、DELAY N 阶数、INTEG rate/init、FORECAST input/averageTime/horizon、TREND input/averageTime/initialTrend、NPV/NPVE 的 stream/rate/init/factor，以及数组中的 NA。所有场景在写入状态前明确失败；INITIAL 与 PREVIOUS 的纯缓存 NA 历史仍保持。
+
+无 NA Release profile 两轮：
+
+| 场景 | 第 1 轮 ms | 第 2 轮 ms | checksum/分配 |
+| --- | ---: | ---: | --- |
+| material_n_array | 497.4321 | 482.5698 | 相同 |
+| information_n_array | 398.6051 | 404.7727 | 相同 |
+| 标量 INTEG Euler | 45.7871 | 46.7992 | 相同 |
+| 16 元素 INTEG Euler | 433.0922 | 436.5787 | 相同 |
+
+命令分别为 `profile-delay.exe 100 1000 16` 和 `profile-integrated-state.exe 100 1000 16`。相对同环境基线没有超过 3% 的稳定 INTEG 回退；Delay 波动不构成稳定回退，所有运行期分配数和字节保持原值。
+
+最终 Release 与 Debug 均构建 `all-test-targets`，CTest 各 31/31 通过；`git diff --check` 通过。
