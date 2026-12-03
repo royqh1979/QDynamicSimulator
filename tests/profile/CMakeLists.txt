@@ -65,6 +65,12 @@ add_executable(profile-depreciation
 target_link_libraries(profile-depreciation PRIVATE QDS::Core Qt5::Core)
 add_dependencies(all-profile-targets profile-depreciation)
 
+add_executable(profile-irr
+    IrrProfile.cpp
+)
+target_link_libraries(profile-irr PRIVATE QDS::Core Qt5::Core)
+add_dependencies(all-profile-targets profile-irr)
+
 add_executable(profile-output-parameters
     OutputParameterProfile.cpp
 )

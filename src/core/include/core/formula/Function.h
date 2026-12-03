@@ -122,7 +122,8 @@ enum class FunctionId {
     Simultaneous,
     FindZero,
     DepreciateBySchedule,
-    DepreciateStraightline
+    DepreciateStraightline,
+    InternalRateOfReturn
 };
 
 enum class FunctionStateKind {
@@ -135,7 +136,8 @@ enum class FunctionStateKind {
     ConveyorState,
     Simultaneous,
     FindZero,
-    Depreciation
+    Depreciation,
+    Irr
 };
 
 enum class FunctionOutputDependency {

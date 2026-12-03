@@ -17,6 +17,7 @@ cmake --build <RELEASE_BUILD_DIR> --target all-profile-targets --parallel
 <RELEASE_BUILD_DIR>/tests/profile/profile-data.exe 10000
 <RELEASE_BUILD_DIR>/tests/profile/profile-find-zero.exe 100 1000
 <RELEASE_BUILD_DIR>/tests/profile/profile-depreciation.exe 100 1000
+<RELEASE_BUILD_DIR>/tests/profile/profile-irr.exe 20 200
 <RELEASE_BUILD_DIR>/tests/profile/profile-builtins.exe 1000000 16
 <RELEASE_BUILD_DIR>/tests/profile/profile-builtins.exe 1000000 4
 <RELEASE_BUILD_DIR>/tests/profile/profile-integrated-state.exe 100 1000 16
@@ -90,6 +91,7 @@ python tests/profile/check_random_samples.py random-samples.csv
 - [SIMULTANEOUS 迭代任务组](simultaneous.md)：直接/间接环、Euler/RK4、迭代/求值/快照计数及普通模型对照。
 - [FIND ZERO 向量求根](find-zero.md)：method 0/1、Broyden/残差/有限差分计数、向量批次和 RK4 快照。
 - [DEPRECIATE 财期折旧](depreciation.md)：均匀/非均匀 schedule、财期滚动、RK 采样和分配对照。
+- [INTERNAL RATE OF RETURN](irr.md)：财期历史、NPV 求根、NA 和 RK 缓存对照。
 
 `profile-delay` 和 `profile-integrated-state` 的前三个参数依次为运行次数、步数和数组元素数；后者可用第四个可选参数按场景名过滤，并在定义 `QDS_PROFILE_SIMULATION_TIMING` 时输出各执行阶段的 RDTSC 计数。输出编译/运行分阶段 CSV、状态数、checksum 和 C++ 分配计数。`profile-array` 的两个参数依次为求值迭代数和数组大小，分别覆盖身份读取、嵌套宏、广播、普通数组二元、单元素下标及逻辑行主序的异序二元；异序场景同时校验完整输出和分配数。`profile-array-operations` 使用相同参数，进一步测量 ArrayData 创建、句柄/variant 复制、可变访问和完整结果发布。
 

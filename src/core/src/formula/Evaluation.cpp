@@ -4,6 +4,7 @@
 
 #include <core/formula/Allocation.h>
 #include "Depreciation.h"
+#include "Irr.h"
 #include <core/formula/Binding.h>
 #include <core/formula/Function.h>
 #include <core/Lookup.h>
@@ -278,6 +279,7 @@ EvaluationContext EvaluationContext::derive() const
     result.simultaneousIteration = simultaneousIteration;
     result.findZeroIteration = findZeroIteration;
     result.depreciationSampling = depreciationSampling;
+    result.irrSampling = irrSampling;
     result.simultaneousGroup = simultaneousGroup;
     result.cancelled = cancelled;
     result.combinedDelayState = combinedDelayState;
@@ -306,6 +308,8 @@ EvaluationContext EvaluationContext::derive() const
     result.integratedStatePlans = integratedStatePlans;
     result.depreciationPlans = depreciationPlans;
     result.depreciationStates = depreciationStates;
+    result.irrPlans = irrPlans;
+    result.irrStates = irrStates;
     result.arrayShiftPlans = arrayShiftPlans;
     result.arrayShiftOutputs = arrayShiftOutputs;
     result.integratedStateValues = integratedStateValues;
@@ -2015,6 +2019,8 @@ private:
                 return failure(&node, "FIND ZERO requires an iterative task group");
             case FunctionStateKind::Depreciation:
                 return evaluateDepreciation(static_cast<const DepreciationNode &>(node), m_context);
+            case FunctionStateKind::Irr:
+                return evaluateIrr(static_cast<const IrrNode &>(node), m_context);
             }
             break;
         case CallTargetKind::Lookup: {

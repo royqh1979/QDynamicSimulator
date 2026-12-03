@@ -40,6 +40,8 @@ add_library(qds-core STATIC
     src/formula/Evaluation.cpp
     src/formula/Formula.cpp
     src/formula/Function.cpp
+    src/formula/Irr.cpp
+    src/formula/Irr.h
     src/Identifier.cpp
     src/Lookup.cpp
     src/Macro.cpp

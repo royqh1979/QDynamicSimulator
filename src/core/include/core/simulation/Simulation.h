@@ -177,6 +177,7 @@ private:
     std::size_t m_cachedValueSlots = 0;
     QVector<IntegratedStatePlan> m_integratedStates;
     QVector<DepreciationPlan> m_depreciations;
+    QVector<IrrPlan> m_irrs;
     std::size_t m_integratedStateSlots = 0;
     QVector<ArrayShiftPlan> m_arrayShifts;
     std::size_t m_arrayShiftSlots = 0;
