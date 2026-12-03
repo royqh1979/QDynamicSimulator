@@ -51,6 +51,12 @@ cmake --build build-zhichangsim-qt5-release --target all-test-targets --parallel
 ctest --test-dir build-zhichangsim-qt5-release --output-on-failure
 ```
 
+To run one suite or test function, use the domain executable and its Qt Test class name:
+
+```bash
+build-zhichangsim-qt5-release/tests/core/test-simulation --suite=TestSimulation dataVariables
+build-zhichangsim-qt5-release/tests/io/test-io --suite=TestExternalData directArraysAndMissingValues
+
 For XMILE import changes, configure with `QDS_ENABLE_XMILE_CORPUS_TESTS=ON` and run the complete `io-xmile-corpus` test. Profile tools and their commands are indexed in `docs/profile/README.md`.
 
 ## Source Layout

@@ -31,7 +31,7 @@ RK4 求值约为 Euler 四倍，但输入采样和财期滚动次数完全相同
 
 ## 正确性覆盖
 
-`test-depreciation` 覆盖：
+`test-state-functions --suite=TestDepreciation` 覆盖：
 
 - 直线折旧逐财期增长、init 稳态、单期投资 N 期完全折旧；
 - 非均匀 schedule、百分比归一化、直接稳态资产、fs 偏移和完全折旧；

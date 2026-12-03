@@ -129,5 +129,8 @@ void TestArrayFiles::realArrayImports()
 
 } // namespace
 
-QTEST_APPLESS_MAIN(TestArrayFiles)
+QObject *createTestArrayFiles()
+{
+    return new TestArrayFiles;
+}
 #include "TestArrayFiles.moc"

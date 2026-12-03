@@ -167,5 +167,8 @@ void TestArrays::captureAndRestore()
 
 } // namespace
 
-QTEST_APPLESS_MAIN(TestArrays)
+QObject *createTestArrays()
+{
+    return new TestArrays;
+}
 #include "TestArrays.moc"

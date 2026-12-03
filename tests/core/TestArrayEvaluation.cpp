@@ -555,5 +555,8 @@ void TestArrayEvaluation::conditionsAndErrors()
 
 } // namespace
 
-QTEST_APPLESS_MAIN(TestArrayEvaluation)
+QObject *createTestArrayEvaluation()
+{
+    return new TestArrayEvaluation;
+}
 #include "TestArrayEvaluation.moc"

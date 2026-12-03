@@ -572,6 +572,9 @@ void TestDependencyAnalysis::adjacentDelayFusion()
     QCOMPARE(taskCounts(*initialCompiled.plan), (QPair<int, int> {0, 0}));
 }
 
-QTEST_APPLESS_MAIN(TestDependencyAnalysis)
+QObject *createTestDependencyAnalysis()
+{
+    return new TestDependencyAnalysis;
+}
 
 #include "TestDependencyAnalysis.moc"

@@ -3717,5 +3717,8 @@ void TestEditor::simplifiedChineseTranslation()
     QVERIFY(!source.readAll().contains("type=\"unfinished\""));
 }
 
-QTEST_MAIN(TestEditor)
+QObject *createTestEditor()
+{
+    return new TestEditor;
+}
 #include "TestEditor.moc"

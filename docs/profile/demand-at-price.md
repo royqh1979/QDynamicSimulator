@@ -10,7 +10,7 @@
 python tests/reference/generate_demand_at_price.py
 ```
 
-脚本同时生成固定 MDL 和由 NumPy/SciPy 公式计算的 `tests/data/demand-at-price-output.csv`。CTest 入口为 `test-simulation-results demandAtPriceModel`。
+脚本同时生成固定 MDL 和由 NumPy/SciPy 公式计算的 `tests/data/demand-at-price-output.csv`。CTest 入口为 `test-io --suite=TestSimulationResults demandAtPriceModel`。
 
 ## Profile
 

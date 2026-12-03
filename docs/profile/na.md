@@ -60,7 +60,7 @@ NA 等值场景 `na_equality` 的候选耗时为 3.2122 ms（16 元素）和 2.8
 
 ## Delay / IntegratedState NA 输入边界
 
-`test-simulation stateNaBoundaries` 覆盖 DELAY1 的 input/time/init、DELAY N 阶数、INTEG rate/init、FORECAST input/averageTime/horizon、TREND input/averageTime/initialTrend、NPV/NPVE 的 stream/rate/init/factor，以及数组中的 NA。所有场景在写入状态前明确失败；INITIAL 与 PREVIOUS 的纯缓存 NA 历史仍保持。
+`test-simulation --suite=TestSimulation stateNaBoundaries` 覆盖 DELAY1 的 input/time/init、DELAY N 阶数、INTEG rate/init、FORECAST input/averageTime/horizon、TREND input/averageTime/initialTrend、NPV/NPVE 的 stream/rate/init/factor，以及数组中的 NA。所有场景在写入状态前明确失败；INITIAL 与 PREVIOUS 的纯缓存 NA 历史仍保持。
 
 无 NA Release profile 两轮：
 
@@ -77,7 +77,7 @@ NA 等值场景 `na_equality` 的候选耗时为 3.2122 ms（16 元素）和 2.8
 
 ## Queue / Conveyor / DELAY BATCH NA 输入边界
 
-`test-queue-state naBoundaries`、`test-conveyor diagnostics` 和 `test-delay-batch diagnostics` 覆盖流量、初始量、年龄范围、quant、Conveyor input/time/leak/init 和 DELAY BATCH 全部数值参数。NA 均在写入状态前失败；QUEUE AGE IN RANGE 双侧 NA 仍返回全部队列数量。
+`test-state-functions --suite=TestQueueState naBoundaries`、`test-state-functions --suite=TestConveyor diagnostics` 和 `test-state-functions --suite=TestDelayBatch diagnostics` 覆盖流量、初始量、年龄范围、quant、Conveyor input/time/leak/init 和 DELAY BATCH 全部数值参数。NA 均在写入状态前失败；QUEUE AGE IN RANGE 双侧 NA 仍返回全部队列数量。
 
 无 NA Release profile 两轮：
 
@@ -93,7 +93,7 @@ NA 等值场景 `na_equality` 的候选耗时为 3.2122 ms（16 元素）和 2.8
 
 ## CachedValue NA 边界
 
-`test-simulation cachedValueNaBoundaries` 覆盖 INITIAL、REINITIAL、PREVIOUS 和 SAMPLE IF TRUE 的 NA 输入/初始值保留，以及标量、数组、Euler/RK4 的 NA 条件失败和已完成历史前缀。条件检查复用 SAMPLE IF TRUE 原有写入前扫描，不增加条件、input 或 initial 的求值次数。
+`test-simulation --suite=TestSimulation cachedValueNaBoundaries` 覆盖 INITIAL、REINITIAL、PREVIOUS 和 SAMPLE IF TRUE 的 NA 输入/初始值保留，以及标量、数组、Euler/RK4 的 NA 条件失败和已完成历史前缀。条件检查复用 SAMPLE IF TRUE 原有写入前扫描，不增加条件、input 或 initial 的求值次数。
 
 无 NA Release profile 使用 `profile-builtins.exe 10000 16`；基线为生产代码修改前同分支工作区，候选连续运行两轮：
 
@@ -110,7 +110,7 @@ NA 等值场景 `na_equality` 的候选耗时为 3.2122 ms（16 元素）和 2.8
 
 ## ArrayShift NA 边界
 
-`test-array-shift naBoundaries` 覆盖 SHIFT IF TRUE 的 cond/size/accum/inval、数组部分失败、NA 下标、实际移动区间含 NA、未选中区间保留 NA，以及 Euler/RK4 失败前缀。目标区间使用 const 引用完成 NA 检查后才触发 COW；当前 DT 失败时不发布部分移动结果。
+`test-state-functions --suite=TestArrayShift naBoundaries` 覆盖 SHIFT IF TRUE 的 cond/size/accum/inval、数组部分失败、NA 下标、实际移动区间含 NA、未选中区间保留 NA，以及 Euler/RK4 失败前缀。目标区间使用 const 引用完成 NA 检查后才触发 COW；当前 DT 失败时不发布部分移动结果。
 
 无 NA Release profile 使用 `profile-array-shift.exe 100 1000 16`；基线为生产代码修改前同分支工作区，候选连续运行两轮：
 

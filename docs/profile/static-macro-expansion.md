@@ -17,7 +17,7 @@ python tests/reference/generate_static_macro_states.py
 
 ## PySD 正确性基准
 
-`tests/data/static-macro-states.mdl` 覆盖两个独立 VSMOOTH、嵌套三分支、IF、数组元素、INITIAL、SAMPLE IF TRUE 和同参数非宏 DELAY1。`tests/reference/generate_static_macro_states.py` 使用 PySD 3.14.2 生成 `tests/data/static-macro-states-output.csv`，`test-simulation-results staticMacroStatesModel` 逐时刻比较。
+`tests/data/static-macro-states.mdl` 覆盖两个独立 VSMOOTH、嵌套三分支、IF、数组元素、INITIAL、SAMPLE IF TRUE 和同参数非宏 DELAY1。`tests/reference/generate_static_macro_states.py` 使用 PySD 3.14.2 生成 `tests/data/static-macro-states-output.csv`，`test-io --suite=TestSimulationResults staticMacroStatesModel` 逐时刻比较。
 
 主要参考序列：
 

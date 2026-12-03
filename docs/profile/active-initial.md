@@ -2,7 +2,7 @@
 
 ## 验证
 
-核心测试覆盖 Stock 初始化、Euler/RK4、数组、宏和非法嵌套。`test-simulation-results activeInitialModel` 对照 SDXorg 的 Vensim 输出；`tests/reference/check_active_initial.py` 另运行 PySD 3.14.2，普通模型的 3 个共享列全部通过，并保存 `tests/data/active-initial-pysd.csv` 与生成的 `tests/data/active-initial.py`。
+核心测试覆盖 Stock 初始化、Euler/RK4、数组、宏和非法嵌套。`test-io --suite=TestSimulationResults activeInitialModel` 对照 SDXorg 的 Vensim 输出；`tests/reference/check_active_initial.py` 另运行 PySD 3.14.2，普通模型的 3 个共享列全部通过，并保存 `tests/data/active-initial-pysd.csv` 与生成的 `tests/data/active-initial.py`。
 
 循环模型 `active_initial_circular` 暂不作为 ACTIVE INITIAL 本体通过证据，留待独立依赖协议设计。
 

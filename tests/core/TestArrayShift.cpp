@@ -342,6 +342,9 @@ void TestArrayShift::diagnostics()
     }
 }
 
-QTEST_APPLESS_MAIN(TestArrayShift)
+QObject *createTestArrayShift()
+{
+    return new TestArrayShift;
+}
 
 #include "TestArrayShift.moc"

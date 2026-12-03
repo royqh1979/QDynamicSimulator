@@ -300,5 +300,8 @@ void TestDepreciation::mdlImport()
 
 } // namespace
 
-QTEST_APPLESS_MAIN(TestDepreciation)
+QObject *createTestDepreciation()
+{
+    return new TestDepreciation;
+}
 #include "TestDepreciation.moc"

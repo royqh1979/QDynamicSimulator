@@ -265,5 +265,8 @@ void TestSimultaneous::vensimExample()
 
 } // namespace
 
-QTEST_APPLESS_MAIN(TestSimultaneous)
+QObject *createTestSimultaneous()
+{
+    return new TestSimultaneous;
+}
 #include "TestSimultaneous.moc"

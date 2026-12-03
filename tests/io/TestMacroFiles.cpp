@@ -97,5 +97,8 @@ void TestMacroFiles::macroRoundTrips()
 
 } // namespace
 
-QTEST_APPLESS_MAIN(TestMacroFiles)
+QObject *createTestMacroFiles()
+{
+    return new TestMacroFiles;
+}
 #include "TestMacroFiles.moc"

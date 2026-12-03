@@ -683,5 +683,8 @@ void TestMdlFile::documentFileRoundTrip()
 
 } // namespace
 
-QTEST_APPLESS_MAIN(TestMdlFile)
+QObject *createTestMdlFile()
+{
+    return new TestMdlFile;
+}
 #include "TestMdlFile.moc"

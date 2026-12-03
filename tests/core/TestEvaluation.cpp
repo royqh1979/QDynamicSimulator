@@ -325,5 +325,8 @@ void TestEvaluation::errorsAndUnsupported()
 
 } // namespace
 
-QTEST_APPLESS_MAIN(TestEvaluation)
+QObject *createTestEvaluation()
+{
+    return new TestEvaluation;
+}
 #include "TestEvaluation.moc"

@@ -227,6 +227,9 @@ void TestDelayBatch::diagnostics()
     QCOMPARE(runModel(input).status(), SimulationRunStatus::Failed);
 }
 
-QTEST_APPLESS_MAIN(TestDelayBatch)
+QObject *createTestDelayBatch()
+{
+    return new TestDelayBatch;
+}
 
 #include "TestDelayBatch.moc"

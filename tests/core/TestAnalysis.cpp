@@ -153,5 +153,8 @@ void TestAnalysis::structuralUse()
 
 } // namespace
 
-QTEST_APPLESS_MAIN(TestAnalysis)
+QObject *createTestAnalysis()
+{
+    return new TestAnalysis;
+}
 #include "TestAnalysis.moc"

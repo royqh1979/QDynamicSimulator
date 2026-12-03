@@ -1,27 +1,31 @@
 find_package(Qt5 5.12 QUIET COMPONENTS Zlib)
 
-add_executable(test-xmile
+set(test_io_sources
+    TestIoMain.cpp
     TestXmileFile.cpp
+    TestMdlFile.cpp
+    TestExternalData.cpp
+    TestDatFile.cpp
+    TestArrayFiles.cpp
+    TestMacroFiles.cpp
+    TestSimulationResults.cpp
 )
-target_link_libraries(test-xmile PRIVATE QDS::IO Qt5::Test)
-target_compile_definitions(test-xmile PRIVATE
-    QDS_SIR_XMILE_PATH="${CMAKE_SOURCE_DIR}/3rdparty/test-models/samples/SIR/SIR.xmile"
-    QDS_SIR_RECIPROCAL_XMILE_PATH="${CMAKE_SOURCE_DIR}/3rdparty/test-models/samples/SIR/SIR_reciprocal-dt.xmile"
-)
+if(QDS_ENABLE_XMILE_CORPUS_TESTS)
+    list(APPEND test_io_sources TestXmileCorpus.cpp)
+endif()
+
+add_executable(test-io ${test_io_sources})
+target_link_libraries(test-io PRIVATE QDS::IO Qt5::Test)
 if(TARGET Qt5::Zlib)
-    target_link_libraries(test-xmile PRIVATE Qt5::Zlib)
+    target_link_libraries(test-io PRIVATE Qt5::Zlib)
 else()
     find_package(ZLIB REQUIRED)
-    target_link_libraries(test-xmile PRIVATE ZLIB::ZLIB)
+    target_link_libraries(test-io PRIVATE ZLIB::ZLIB)
 endif()
-add_test(NAME io-xmile COMMAND test-xmile)
-add_dependencies(all-test-targets test-xmile)
 
-add_executable(test-mdl
-    TestMdlFile.cpp
-)
-target_link_libraries(test-mdl PRIVATE QDS::IO Qt5::Test)
-target_compile_definitions(test-mdl PRIVATE
+target_compile_definitions(test-io PRIVATE
+    QDS_SIR_XMILE_PATH="${CMAKE_SOURCE_DIR}/3rdparty/test-models/samples/SIR/SIR.xmile"
+    QDS_SIR_RECIPROCAL_XMILE_PATH="${CMAKE_SOURCE_DIR}/3rdparty/test-models/samples/SIR/SIR_reciprocal-dt.xmile"
     QDS_ABS_MDL_PATH="${CMAKE_SOURCE_DIR}/3rdparty/test-models/tests/abs/test_abs.mdl"
     QDS_TEACUP_MDL_PATH="${CMAKE_SOURCE_DIR}/3rdparty/test-models/samples/teacup/teacup.mdl"
     QDS_MACRO_MDL_PATH="${CMAKE_SOURCE_DIR}/3rdparty/test-models/tests/macro_expression/test_macro_expression.mdl"
@@ -30,47 +34,8 @@ target_compile_definitions(test-mdl PRIVATE
     QDS_ARRAY_2D_MDL_PATH="${CMAKE_SOURCE_DIR}/3rdparty/test-models/tests/subscript_2d_arrays/test_subscript_2d_arrays.mdl"
     QDS_WFINV_MDL_PATH="${CMAKE_SOURCE_DIR}/tests/data/wfinv.mdl"
     QDS_GET_DATA_QUERIES_MDL_PATH="${CMAKE_SOURCE_DIR}/tests/data/get-data-queries.mdl"
-)
-add_test(NAME io-mdl COMMAND test-mdl)
-add_dependencies(all-test-targets test-mdl)
-
-add_executable(test-external-data
-    TestExternalData.cpp
-)
-target_link_libraries(test-external-data PRIVATE QDS::IO Qt5::Test)
-add_test(NAME io-external-data COMMAND test-external-data)
-add_dependencies(all-test-targets test-external-data)
-
-add_executable(test-dat-file
-    TestDatFile.cpp
-)
-target_link_libraries(test-dat-file PRIVATE QDS::IO Qt5::Test)
-add_test(NAME io-dat-file COMMAND test-dat-file)
-add_dependencies(all-test-targets test-dat-file)
-
-add_executable(test-array-files
-    TestArrayFiles.cpp
-)
-target_link_libraries(test-array-files PRIVATE QDS::IO Qt5::Test)
-target_compile_definitions(test-array-files PRIVATE
     QDS_ARRAY_APPLY_XMILE_PATH="${CMAKE_SOURCE_DIR}/3rdparty/test-models/tests/min_max_1arg/test_min_max_1arg.xmile"
     QDS_ARRAY_INDIVIDUAL_XMILE_PATH="${CMAKE_SOURCE_DIR}/3rdparty/test-models/tests/subscript_individually_defined_1d_arrays/subscript_individually_defined_1d_arrays.xmile"
-)
-add_test(NAME io-array-files COMMAND test-array-files)
-add_dependencies(all-test-targets test-array-files)
-
-add_executable(test-macro-files
-    TestMacroFiles.cpp
-)
-target_link_libraries(test-macro-files PRIVATE QDS::IO Qt5::Test)
-add_test(NAME io-macro-files COMMAND test-macro-files)
-add_dependencies(all-test-targets test-macro-files)
-
-add_executable(test-simulation-results
-    TestSimulationResults.cpp
-)
-target_link_libraries(test-simulation-results PRIVATE QDS::IO Qt5::Test)
-target_compile_definitions(test-simulation-results PRIVATE
     QDS_ABS_XMILE_PATH="${CMAKE_SOURCE_DIR}/3rdparty/test-models/tests/abs/test_abs.xmile"
     QDS_ABS_OUTPUT_PATH="${CMAKE_SOURCE_DIR}/3rdparty/test-models/tests/abs/output.csv"
     QDS_EVAL_ORDER_XMILE_PATH="${CMAKE_SOURCE_DIR}/3rdparty/test-models/tests/eval_order/eval_order.xmile"
@@ -159,13 +124,22 @@ target_compile_definitions(test-simulation-results PRIVATE
     QDS_STATIC_MACRO_STATES_MDL_PATH="${CMAKE_SOURCE_DIR}/tests/data/static-macro-states.mdl"
     QDS_STATIC_MACRO_STATES_OUTPUT_PATH="${CMAKE_SOURCE_DIR}/tests/data/static-macro-states-output.csv"
 )
-add_test(NAME io-simulation-results COMMAND test-simulation-results)
-add_dependencies(all-test-targets test-simulation-results)
 
 if(QDS_ENABLE_XMILE_CORPUS_TESTS)
-    add_executable(test-xmile-corpus TestXmileCorpus.cpp)
-    target_link_libraries(test-xmile-corpus PRIVATE QDS::IO Qt5::Test)
-    target_compile_definitions(test-xmile-corpus PRIVATE QDS_XMILE_CORPUS_DIR="${CMAKE_SOURCE_DIR}/3rdparty/test-models")
-    add_test(NAME io-xmile-corpus COMMAND test-xmile-corpus)
-    add_dependencies(all-test-targets test-xmile-corpus)
+    target_compile_definitions(test-io PRIVATE
+        QDS_ENABLE_XMILE_CORPUS_TESTS
+        QDS_XMILE_CORPUS_DIR="${CMAKE_SOURCE_DIR}/3rdparty/test-models"
+    )
+endif()
+
+qds_configure_test_target(test-io)
+qds_add_suite_test(io-xmile test-io TestXmileFile)
+qds_add_suite_test(io-mdl test-io TestMdlFile)
+qds_add_suite_test(io-external-data test-io TestExternalData)
+qds_add_suite_test(io-dat-file test-io TestDatFile)
+qds_add_suite_test(io-array-files test-io TestArrayFiles)
+qds_add_suite_test(io-macro-files test-io TestMacroFiles)
+qds_add_suite_test(io-simulation-results test-io TestSimulationResults)
+if(QDS_ENABLE_XMILE_CORPUS_TESTS)
+    qds_add_suite_test(io-xmile-corpus test-io TestXmileCorpus)
 endif()

@@ -153,5 +153,8 @@ void TestDatFile::diagnostics()
 
 } // namespace
 
-QTEST_APPLESS_MAIN(TestDatFile)
+QObject *createTestDatFile()
+{
+    return new TestDatFile;
+}
 #include "TestDatFile.moc"

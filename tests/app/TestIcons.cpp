@@ -23,5 +23,8 @@ private slots:
     }
 };
 
-QTEST_MAIN(TestIcons)
+QObject *createTestIcons()
+{
+    return new TestIcons;
+}
 #include "TestIcons.moc"

@@ -8,7 +8,7 @@
 
 - 标量零/非零分母、XIDZ 回退值和非法参数个数；
 - 数组零/非零分母、左右标量、ArrayValue 输出；
-- `tests/data/safe-division.mdl` 的 PySD 逐时刻输出比对，测试入口为 `test-simulation-results safeDivisionModel`。
+- `tests/data/safe-division.mdl` 的 PySD 逐时刻输出比对，测试入口为 `test-io --suite=TestSimulationResults safeDivisionModel`。
 
 PySD 参考生成工具保留在 `tests/reference/generate_safe_division.py`，依赖本机 PySD 3.14.2。重新生成：
 
@@ -174,7 +174,7 @@ PySD 3.14.2 对 PREVIOUS 和 DELAY 参考替代模型均抛出 `NotImplementedEr
 
 ## COSH / SINH / TANH
 
-三个函数直接复用现有纯函数 elementwise 映射，支持标量和数组，inlineSafe 为 true，不需要 Run 状态或缓存。`tests/data/hyperbolic.mdl` 使用 PySD 3.14.2 生成 `hyperbolic-output.csv`，生成脚本为 `tests/reference/generate_hyperbolic.py`；CTest 入口为 `test-simulation-results hyperbolicModel`。核心测试另覆盖零点、双曲恒等式和 TANH 与 SINH/COSH 的关系，数组测试覆盖全部元素和布局。
+三个函数直接复用现有纯函数 elementwise 映射，支持标量和数组，inlineSafe 为 true，不需要 Run 状态或缓存。`tests/data/hyperbolic.mdl` 使用 PySD 3.14.2 生成 `hyperbolic-output.csv`，生成脚本为 `tests/reference/generate_hyperbolic.py`；CTest 入口为 `test-io --suite=TestSimulationResults hyperbolicModel`。核心测试另覆盖零点、双曲恒等式和 TANH 与 SINH/COSH 的关系，数组测试覆盖全部元素和布局。
 
 Release 两轮命令：
 
@@ -208,7 +208,7 @@ Release 两轮 `profile-builtins.exe 100000 16`：
 
 ## INTEGER / QUANTUM
 
-INTEGER 按公开 [INTEGER](https://www.vensim.com/documentation/fn_integer.html) 文档向零截断，与现有 INT 的向下取整分离。QUANTUM(A,B) 在 B>0 时返回 `B*trunc(A/B)`，B≤0 时返回 A；支持标量/数组和 inlineSafe，无状态。`tests/data/integer-quantum.mdl` 使用 PySD 3.14.2 生成参考序列，脚本为 `tests/reference/generate_integer_quantum.py`，CTest 入口为 `test-simulation-results integerQuantumModel`。
+INTEGER 按公开 [INTEGER](https://www.vensim.com/documentation/fn_integer.html) 文档向零截断，与现有 INT 的向下取整分离。QUANTUM(A,B) 在 B>0 时返回 `B*trunc(A/B)`，B≤0 时返回 A；支持标量/数组和 inlineSafe，无状态。`tests/data/integer-quantum.mdl` 使用 PySD 3.14.2 生成参考序列，脚本为 `tests/reference/generate_integer_quantum.py`，CTest 入口为 `test-io --suite=TestSimulationResults integerQuantumModel`。
 
 两轮 `profile-builtins.exe 100000 16`：
 

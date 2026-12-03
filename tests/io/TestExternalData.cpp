@@ -288,5 +288,8 @@ void TestExternalData::diagnostics()
 
 } // namespace
 
-QTEST_APPLESS_MAIN(TestExternalData)
+QObject *createTestExternalData()
+{
+    return new TestExternalData;
+}
 #include "TestExternalData.moc"

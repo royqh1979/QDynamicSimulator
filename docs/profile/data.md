@@ -70,7 +70,7 @@ MEDIAN 每次形成并排序一个 QVector，复杂度为 O(n log n)；STDV 使�
 
 ## DIRECT 数组与部分 NA 采样
 
-`test-simulation dataVariables` 覆盖部分元素 NA 的 Interpolate/HoldBackward/LookForward、精确点和 Raw；`test-external-data directArraysAndMissingValues` 覆盖 DIRECT 横纵数组及逐元素插值。初版无缺失插值出现约 9–19% 回退，因此建立 [数组插值 NA 检查性能计划](../history/2026-12-03-data-array-interpolate-na-check-done.md)。
+`test-simulation --suite=TestSimulation dataVariables` 覆盖部分元素 NA 的 Interpolate/HoldBackward/LookForward、精确点和 Raw；`test-io --suite=TestExternalData directArraysAndMissingValues` 覆盖 DIRECT 横纵数组及逐元素插值。初版无缺失插值出现约 9–19% 回退，因此建立 [数组插值 NA 检查性能计划](../history/2026-12-03-data-array-interpolate-na-check-done.md)。
 
 最终对照使用 `profile-data.exe 100000`、64 点、16 元素，保留功能前、回归提交和优化候选的交错及反向顺序轮次：
 
@@ -87,7 +87,7 @@ MEDIAN 每次形成并排序一个 QVector，复杂度为 O(n log n)；STDV 使�
 
 ## 数组 AT TIME / BETWEEN TIMES 查询
 
-`test-data-queries arrayAtTimeAndBetweenTimes` 覆盖精确点、缺失点、NA time、部分 NA 数组、三种 between 模式、范围外、空数组序列及 Euler/RK4；其它数组统计继续由 `diagnostics` 验证拒绝。DataQueryNode 保存输入布局，空结果直接构造同布局全 NA 数组，不经过通用 NA 广播。
+`test-simulation --suite=TestDataQueries arrayAtTimeAndBetweenTimes` 覆盖精确点、缺失点、NA time、部分 NA 数组、三种 between 模式、范围外、空数组序列及 Euler/RK4；其它数组统计继续由 `diagnostics` 验证拒绝。DataQueryNode 保存输入布局，空结果直接构造同布局全 NA 数组，不经过通用 NA 广播。
 
 `profile-data.exe 10000` 新增 64 点、16 元素数组直接查询，两轮结果为：
 

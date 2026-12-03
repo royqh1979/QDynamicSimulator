@@ -4,7 +4,7 @@
 
 核心测试覆盖供给为零、充足、部分供给、优先级进入、同优先级比例分配、输入不变性及非法请求/宽度/供给/size。
 
-`test-simulation-results allocateByPriorityModel` 直接执行 SDXorg `allocate_by_priority` 模型，逐时刻、逐元素对照 Vensim DSS 输出，覆盖 0D、1D、2D、3D、4D 和不同批维度。
+`test-io --suite=TestSimulationResults allocateByPriorityModel` 直接执行 SDXorg `allocate_by_priority` 模型，逐时刻、逐元素对照 Vensim DSS 输出，覆盖 0D、1D、2D、3D、4D 和不同批维度。
 
 另运行：
 

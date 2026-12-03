@@ -12,7 +12,7 @@
 python tests/reference/generate_vector_map_lookup.py
 ```
 
-脚本写入 `tests/data/vector-map-lookup-output.csv`，CTest 入口为 `test-simulation-results vectorMapLookupModel`。核心测试另覆盖非整数/越界 offset、输入 COW 不变性、非首元素、非法范围/mode、NA 输入和逐行输出布局；参考模型新增 mode 5/6/8/9 的反解、斜率、外推和 NA。
+脚本写入 `tests/data/vector-map-lookup-output.csv`，CTest 入口为 `test-io --suite=TestSimulationResults vectorMapLookupModel`。核心测试另覆盖非整数/越界 offset、输入 COW 不变性、非首元素、非法范围/mode、NA 输入和逐行输出布局；参考模型新增 mode 5/6/8/9 的反解、斜率、外推和 NA。
 
 ## Profile
 

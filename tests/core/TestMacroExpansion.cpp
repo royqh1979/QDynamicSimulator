@@ -438,5 +438,8 @@ void TestMacroExpansion::recursionRejected()
 
 } // namespace
 
-QTEST_APPLESS_MAIN(TestMacroExpansion)
+QObject *createTestMacroExpansion()
+{
+    return new TestMacroExpansion;
+}
 #include "TestMacroExpansion.moc"
