@@ -308,8 +308,11 @@ void TestArrayEvaluation::arrayFunctions()
     QVERIFY(!evaluate("VECTOR_LOOKUP(A, C, 0, 1, 0)").value);
     QVERIFY(!evaluate("VECTOR_LOOKUP(A[1, *], C, 1, 0, 0)").value);
     QVERIFY(!evaluate("VECTOR_LOOKUP(A[1, *], C, 0, 1, 0.5)").value);
-    for (const int mode : {5, 6, 8, 9, 10})
-        QVERIFY(!evaluate(QStringLiteral("VECTOR_LOOKUP(A[1, *], C, 0, 1, %1)").arg(mode)).value);
+    expectArray(evaluate("VECTOR_LOOKUP(A[1, *], C, 0, 1, 5)"), {"n"}, {2}, {missingValue(), 0.5});
+    expectArray(evaluate("VECTOR_LOOKUP(A[1, *], C, 0, 1, 6)"), {"n"}, {2}, {1.0, missingValue()});
+    expectArray(evaluate("VECTOR_LOOKUP(A[1, *], C, 0, 1, 8)"), {"n"}, {2}, {-0.5, 0.5});
+    expectArray(evaluate("VECTOR_LOOKUP(A[1, *], C, 0, 1, 9)"), {"n"}, {2}, {1.0, 1.0});
+    QVERIFY(!evaluate("VECTOR_LOOKUP(A[1, *], C, 0, 1, 10)").value);
     context.scope.dimensions = {"location", "n"};
 }
 

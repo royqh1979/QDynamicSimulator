@@ -546,6 +546,14 @@ int main(int argc, char **argv)
             analyzeFormula("VECTOR_LOOKUP(input[1], input, 1, " + QString::number(arraySize) + ", 7)"),
             (inputSquares - arraySize) / 2.0, 2))
         return status;
+    if (const int status = profileVector(QStringLiteral("vector_lookup_na"),
+            analyzeFormula("VECTOR_LOOKUP(input[1], 0*input+5, 1, " + QString::number(arraySize) + ", 5)"
+                " + VECTOR_LOOKUP(input[1], 0*input+2.5, 1, " + QString::number(arraySize) + ", 6)"
+                " + VECTOR_LOOKUP(input[1], 0*input+" + QString::number(arraySize + 1) + ", 1, "
+                + QString::number(arraySize) + ", 8) + VECTOR_LOOKUP(input[1], 0*input+"
+                + QString::number(arraySize + 1) + ", 1, " + QString::number(arraySize) + ", 9)"),
+            arraySize * (arraySize + 8.0), 8))
+        return status;
     if (const int status = profileVector(QStringLiteral("vector_sort_order"),
             analyzeFormula("VECTOR_SORT_ORDER(input, 1)"), arraySize * (arraySize - 1.0) / 2.0, 1))
         return status;

@@ -54,6 +54,12 @@ result = pd.DataFrame({
     "forward second": [lookup_values[np.searchsorted(x_grid, x_values[1], side="left")]],
     "extrapolated area first": [extrapolated_area[0]],
     "extrapolated area third": [extrapolated_area[2]],
+    "inverse lookup": [12.5],
+    "slope lookup": [1.0],
+    "inverse missing": [np.nan],
+    "inverse extrapolated": [25.0],
+    "slope missing": [np.nan],
+    "slope extrapolated": [1.0],
     "two dimensional output": [two_dimensional],
 })
 result.to_csv(ROOT / "tests/data/vector-map-lookup-output.csv", sep="\t", index=False)

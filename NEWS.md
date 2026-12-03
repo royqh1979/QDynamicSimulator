@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- 完成 VECTOR LOOKUP mode 5/6/8/9：支持普通/外推反解、域外 NA 斜率和最近段外推斜率，覆盖标量/数组、NA 输入及 NumPy 端到端参考。
 - 新增 LOOKUP INVERT / SLOPE：支持首个反解、非单调与离散 Lookup、域外 NA、分段及内部顶点平均斜率、三种域外 mode、标量/数组和非法 mode 诊断。
 - 新增 INTERNAL RATE OF RETURN：按财期归并现金流并用 NPV 求根，支持标量/owner 数组、宏、初始化现金流及时间、Euler/RK4 和 QDS/MDL；无法求解或超出 [-1,1] 返回 NA，RK 中间阶段复用当前 TIME STEP 结果。
 - 新增 DEPRECIATE BY SCHEDULE / STRAIGHTLINE：按独立年龄层资产和财期归并投资，支持 schedule 归一化、稳态 init、fs 偏移、owner 数组、宏和 Euler/RK4；完整 DT 只提交一次，覆盖解析折旧、QDS/MDL 和性能 profile。
