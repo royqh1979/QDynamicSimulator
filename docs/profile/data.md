@@ -20,7 +20,7 @@ profile-data.exe 10000
 | raw | 0.06680 | 6.680 | 0 | 0 |
 | array_interpolate | 0.85295 | 85.295 | 14766 | 590640 |
 
-标量 interpolate 的一次 24 字节分配来自结果输出流，不是 Data 热路径。数组插值仅在需要产生新数组时分配，精确样本读取不复制底层数组；没有额外 NA 预扫描或逐次 DataSeries 深拷贝。
+标量 interpolate 的一次 24 字节分配来自结果输出流，不是 Data 热路径。数组插值仅在需要产生新数组时分配，精确样本读取不复制底层数组，也不逐次深拷贝 DataSeries。DIRECT 数组支持后，无缺失插值会检查相邻锚点是否含 NA；只有含 NA 时才进入逐元素有效样本查找，相关成本见末节。
 
 ## 派生 DataCompiler
 
@@ -67,3 +67,20 @@ MEDIAN 每次形成并排序一个 QVector，复杂度为 O(n log n)；STDV 使�
 | 16 元素数组 Euler | 2322.650 | 2343.890 | +0.91% |
 
 所有 checksum 一致，基础标量/数组 INTEG 没有超过 3% 的回退。派生 DataCompiler 的三轮结果为 1369.307、1361.278、1360.991 ms/10000 次，checksum 均为 8320，分配计数均为 4100000；本功能没有修改其普通派生算法，不用早期系统负载不同的轮次宣称编译收益。
+
+## DIRECT 数组与部分 NA 采样
+
+`test-simulation dataVariables` 覆盖部分元素 NA 的 Interpolate/HoldBackward/LookForward、精确点和 Raw；`test-external-data directArraysAndMissingValues` 覆盖 DIRECT 横纵数组及逐元素插值。初版无缺失插值出现约 9–19% 回退，因此建立 [数组插值 NA 检查性能计划](../history/2026-12-03-data-array-interpolate-na-check-done.md)。
+
+最终对照使用 `profile-data.exe 100000`、64 点、16 元素，保留功能前、回归提交和优化候选的交错及反向顺序轮次：
+
+| 实现 | 总耗时中位数 ms/100000 次 | ns/次中位数 | 相对功能前 |
+| --- | ---: | ---: | ---: |
+| 功能前 master | 8.6592 | 86.592 | — |
+| `ded70d3` 锚点预扫描 | 10.2602 | 102.602 | +18.49% |
+| 单次遍历检查候选 | 9.9432 | 99.432 | +14.83% |
+| DataSeries 不可变缺失元数据 | 8.9421 | 89.421 | +3.27% |
+
+最终版在 DataSeries 创建时确定 `hasMissingArrayElements`；无缺失序列进入原始插值实现，含缺失序列才使用检查版插值和逐元素锚点查找。最终比回归提交降低约 12.8%，反向顺序两轮与功能前的差约 0.5–2.0%。所有轮次 checksum 均为 645.5992，分配均为 147660 次/5906400 字节；残余约 3.3% 不再用局部改动追逐。
+
+最终 Release 与 Debug 均构建 `all-test-targets`，CTest 各 31/31 通过；`git diff --check` 通过。

@@ -118,15 +118,8 @@ private:
             addIssue(owner, issue.message, "invalid-data-formula", issue.span);
         if (!formula.root())
             return formula.issues().isEmpty();
-        if (isExternalDataFormula(formula)) {
-            const auto *element = dynamic_cast<const ModelElement *>(m_document.find(owner));
-            if (element && !element->dimensions().isEmpty()) {
-                addIssue(owner, "External Data arrays are not supported", "unsupported-external-data-array",
-                    formula.root()->span());
-                return false;
-            }
+        if (isExternalDataFormula(formula))
             return true;
-        }
         QSet<EntityId> dependencies;
         return collectNode(formula.root(), formula.root(), owner, dependencies);
     }
@@ -251,6 +244,24 @@ private:
         return true;
     }
 
+    bool validExternalSeries(const DataVariable &owner, const DataSeries &series) const
+    {
+        const QVector<std::size_t> shape = shapeFor(owner);
+        for (const Value &value : series.values()) {
+            if (const auto *scalar = std::get_if<double>(&value)) {
+                if (isMissingValue(*scalar))
+                    continue;
+                if (!owner.dimensions().isEmpty())
+                    return false;
+                continue;
+            }
+            const ArrayValue &array = std::get<ArrayValue>(value);
+            if (owner.dimensions().isEmpty() || array.dimensions() != owner.dimensions() || array.shape() != shape)
+                return false;
+        }
+        return true;
+    }
+
     bool visit(EntityId id)
     {
         const int mark = m_marks.value(id, 0);
@@ -271,7 +282,13 @@ private:
                 addIssue(id, "External Data was not loaded", "missing-external-data", data->formula().root()->span());
                 return false;
             }
-            m_result.series.insert(id, m_externalSeries->value(id));
+            const DataSeries series = m_externalSeries->value(id);
+            if (!validExternalSeries(*data, series)) {
+                addIssue(id, "External Data layout does not match the Data variable", "invalid-external-data-layout",
+                    data->formula().root()->span());
+                return false;
+            }
+            m_result.series.insert(id, series);
         } else if (!data->formula().root() && data->elementEquations().empty()) {
             m_result.series.insert(id, data->rawSeries());
         } else {

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- GET DIRECT DATA 新增多维数组加载：按声明下标顺序在 Time 轴的另一方向展开，支持横纵时间轴、部分元素 NA 和逐元素 Data 插值/端点取数。
 - 明确 SHIFT IF TRUE 的 NA 边界：运行参数和实际移动的目标区间在状态发布前拒绝 NA，未选中的目标元素不受影响。
 - 明确 CachedValue 的 NA 边界：SAMPLE IF TRUE 在写入缓存前拒绝 NA 条件；INITIAL、REINITIAL、PREVIOUS 以及 SAMPLE IF TRUE 的输入和初始值继续原样缓存 NA。
 - 明确 Queue/Conveyor/DelayBatch 的 NA 输入边界：流量、初始量、财期/队列参数和 quant 不再把 NA 写入状态；QUEUE AGE IN RANGE 的 NA 上下界继续表示开放区间。

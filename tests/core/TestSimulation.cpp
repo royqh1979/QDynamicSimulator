@@ -2379,6 +2379,7 @@ void TestSimulation::dataVariables()
 {
     const auto series = DataSeries::create({0.0, 1.0, 2.0}, {10.0, 20.0, 40.0});
     QVERIFY(series);
+    QVERIFY(!series->hasMissingArrayElements());
     QVERIFY(!DataSeries::create({0.0, 0.0}, {1.0, 2.0}));
     QVERIFY(!DataSeries::create({0.0}, {}));
     QVERIFY(!DataSeries::create({std::numeric_limits<double>::infinity()}, {1.0}));
@@ -2392,6 +2393,22 @@ void TestSimulation::dataVariables()
     QCOMPARE(sampleData(*series, DataInterpolationMode::HoldBackward, -1.0), Value(10.0));
     QCOMPARE(sampleData(*series, DataInterpolationMode::LookForward, 3.0), Value(40.0));
     QCOMPARE(sampleData(*series, DataInterpolationMode::Raw, -1.0), Value(missingValue()));
+
+    const auto partialArrays = DataSeries::create({0.0, 1.0, 2.0}, {
+        Value(ArrayValue {{"n"}, {2}, {missingValue(), 10.0}}),
+        Value(ArrayValue {{"n"}, {2}, {2.0, missingValue()}}),
+        Value(ArrayValue {{"n"}, {2}, {4.0, 40.0}})});
+    QVERIFY(partialArrays);
+    QVERIFY(partialArrays->hasMissingArrayElements());
+    QCOMPARE(sampleData(*partialArrays, DataInterpolationMode::Interpolate, 0.5),
+        Value(ArrayValue {{"n"}, {2}, {2.0, 17.5}}));
+    QCOMPARE(sampleData(*partialArrays, DataInterpolationMode::HoldBackward, 0.5),
+        Value(ArrayValue {{"n"}, {2}, {2.0, 10.0}}));
+    QCOMPARE(sampleData(*partialArrays, DataInterpolationMode::LookForward, 0.5),
+        Value(ArrayValue {{"n"}, {2}, {2.0, 40.0}}));
+    QCOMPARE(sampleData(*partialArrays, DataInterpolationMode::Interpolate, 1.0),
+        Value(ArrayValue {{"n"}, {2}, {2.0, missingValue()}}));
+    QCOMPARE(sampleData(*partialArrays, DataInterpolationMode::Raw, 0.5), Value(missingValue()));
 
     Document emptyDocument;
     const EntityId emptyInput = emptyDocument.createVariable(ElementKind::Data);
