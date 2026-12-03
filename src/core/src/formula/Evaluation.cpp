@@ -2123,6 +2123,8 @@ private:
             const auto selected = conditionView.at(flat);
             if (!selected)
                 return failure(&node, "Invalid SAMPLE IF TRUE condition");
+            if (isMissingValue(*selected))
+                return failure(&node, "NA is not supported as a SAMPLE IF TRUE condition");
             if (truth(*selected)) {
                 needInput = true;
             } else if (!m_context.cachedValueInitialized->at(plan.base + flat)) {

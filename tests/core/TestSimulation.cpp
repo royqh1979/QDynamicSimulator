@@ -164,6 +164,7 @@ private slots:
     void lookupSimulation();
     void lookupOperations();
     void stateNaBoundaries();
+    void cachedValueNaBoundaries();
     void timeFunctionBoundaries();
     void randomFunctionsReproducibility();
     void randomFunctionDistributionsAndErrors();
@@ -1602,6 +1603,101 @@ void TestSimulation::stateNaBoundaries()
     QCOMPARE(cachedRun.status(), SimulationRunStatus::Completed);
     QVERIFY(isMissingValue(cachedRun.series("cached_initial").back()));
     QVERIFY(isMissingValue(cachedRun.series("previous_value").back()));
+}
+
+void TestSimulation::cachedValueNaBoundaries()
+{
+    Document cached;
+    const auto add = [&cached](const QString &name, const QString &equation) {
+        const EntityId id = cached.createVariable(ElementKind::Variable);
+        cached.rename(id, name);
+        cached.setEquation(id, equation);
+    };
+    add("cached_initial", "INITIAL(:NA:)");
+    add("cached_reinitial", "REINITIAL(:NA:)");
+    add("input", "IF TIME = 0 THEN :NA: ELSE 2");
+    add("sampled_input", "sample_if_true(1,input,0)");
+    add("sampled_initial", "sample_if_true(0,1,:NA:)");
+    add("previous_input", "PREVIOUS(input,:NA:)");
+    cached.setSimulationSettings({0.0, 2.0, 1.0, 1.0});
+    const SimulationRun cachedRun = runModel(cached);
+    QCOMPARE(cachedRun.status(), SimulationRunStatus::Completed);
+    for (const QString &name : {QStringLiteral("cached_initial"), QStringLiteral("cached_reinitial"),
+             QStringLiteral("sampled_initial")}) {
+        const QVector<double> values = cachedRun.series(name);
+        QCOMPARE(values.size(), 3);
+        for (const double value : values)
+            QVERIFY(isMissingValue(value));
+    }
+    const QVector<double> sampled = cachedRun.series("sampled_input");
+    QCOMPARE(sampled.size(), 3);
+    QVERIFY(isMissingValue(sampled[0]));
+    QCOMPARE(sampled[1], 2.0);
+    QCOMPARE(sampled[2], 2.0);
+    const QVector<double> previous = cachedRun.series("previous_input");
+    QCOMPARE(previous.size(), 3);
+    QVERIFY(isMissingValue(previous[0]));
+    QVERIFY(isMissingValue(previous[1]));
+    QCOMPARE(previous[2], 2.0);
+
+    Document arrays;
+    arrays.defineDimension("N", 2);
+    const auto addArray = [&arrays](const QString &name, const QString &equation) {
+        const EntityId id = arrays.createVariable(ElementKind::Variable);
+        arrays.rename(id, name);
+        arrays.setDimensions(id, {"N"});
+        arrays.setEquation(id, equation);
+    };
+    addArray("input", "2,:NA:");
+    addArray("initial_values", "3,:NA:");
+    addArray("sampled", "sample_if_true(1,input,0)");
+    addArray("initialized", "sample_if_true(0,1,initial_values)");
+    arrays.setSimulationSettings({0.0, 0.0, 1.0, 1.0});
+    const SimulationRun arrayRun = runModel(arrays);
+    QCOMPARE(arrayRun.status(), SimulationRunStatus::Completed);
+    const QVector<ArrayValue> sampledArrays = arrayRun.arraySeries("sampled");
+    const QVector<ArrayValue> initializedArrays = arrayRun.arraySeries("initialized");
+    QCOMPARE(sampledArrays.size(), 1);
+    QCOMPARE(initializedArrays.size(), 1);
+    QCOMPARE(sampledArrays.front().values()[0], 2.0);
+    QVERIFY(isMissingValue(sampledArrays.front().values()[1]));
+    QCOMPARE(initializedArrays.front().values()[0], 3.0);
+    QVERIFY(isMissingValue(initializedArrays.front().values()[1]));
+
+    const QString conditionError = QStringLiteral("NA is not supported as a SAMPLE IF TRUE condition");
+    for (const IntegrationMethod method : {IntegrationMethod::Euler, IntegrationMethod::RungeKutta4}) {
+        Document scalar;
+        const EntityId condition = scalar.createVariable(ElementKind::Variable);
+        scalar.rename(condition, "condition");
+        scalar.setEquation(condition, "IF TIME = 0 THEN 0 ELSE :NA:");
+        const EntityId output = scalar.createVariable(ElementKind::Variable);
+        scalar.rename(output, "output");
+        scalar.setEquation(output, "sample_if_true(condition,TIME + 1,7)");
+        scalar.setSimulationSettings({0.0, 2.0, 1.0, 1.0, method});
+        const SimulationRun scalarRun = runModel(scalar);
+        QCOMPARE(scalarRun.status(), SimulationRunStatus::Failed);
+        QCOMPARE(scalarRun.times(), (QVector<double> {0.0}));
+        QCOMPARE(scalarRun.series("output"), (QVector<double> {7.0}));
+        QVERIFY(!scalarRun.issues().isEmpty());
+        QVERIFY(scalarRun.issues().back().message.contains(conditionError));
+
+        Document array;
+        array.defineDimension("N", 2);
+        const EntityId arrayCondition = array.createVariable(ElementKind::Variable);
+        array.rename(arrayCondition, "condition");
+        array.setDimensions(arrayCondition, {"N"});
+        array.setEquation(arrayCondition, "0,:NA:");
+        const EntityId arrayOutput = array.createVariable(ElementKind::Variable);
+        array.rename(arrayOutput, "output");
+        array.setDimensions(arrayOutput, {"N"});
+        array.setEquation(arrayOutput, "sample_if_true(condition,1,7)");
+        array.setSimulationSettings({0.0, 1.0, 1.0, 1.0, method});
+        const SimulationRun failedArrayRun = runModel(array);
+        QCOMPARE(failedArrayRun.status(), SimulationRunStatus::Failed);
+        QVERIFY(failedArrayRun.times().isEmpty());
+        QVERIFY(!failedArrayRun.issues().isEmpty());
+        QVERIFY(failedArrayRun.issues().back().message.contains(conditionError));
+    }
 }
 
 void TestSimulation::timeFunctionBoundaries()
