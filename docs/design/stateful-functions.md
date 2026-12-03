@@ -43,6 +43,8 @@ InitialNode 已迁移到 CachedValueNode，不保留 DelayKind::Initial 或另�
 
 TIME SHIFT 不属于此类，见 DataSeries。
 
+Delay 的 input、delay time、初始值和阶数参数只接受非 NA 的有限数值。NA 不参与物料/信息历史或斜率运算，遇到时在状态写入前明确失败；普通 NaN/Inf 继续沿用原错误通道。
+
 ## 4. IntegratedState：显式积分状态
 
 代表：
@@ -56,7 +58,7 @@ DEPRECIATE BY SCHEDULE/STRAIGHTLINE 使用独立 `DepreciationNode/Plan`，不�
 
 INTERNAL RATE OF RETURN 使用独立 `IrrNode/Plan`，按财期保存现金流历史并求 NPV 根；无法求解或超出 [-1,1] 返回 NA。每个 TIME STEP 当前点求根一次，RK 中间阶段复用输出缓存，完整 DT 才归并历史。详见 [财期现金流设计](internal-rate-of-return.md)。
 
-这些函数有独立的状态初值和推进规则，不是“返回缓存”或“读取历史”。INTEG/INTEGR、FORCST/FORECAST、TREND 和 NPV/NPVE 已实现，使用 IntegratedStateNode/Plan，不塞进 DelayPlan，也不复用 CachedValue。IntegratedState 与 Delay 的区别在于它不按延迟语义读取历史输入，而是定义并推进自身积分状态。NPV/NPVE 不调用通用积分器，accum 和 df 只在完整 DT 递推一次。
+这些函数有独立的状态初值和推进规则，不是“返回缓存”或“读取历史”。INTEG/INTEGR、FORCST/FORECAST、TREND 和 NPV/NPVE 已实现，使用 IntegratedStateNode/Plan，不塞进 DelayPlan，也不复用 CachedValue。IntegratedState 与 Delay 的区别在于它不按延迟语义读取历史输入，而是定义并推进自身积分状态。NPV/NPVE 不调用通用积分器，accum 和 df 只在完整 DT 递推一次。所有参与初值、速率、平均时间、horizon、折现或现金流运算的 NA 输入均明确拒绝，不作为普通大数进入状态；INITIAL/PREVIOUS 等纯缓存协议仍可原样保存 NA。
 
 INTEG 必须作为整个右端公式，initial 只进入初始化依赖，rate 只进入运行期依赖；其输出在运行期拓扑中与 Stock 一样作为状态断开。FORCST/TREND 各自推进内部 AV，输出仍保留当前 input 的代数依赖。Stock 与 INTEG 共用 integratedValue/weightedRate 数值内核，StockFlows 继续负责端点净速率，不维护两套 Euler/RK4 公式。
 

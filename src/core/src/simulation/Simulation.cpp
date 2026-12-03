@@ -1994,12 +1994,14 @@ std::optional<ModelIssue> advanceNetPresentValues(const SimulationFormulaRuntime
             const double stream = state.inputs[slot];
             const double factor = state.discountFactors[slot];
             if (!std::isfinite(stream) || !std::isfinite(*discount) || !std::isfinite(factor)
+                || isMissingValue(stream) || isMissingValue(*discount) || isMissingValue(factor)
                 || 1.0 + *discount * actualDt == 0.0)
                 return ModelIssue {plan.owner, IssueSeverity::Error, "Invalid NPV stream or discount rate",
                     "simulation-evaluation", plan.call->span()};
             state.values[slot] += stream * factor * actualDt;
             state.discountFactors[slot] = factor / (1.0 + *discount * actualDt);
-            if (!std::isfinite(state.values[slot]) || !std::isfinite(state.discountFactors[slot]))
+            if (!std::isfinite(state.values[slot]) || !std::isfinite(state.discountFactors[slot])
+                || isMissingValue(state.values[slot]) || isMissingValue(state.discountFactors[slot]))
                 return ModelIssue {plan.owner, IssueSeverity::Error, "NPV produced a non-finite state",
                     "non-finite-simulation-value", plan.call->span()};
         }
@@ -2120,6 +2122,11 @@ IntegratedRateResult integratedRates(const SimulationFormulaRuntime &runtime,
                     return result;
                 }
                 rate = *value;
+                if (!std::isfinite(rate) || isMissingValue(rate)) {
+                    result.issue = {plan.owner, IssueSeverity::Error, "Invalid integrated state rate",
+                        "simulation-evaluation", plan.call->span()};
+                    return result;
+                }
             } else {
                 rate = (context.integratedStateInputs->at(slot) - context.integratedStateValues->at(slot))
                     / context.integratedStateAverageTimes->at(slot);

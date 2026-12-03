@@ -163,6 +163,7 @@ private slots:
     void lookupDefinitions();
     void lookupSimulation();
     void lookupOperations();
+    void stateNaBoundaries();
     void timeFunctionBoundaries();
     void randomFunctionsReproducibility();
     void randomFunctionDistributionsAndErrors();
@@ -1534,6 +1535,73 @@ void TestSimulation::lookupOperations()
     const EntityId modeOutput = invalidMode.createVariable(ElementKind::Variable);
     invalidMode.setEquation(modeOutput, "lookup_slope(Lookup1, 0.5, 2)");
     QCOMPARE(runModel(invalidMode).status(), SimulationRunStatus::Failed);
+}
+
+void TestSimulation::stateNaBoundaries()
+{
+    const QVector<QString> equations {
+        QStringLiteral("DELAY1(:NA:,1)"), QStringLiteral("DELAY1(1,:NA:)"), QStringLiteral("DELAY1(1,1,:NA:)"),
+        QStringLiteral("INTEG(:NA:,0)"), QStringLiteral("INTEG(1,:NA:)"),
+        QStringLiteral("FORECAST(:NA:,1,1)"), QStringLiteral("FORECAST(1,:NA:,1)"),
+        QStringLiteral("FORECAST(1,1,:NA:)"), QStringLiteral("TREND(:NA:,1,0)"),
+        QStringLiteral("TREND(1,:NA:,0)"), QStringLiteral("TREND(1,1,:NA:)"),
+        QStringLiteral("NPV(:NA:,0.1,0,1)"), QStringLiteral("NPV(1,:NA:,0,1)"),
+        QStringLiteral("NPV(1,0.1,:NA:,1)"), QStringLiteral("NPV(1,0.1,0,:NA:)"),
+        QStringLiteral("NPVE(1,:NA:,0,1)")
+    };
+    for (const QString &equation : equations) {
+        Document document;
+        const EntityId output = document.createVariable(ElementKind::Variable);
+        document.rename(output, "output");
+        document.setEquation(output, equation);
+        document.setSimulationSettings({0.0, 1.0, 1.0, 1.0});
+        const SimulationCompileResult compiled = compileSimulation(document);
+        QVERIFY2(compiled.plan, qPrintable(equation));
+        QCOMPARE(SimulationRunner(*compiled.plan).run().status(), SimulationRunStatus::Failed);
+    }
+
+    Document order;
+    const EntityId orderInput = order.createVariable(ElementKind::Variable);
+    order.rename(orderInput, "order_input");
+    order.setEquation(orderInput, ":NA:");
+    const EntityId orderOutput = order.createVariable(ElementKind::Variable);
+    order.rename(orderOutput, "output");
+    order.setEquation(orderOutput, "DELAY_N(1,1,0,order_input)");
+    order.setSimulationSettings({0.0, 1.0, 1.0, 1.0});
+    const SimulationCompileResult orderCompiled = compileSimulation(order);
+    QVERIFY(!orderCompiled.plan);
+    QVERIFY(!orderCompiled.issues.isEmpty());
+
+    Document array;
+    array.defineDimension("N", 2);
+    const EntityId input = array.createVariable(ElementKind::Variable);
+    array.rename(input, "input");
+    array.setDimensions(input, {"N"});
+    array.setEquation(input, "1,:NA:");
+    const EntityId output = array.createVariable(ElementKind::Variable);
+    array.rename(output, "output");
+    array.setDimensions(output, {"N"});
+    array.setEquation(output, "DELAY1(input,1)");
+    array.setSimulationSettings({0.0, 1.0, 1.0, 1.0});
+    const SimulationCompileResult arrayCompiled = compileSimulation(array);
+    QVERIFY(arrayCompiled.plan);
+    QCOMPARE(SimulationRunner(*arrayCompiled.plan).run().status(), SimulationRunStatus::Failed);
+
+    Document cached;
+    const EntityId initial = cached.createVariable(ElementKind::Variable);
+    cached.rename(initial, "cached_initial");
+    cached.setEquation(initial, "INITIAL(:NA:)");
+    const EntityId cachedInput = cached.createVariable(ElementKind::Variable);
+    cached.rename(cachedInput, "input");
+    cached.setEquation(cachedInput, "IF TIME = 0 THEN :NA: ELSE 1");
+    const EntityId previous = cached.createVariable(ElementKind::Variable);
+    cached.rename(previous, "previous_value");
+    cached.setEquation(previous, "PREVIOUS(input,0)");
+    cached.setSimulationSettings({0.0, 1.0, 1.0, 1.0});
+    const SimulationRun cachedRun = runModel(cached);
+    QCOMPARE(cachedRun.status(), SimulationRunStatus::Completed);
+    QVERIFY(isMissingValue(cachedRun.series("cached_initial").back()));
+    QVERIFY(isMissingValue(cachedRun.series("previous_value").back()));
 }
 
 void TestSimulation::timeFunctionBoundaries()

@@ -457,6 +457,11 @@ std::size_t delayCapacity(const DelayPlan &plan)
         ? std::size_t(DelayPlan::maximumOrder) : std::size_t(std::max(1, plan.order));
 }
 
+bool finiteStateValue(double value)
+{
+    return std::isfinite(value) && !isMissingValue(value);
+}
+
 EvaluationResult success(Value value)
 {
     return {std::move(value), {}, {}};
@@ -2401,12 +2406,12 @@ private:
             const std::size_t slot = plan.base + flat;
             const auto inputItem = inputView->at(flat);
             const auto factorItem = factorView->at(flat);
-            if (!inputItem || !factorItem || !std::isfinite(*inputItem) || !std::isfinite(*factorItem))
+            if (!inputItem || !factorItem || !finiteStateValue(*inputItem) || !finiteStateValue(*factorItem))
                 return failure(&node, "Invalid NPV stream or factor");
             if (!m_context.integratedStateInitialized->at(slot)) {
                 const auto initialItem = initialView->at(flat);
                 const auto rateItem = rateView->at(flat);
-                if (!initialItem || !rateItem || !std::isfinite(*initialItem) || !std::isfinite(*rateItem)
+                if (!initialItem || !rateItem || !finiteStateValue(*initialItem) || !finiteStateValue(*rateItem)
                     || 1.0 + *rateItem * m_context.dt == 0.0)
                     return failure(&node, "Invalid NPV initial value or discount rate");
                 (*m_context.integratedStateValues)[slot] = *initialItem;
@@ -2417,7 +2422,7 @@ private:
             (*m_context.integratedStateInputs)[slot] = *inputItem;
             const double output = (m_context.integratedStateValues->at(slot)
                 + *inputItem * m_context.integratedStateDiscountFactors->at(slot) * m_context.dt) * *factorItem;
-            if (!std::isfinite(output))
+            if (!finiteStateValue(output))
                 return failure(&node, "NPV produced a non-finite value");
             if (singleValue)
                 singleOutput = output;
@@ -2514,7 +2519,7 @@ private:
             if (kind == IntegratedStateKind::Integral) {
                 if (!m_context.integratedStateInitialized->at(slot)) {
                     const auto value = initialView->at(flat);
-                    if (!value)
+                    if (!value || !finiteStateValue(*value))
                         return failure(&node, "Invalid integrated state initial value");
                     (*m_context.integratedStateValues)[slot] = *value;
                     (*m_context.integratedStateInitialized)[slot] = true;
@@ -2523,7 +2528,7 @@ private:
             } else {
                 const auto inputItem = inputView->at(flat);
                 const auto averageItem = averageTimeView->at(flat);
-                if (!inputItem || !averageItem)
+                if (!inputItem || !averageItem || !finiteStateValue(*inputItem) || !finiteStateValue(*averageItem))
                     return failure(&node, "Invalid integrated state parameters");
                 const double currentInput = *inputItem;
                 const double currentAverageTime = *averageItem;
@@ -2533,7 +2538,7 @@ private:
                     double value = currentInput;
                     if (kind == IntegratedStateKind::Trend) {
                         const auto initialTrend = parameterView->at(flat);
-                        if (!initialTrend)
+                        if (!initialTrend || !finiteStateValue(*initialTrend))
                             return failure(&node, "Invalid initial trend");
                         value = currentInput / (1.0 + *initialTrend * currentAverageTime);
                     }
@@ -2546,7 +2551,7 @@ private:
                         output = currentInput;
                     } else {
                         const auto horizon = parameterView->at(flat);
-                        if (!horizon)
+                        if (!horizon || !finiteStateValue(*horizon))
                             return failure(&node, "Invalid forecast horizon");
                         output = currentInput * (1.0 + integratedRatio(currentInput - average, currentAverageTime * average)
                             * *horizon);
@@ -3214,7 +3219,7 @@ private:
                 }
             }
             const auto output = delayOutputValue(plan, flat, timeValue);
-            if (!output || !std::isfinite(*output))
+            if (!output || !finiteStateValue(*output))
                 return failure(&node, "Invalid delay state or parameters");
             if (const auto issue = writeDelayPipeline(node, plan, pipelineTarget, flat))
                 return *issue;
@@ -3237,14 +3242,14 @@ private:
             timeValue = m_context.delayCurrentTimes->at(plan.base + (currentOrder - 1) * plan.count
                 + m_context.scope.elementIndex);
         }
-        if (!std::isfinite(inputValue) || !std::isfinite(timeValue) || !std::isfinite(initialValue))
+        if (!finiteStateValue(inputValue) || !finiteStateValue(timeValue) || !finiteStateValue(initialValue))
             return std::nullopt;
         if (plan.kind == DelayKind::Fixed)
             timeValue = std::max(timeValue, m_context.dt);
         if (timeValue <= 0.0)
             return std::nullopt;
         if (plan.initializeOrder && m_context.delayOrders->at(orderSlot) == 0) {
-            if (!std::isfinite(orderValue) || orderValue < 1.0 || orderValue > DelayPlan::maximumOrder)
+            if (!finiteStateValue(orderValue) || orderValue < 1.0 || orderValue > DelayPlan::maximumOrder)
                 return std::nullopt;
             int order = static_cast<int>(orderValue);
             while (order > 0 && order * m_context.dt > minimumTime)
