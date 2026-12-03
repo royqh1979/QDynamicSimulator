@@ -2249,7 +2249,8 @@ std::optional<ModelIssue> advanceArrayShifts(const QVector<ArrayShiftPlan> &plan
             if (!invalValue)
                 return issue;
             if (!std::isfinite(*conditionValue) || !std::isfinite(*sizeValue) || !std::isfinite(*accumValue)
-                || !std::isfinite(*invalValue))
+                || !std::isfinite(*invalValue) || isMissingValue(*conditionValue) || isMissingValue(*sizeValue)
+                || isMissingValue(*accumValue) || isMissingValue(*invalValue))
                 return ModelIssue {plan.owner, IssueSeverity::Error, "Invalid SHIFT IF TRUE runtime parameters",
                     "simulation-evaluation", plan.call->span()};
             outputs[plan.base + flat] = 0.0;
@@ -2287,9 +2288,15 @@ std::optional<ModelIssue> advanceArrayShifts(const QVector<ArrayShiftPlan> &plan
                 return ModelIssue {plan.owner, IssueSeverity::Error, "SHIFT IF TRUE size exceeds the rightmost dimension",
                     "invalid-array-shift-size", plan.call->argument(2)->span()};
             start += first;
+            const std::size_t end = start + count;
+            const QVector<double> &currentTargetValues = std::as_const(*target).values();
+            for (std::size_t index = start; index < end; ++index) {
+                if (isMissingValue(currentTargetValues[index]))
+                    return ModelIssue {plan.owner, IssueSeverity::Error, "SHIFT IF TRUE target contains NA",
+                        "simulation-evaluation", plan.call->argument(0)->span()};
+            }
             if (!editable)
                 editable = &target->values();
-            const std::size_t end = start + count;
             const double removed = (*editable)[end - 1];
             const bool accumulate = *accumValue != 0.0;
             for (std::size_t index = end; index-- > start + 1;) {

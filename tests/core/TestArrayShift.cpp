@@ -1,4 +1,5 @@
 #include <core/Document.h>
+#include <core/MissingValue.h>
 #include <core/simulation/Simulation.h>
 #include <io/DocumentFile.h>
 
@@ -56,6 +57,7 @@ private slots:
     void multidimensionalAndReorderedOutput();
     void integratedTargetAndNestedMacros();
     void dependencyMetadata();
+    void naBoundaries();
     void diagnostics();
 };
 
@@ -213,6 +215,90 @@ void TestArrayShift::dependencyMetadata()
     QVERIFY(!signature->dependency.requiresSplitScheduling);
     for (std::size_t position = 0; position < 5; ++position)
         QCOMPARE(signature->dependency.arguments[position].phase, FunctionArgumentPhase::Commit);
+}
+
+void TestArrayShift::naBoundaries()
+{
+    const QVector<QString> invalidParameters {
+        QStringLiteral("SHIFT_IF_TRUE(population, :NA:, 3, 0, 0)"),
+        QStringLiteral("SHIFT_IF_TRUE(population, 1, :NA:, 0, 0)"),
+        QStringLiteral("SHIFT_IF_TRUE(population, 1, 3, :NA:, 0)"),
+        QStringLiteral("SHIFT_IF_TRUE(population, 1, 3, 0, :NA:)")
+    };
+    for (const IntegrationMethod method : {IntegrationMethod::Euler, IntegrationMethod::RungeKutta4}) {
+        for (const QString &equation : invalidParameters) {
+            Document invalid;
+            QVERIFY(invalid.defineDimension("A", 3));
+            addStock(invalid, "population", "1, 2, 3", {"A"});
+            add(invalid, "removed", equation);
+            invalid.setSimulationSettings({0.0, 1.0, 1.0, 1.0, method});
+            const SimulationRun run = runModel(invalid);
+            QCOMPARE(run.status(), SimulationRunStatus::Failed);
+            QCOMPARE(run.times(), (QVector<double> {0.0}));
+            QCOMPARE(run.series("removed"), (QVector<double> {0.0}));
+            QCOMPARE(run.arraySeries("population").at(0).values(), (QVector<double> {1.0, 2.0, 3.0}));
+            QVERIFY(!run.issues().isEmpty());
+            QVERIFY(run.issues().back().message.contains(QStringLiteral("Invalid SHIFT IF TRUE runtime parameters")));
+        }
+
+        Document array;
+        QVERIFY(array.defineDimension("G", 2));
+        QVERIFY(array.defineDimension("A", 3));
+        addStock(array, "population", "1", {"G", "A"});
+        const EntityId condition = add(array, "condition", "1, :NA:");
+        array.setDimensions(condition, {"G"});
+        const EntityId removed = add(array, "removed", "SHIFT_IF_TRUE(population, condition, 3, 0, 0)");
+        array.setDimensions(removed, {"G"});
+        array.setSimulationSettings({0.0, 1.0, 1.0, 1.0, method});
+        const SimulationRun arrayRun = runModel(array);
+        QCOMPARE(arrayRun.status(), SimulationRunStatus::Failed);
+        QCOMPARE(arrayRun.times(), (QVector<double> {0.0}));
+        QCOMPARE(arrayRun.arraySeries("removed").at(0).values(), (QVector<double> {0.0, 0.0}));
+        QCOMPARE(arrayRun.arraySeries("population").size(), 1);
+    }
+
+    Document target;
+    QVERIFY(target.defineDimension("A", 4));
+    addStock(target, "population", "1, 2, :NA:, 4", {"A"});
+    add(target, "removed", "SHIFT_IF_TRUE(population, 1, 4, 0, 9)");
+    target.setSimulationSettings({0.0, 1.0, 1.0, 1.0});
+    const SimulationRun targetRun = runModel(target);
+    QCOMPARE(targetRun.status(), SimulationRunStatus::Failed);
+    QCOMPARE(targetRun.times(), (QVector<double> {0.0}));
+    const QVector<double> targetInitial = targetRun.arraySeries("population").at(0).values();
+    QCOMPARE(targetInitial.size(), 4);
+    QCOMPARE(targetInitial[0], 1.0);
+    QCOMPARE(targetInitial[1], 2.0);
+    QVERIFY(isMissingValue(targetInitial[2]));
+    QCOMPARE(targetInitial[3], 4.0);
+    QVERIFY(!targetRun.issues().isEmpty());
+    QVERIFY(targetRun.issues().back().message.contains(QStringLiteral("SHIFT IF TRUE target contains NA")));
+
+    Document unselected;
+    QVERIFY(unselected.defineDimension("A", 4));
+    addStock(unselected, "population", "1, 2, :NA:, 4", {"A"});
+    add(unselected, "removed", "SHIFT_IF_TRUE(population[1], 1, 2, 0, 9)");
+    unselected.setSimulationSettings({0.0, 1.0, 1.0, 1.0});
+    const SimulationRun unselectedRun = runModel(unselected);
+    QCOMPARE(unselectedRun.status(), SimulationRunStatus::Completed);
+    QCOMPARE(unselectedRun.series("removed"), (QVector<double> {0.0, 2.0}));
+    const QVector<double> unselectedValues = unselectedRun.arraySeries("population").at(1).values();
+    QCOMPARE(unselectedValues.size(), 4);
+    QCOMPARE(unselectedValues[0], 9.0);
+    QCOMPARE(unselectedValues[1], 1.0);
+    QVERIFY(isMissingValue(unselectedValues[2]));
+    QCOMPARE(unselectedValues[3], 4.0);
+
+    Document subscript;
+    QVERIFY(subscript.defineDimension("A", 3));
+    addStock(subscript, "population", "1, 2, 3", {"A"});
+    add(subscript, "position", ":NA:");
+    add(subscript, "removed", "SHIFT_IF_TRUE(population[position], 1, 3, 0, 0)");
+    subscript.setSimulationSettings({0.0, 1.0, 1.0, 1.0});
+    const SimulationRun subscriptRun = runModel(subscript);
+    QCOMPARE(subscriptRun.status(), SimulationRunStatus::Failed);
+    QCOMPARE(subscriptRun.times(), (QVector<double> {0.0}));
+    QCOMPARE(subscriptRun.arraySeries("population").at(0).values(), (QVector<double> {1.0, 2.0, 3.0}));
 }
 
 void TestArrayShift::diagnostics()
