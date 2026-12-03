@@ -163,6 +163,9 @@ void TestConveyor::diagnostics()
     }
 }
 
-QTEST_APPLESS_MAIN(TestConveyor)
+QObject *createTestConveyor()
+{
+    return new TestConveyor;
+}
 
 #include "TestConveyor.moc"

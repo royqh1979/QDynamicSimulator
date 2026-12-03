@@ -78,4 +78,4 @@ gprof 文件：`R:/gprof-delay-current/material_n.txt`、`R:/gprof-delay-baselin
 
 最终分配次数与基线一致。数组场景：Material 基线 461.1241 ms、融合 468.6770 ms；Information 基线 384.9158 ms、融合 386.1154 ms。普通 Delay 主要回退已明显缩小，反馈协议未通过合并改变顺序。
 
-`test-dependency-analysis` 增加普通单 Delay 合并、反馈不合并、多/嵌套不合并、无 Delay 跳过和初始化专用 Delay 检查，13/13 通过。Release 后 Debug 全量均为 19/19。当前不再进行第二轮性能优化，等待用户审核。
+`test-formula --suite=TestDependencyAnalysis` 增加普通单 Delay 合并、反馈不合并、多/嵌套不合并、无 Delay 跳过和初始化专用 Delay 检查，13/13 通过。Release 后 Debug 全量均为 19/19。当前不再进行第二轮性能优化，等待用户审核。

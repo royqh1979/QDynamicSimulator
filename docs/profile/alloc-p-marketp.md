@@ -10,7 +10,7 @@
 python tests/reference/generate_alloc_p_marketp.py
 ```
 
-脚本使用 NumPy 和 SciPy `brentq` 生成 `tests/data/alloc-p-marketp-output.csv`。CTest 入口为 `test-simulation-results allocPMarketPModel`。
+脚本使用 NumPy 和 SciPy `brentq` 生成 `tests/data/alloc-p-marketp-output.csv`。CTest 入口为 `test-io --suite=TestSimulationResults allocPMarketPModel`。
 
 ## Profile
 

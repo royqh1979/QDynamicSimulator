@@ -209,5 +209,8 @@ void TestIrr::diagnosticsAndPersistence()
 
 } // namespace
 
-QTEST_APPLESS_MAIN(TestIrr)
+QObject *createTestIrr()
+{
+    return new TestIrr;
+}
 #include "TestIrr.moc"

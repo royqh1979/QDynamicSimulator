@@ -53,8 +53,8 @@ profile-find-zero.exe 100 1000
 
 ## 正确性覆盖
 
-`test-find-zero` 覆盖标量线性/非线性/平方残差、三维市场、前置批次、n 子集、正负 skip、缩放、独立多组、宏展开、method 0/1、Euler/RK4、短末步、多 Run 隔离、非收敛、奇异 Jacobian、非法参数/布局、NA、取消、非根部、Stock、显式元素、组内配置、多 owner、嵌套/随机诊断及 MDL 导入。
+`test-state-functions --suite=TestFindZero` 覆盖标量线性/非线性/平方残差、三维市场、前置批次、n 子集、正负 skip、缩放、独立多组、宏展开、method 0/1、Euler/RK4、短末步、多 Run 隔离、非收敛、奇异 Jacobian、非法参数/布局、NA、取消、非根部、Stock、显式元素、组内配置、多 owner、嵌套/随机诊断及 MDL 导入。
 
-数值参考均为解析根，不宣称存在官方逐次输出或 PySD 实现。普通 `test-simultaneous` 全量通过，验证 SCC 调度泛化没有改变既有 SIMULTANEOUS 行为。
+数值参考均为解析根，不宣称存在官方逐次输出或 PySD 实现。普通 `test-state-functions --suite=TestSimultaneous` 全量通过，验证 SCC 调度泛化没有改变既有 SIMULTANEOUS 行为。
 
 最终 Release 与 Debug 均构建 `all-test-targets`，CTest 各 29/29 通过；`git diff --check` 通过。临时基线 worktree 和构建目录已清理，标准 Release/Debug 构建目录保留。

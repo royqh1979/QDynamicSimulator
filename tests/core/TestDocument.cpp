@@ -518,5 +518,8 @@ void TestDocument::validation()
     QVERIFY(!validateDocument(document).empty());
 }
 
-QTEST_APPLESS_MAIN(TestDocument)
+QObject *createTestDocument()
+{
+    return new TestDocument;
+}
 #include "TestDocument.moc"

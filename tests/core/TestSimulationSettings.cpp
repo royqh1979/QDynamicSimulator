@@ -84,5 +84,8 @@ void TestSimulationSettings::documentLifecycle()
 
 } // namespace
 
-QTEST_APPLESS_MAIN(TestSimulationSettings)
+QObject *createTestSimulationSettings()
+{
+    return new TestSimulationSettings;
+}
 #include "TestSimulationSettings.moc"

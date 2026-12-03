@@ -28,7 +28,7 @@ RK4 调用约为 Euler 四倍，但求根、NPV 求值、采样和滚动次数�
 
 ## 正确性与基础对照
 
-`test-irr` 覆盖单期 0.2、两期 0.1、负收益、零收益、全零/单符号/超范围 NA、owner 数组、宏、Euler/RK4、fisc 小于 DT、初始化后参数固定、多 Run、QDS、MDL 和非根部/非法财期。
+`test-state-functions --suite=TestIrr` 覆盖单期 0.2、两期 0.1、负收益、零收益、全零/单符号/超范围 NA、owner 数组、宏、Euler/RK4、fisc 小于 DT、初始化后参数固定、多 Run、QDS、MDL 和非根部/非法财期。
 
 预期值使用解析 NPV 根并重新代入验证；没有宣称存在官方输出文件或 PySD 实现。多根不扫描，与设计的端点括区边界一致。
 

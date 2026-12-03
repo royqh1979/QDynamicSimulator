@@ -690,5 +690,8 @@ void TestSimulationResults::staticMacroStatesModel()
 
 } // namespace
 
-QTEST_APPLESS_MAIN(TestSimulationResults)
+QObject *createTestSimulationResults()
+{
+    return new TestSimulationResults;
+}
 #include "TestSimulationResults.moc"

@@ -228,7 +228,7 @@ CMake 使用 `qt5_create_translation` 更新 TS 并生成 QM，再通过 RCC 内
 
 `simulation_session` 覆盖不可变 XML 副本、编译、QThread Worker、结果交付和命名 Run 覆盖；每个 Run 有两个样本。1000 次会话共交付 2000 个样本，总耗时 1892.76 ms，每会话 1892.76 μs。该值包含调度和事件处理，不与 Core 的纯积分 self-time 混合。
 
-取消、重置、析构和文档替换的线程生命周期由 `test-simulation-controller` 验证。一次本机 Editor profile 出现系统剪贴板占用警告，但进程退出码和全部校验通过；该警告不属于模拟会话指标。
+取消、重置、析构和文档替换的线程生命周期由 `test-app --suite=TestSimulationController` 验证。一次本机 Editor profile 出现系统剪贴板占用警告，但进程退出码和全部校验通过；该警告不属于模拟会话指标。
 
 `simulation_settings_dialog` 独立构建设置对话框、将 DT 从 0.25 改为 0.5、检查 SAVEPER 联动并接受。1000 次总耗时 3171.97 ms，每次 3171.97 μs。该指标只覆盖设置 Widget，不包含 Worker 或积分。
 

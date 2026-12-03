@@ -12,7 +12,7 @@
 python tests/reference/generate_vector_order.py
 ```
 
-输出为 `tests/data/vector-order-output.csv`，生成的 `tests/data/vector-order.py` 保留。CTest 入口为 `test-simulation-results vectorOrderModel`。SDXorg 原始 `vector_order` 模型的 GET DIRECT DATA 和维度映射没有在本轮冒充支持。
+输出为 `tests/data/vector-order-output.csv`，生成的 `tests/data/vector-order.py` 保留。CTest 入口为 `test-io --suite=TestSimulationResults vectorOrderModel`。SDXorg 原始 `vector_order` 模型的 GET DIRECT DATA 和维度映射没有在本轮冒充支持。
 
 ## Profile
 

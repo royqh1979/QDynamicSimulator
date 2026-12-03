@@ -389,5 +389,8 @@ void TestFindZero::mdlImport()
 
 } // namespace
 
-QTEST_APPLESS_MAIN(TestFindZero)
+QObject *createTestFindZero()
+{
+    return new TestFindZero;
+}
 #include "TestFindZero.moc"

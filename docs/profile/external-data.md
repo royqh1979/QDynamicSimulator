@@ -37,7 +37,7 @@ checksum 均保持一致，没有超过 3% 的稳定回退。原始输出为 `/r
 
 ## 正确性门禁
 
-专项 `test-external-data` 覆盖横向/纵向、CSV 引号和转义、TAB、BOM、非法 UTF-8、空值 NA、路径、格式、重复时间、同文件去重、取消、QDS、旧 Plan/历史 Run 隔离和 SimulationController 目录传递。VDF、Excel、普通字符串公式和未审计的数组统计查询明确拒绝；DIRECT 多维数组及数组 AT TIME/BETWEEN TIMES 由独立专项覆盖。
+专项 `test-io --suite=TestExternalData` 覆盖横向/纵向、CSV 引号和转义、TAB、BOM、非法 UTF-8、空值 NA、路径、格式、重复时间、同文件去重、取消、QDS、旧 Plan/历史 Run 隔离和 SimulationController 目录传递。VDF、Excel、普通字符串公式和未审计的数组统计查询明确拒绝；DIRECT 多维数组及数组 AT TIME/BETWEEN TIMES 由独立专项覆盖。
 
 最终 Release 后 Debug 的 all-test-targets 与 CTest 均为 26/26 通过。此前 Release 的 Windows 剪贴板占用曾使既有 `pngExportAndClipboard` 失败，环境恢复后未经修改即通过，不计为本功能回归。
 

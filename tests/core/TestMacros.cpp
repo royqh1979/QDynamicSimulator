@@ -350,5 +350,8 @@ void TestMacros::recursionRejectionAndModification()
 
 } // namespace
 
-QTEST_APPLESS_MAIN(TestMacros)
+QObject *createTestMacros()
+{
+    return new TestMacros;
+}
 #include "TestMacros.moc"

@@ -367,5 +367,8 @@ void TestSimulationController::documentAndControllerDestruction()
 
 } // namespace
 
-QTEST_MAIN(TestSimulationController)
+QObject *createTestSimulationController()
+{
+    return new TestSimulationController;
+}
 #include "TestSimulationController.moc"

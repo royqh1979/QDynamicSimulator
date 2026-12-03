@@ -12,7 +12,7 @@ INVERT MATRIX 对最后两个 n×n 维度执行 Eigen `FullPivLU` 可逆性判�
 python tests/reference/generate_invert_matrix.py
 ```
 
-PySD 3.14.2 实际运行模型，生成脚本同时使用 NumPy `linalg.inv` 独立验证每组逆矩阵，再保存 `tests/data/invert-matrix-output.csv`。生成的 `tests/data/invert-matrix.py` 保留，CTest 入口为 `test-simulation-results invertMatrixModel`。
+PySD 3.14.2 实际运行模型，生成脚本同时使用 NumPy `linalg.inv` 独立验证每组逆矩阵，再保存 `tests/data/invert-matrix-output.csv`。生成的 `tests/data/invert-matrix.py` 保留，CTest 入口为 `test-io --suite=TestSimulationResults invertMatrixModel`。
 
 ## Profile
 

@@ -65,11 +65,11 @@
 
 ### 5.2 测试与性能
 
-- 测试使用 Qt Test，CTest 接入根目录构建。
+- 测试使用 Qt Test，CTest 接入根目录构建。现有测试按领域组织为 `test-core`、`test-formula`、`test-simulation`、`test-state-functions`、`test-io`、`test-app`；CTest 保持按测试类分项，直接诊断可用 `test-simulation --suite=TestSimulation dataVariables` 这类入口加 `--suite` 和可选测试函数参数。未来敏感性分析使用独立 `test-sensitivity`，不并入仿真入口。
 - 任何新增功能必须同时提供完整单元测试和可重复运行的性能 profile；覆盖正常路径、边界、错误、撤销/重做（如适用）及持久化（如适用），未经测试和 profile 验证不得视为完成。
 - 完整回归必须先 Release 后 Debug，分别构建 `all-test-targets` 并执行 `ctest --output-on-failure`；两种构建均通过才算完成。
 - 修改 XMILE 导入功能时，除常规回归外必须显式开启 `QDS_ENABLE_XMILE_CORPUS_TESTS`，使用 `3rdparty/test-models` 全量 XMILE 语料验证；该选项默认 OFF，不得用跳过列表掩盖回归。
-- 测试按被测组件职责放入对应目录和测试目标，不得因链接方便混放。
+- 测试按被测组件职责放入对应目录和领域测试目标，不得因链接方便混放，也不得退回一个测试类一个可执行文件。
 - 调试形成的有效验证场景必须保留为正式断言，不得修完后删除。
 - 不得因测试不符合当前实现或预设而丢弃场景；先判断是否存在新合法场景或实现 bug。夹具错误只能修正错误部分，并保留原场景或增加等价回归测试。
 - 直接运行 Qt Test 诊断问题时必须设置 `QT_FORCE_STDERR_LOGGING=1`，GUI 测试根据实际插件可用性选择 `QT_QPA_PLATFORM` 并设置合适字体目录；不得只保存结果文件而忽略 stderr 中的 qDebug/qWarning。静态 Qt 若仅提供 windows 插件，不得强制 offscreen。

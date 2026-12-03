@@ -2943,5 +2943,8 @@ void TestSimulation::cancellationAndRuntimeFailure()
 
 } // namespace
 
-QTEST_APPLESS_MAIN(TestSimulation)
+QObject *createTestSimulation()
+{
+    return new TestSimulation;
+}
 #include "TestSimulation.moc"

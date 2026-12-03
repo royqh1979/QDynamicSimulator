@@ -663,5 +663,8 @@ void TestXmileFile::missingFile()
     QVERIFY(!error.isEmpty());
 }
 
-QTEST_APPLESS_MAIN(TestXmileFile)
+QObject *createTestXmileFile()
+{
+    return new TestXmileFile;
+}
 #include "TestXmileFile.moc"

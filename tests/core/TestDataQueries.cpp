@@ -336,5 +336,8 @@ void TestDataQueries::diagnostics()
 
 } // namespace
 
-QTEST_APPLESS_MAIN(TestDataQueries)
+QObject *createTestDataQueries()
+{
+    return new TestDataQueries;
+}
 #include "TestDataQueries.moc"

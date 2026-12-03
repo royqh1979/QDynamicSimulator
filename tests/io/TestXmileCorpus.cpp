@@ -149,5 +149,8 @@ private slots:
     }
 };
 
-QTEST_APPLESS_MAIN(TestXmileCorpus)
+QObject *createTestXmileCorpus()
+{
+    return new TestXmileCorpus;
+}
 #include "TestXmileCorpus.moc"

@@ -256,5 +256,8 @@ void TestFormula::functionIdentities()
 
 } // namespace
 
-QTEST_MAIN(TestFormula)
+QObject *createTestFormula()
+{
+    return new TestFormula;
+}
 #include "TestFormula.moc"

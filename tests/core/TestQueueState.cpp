@@ -224,6 +224,9 @@ void TestQueueState::persistence()
     QCOMPARE(run.series("oldest"), (QVector<double> {4.0, 3.0}));
 }
 
-QTEST_APPLESS_MAIN(TestQueueState)
+QObject *createTestQueueState()
+{
+    return new TestQueueState;
+}
 
 #include "TestQueueState.moc"

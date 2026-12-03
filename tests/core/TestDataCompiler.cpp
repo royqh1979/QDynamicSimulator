@@ -208,5 +208,8 @@ void TestDataCompiler::diagnostics()
 
 } // namespace
 
-QTEST_APPLESS_MAIN(TestDataCompiler)
+QObject *createTestDataCompiler()
+{
+    return new TestDataCompiler;
+}
 #include "TestDataCompiler.moc"
