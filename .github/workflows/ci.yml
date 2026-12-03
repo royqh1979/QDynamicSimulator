@@ -18,6 +18,7 @@ jobs:
       - uses: jurplel/install-qt-action@v4
         with:
           version: '5.15.2'
+          modules: 'qtcharts qtsvg'
           cache: true
       - name: Configure
         run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
