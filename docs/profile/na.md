@@ -90,3 +90,20 @@ NA 等值场景 `na_equality` 的候选耗时为 3.2122 ms（16 元素）和 2.8
 命令分别为 `profile-queue-state.exe 100 1000 16`、`profile-conveyor.exe 100 1000 16` 和 `profile-delay-batch.exe 100 1000 16`。数组、RK4 与 Euler checksum 均保持，未观察到异常回退。
 
 最终 Release 与 Debug 均构建 `all-test-targets`，CTest 各 31/31 通过；`git diff --check` 通过。
+
+## CachedValue NA 边界
+
+`test-simulation cachedValueNaBoundaries` 覆盖 INITIAL、REINITIAL、PREVIOUS 和 SAMPLE IF TRUE 的 NA 输入/初始值保留，以及标量、数组、Euler/RK4 的 NA 条件失败和已完成历史前缀。条件检查复用 SAMPLE IF TRUE 原有写入前扫描，不增加条件、input 或 initial 的求值次数。
+
+无 NA Release profile 使用 `profile-builtins.exe 10000 16`；基线为生产代码修改前同分支工作区，候选连续运行两轮：
+
+| 场景 | 基线 ms | 候选第 1 轮 ms | 候选第 2 轮 ms | checksum |
+| --- | ---: | ---: | ---: | --- |
+| sample_hold_scalar | 0.4782 | 0.4371 | 0.4435 | -1 |
+| sample_update_scalar | 0.7275 | 0.6771 | 0.6408 | 3 |
+| sample_hold_array | 7.8010 | 7.0349 | 7.0098 | -16 |
+| sample_update_array | 13.3223 | 12.2185 | 12.0941 | 48 |
+
+标量条件读取每轮均为 10000 次，数组为 160000 次；update 的 input 读取分别保持 10000/160000 次，hold 的 input 读取保持 0，initial 均无运行期重复读取。所有 checksum 与基线一致，两轮未见异常回退。
+
+最终 Release 与 Debug 均构建 `all-test-targets`，CTest 各 31/31 通过；`git diff --check` 通过。

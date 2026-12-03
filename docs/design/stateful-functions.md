@@ -27,6 +27,8 @@
 
 依赖阶段与执行求值一致：INITIAL/REINITIAL 的 input 仅属于 Initialization；PREVIOUS 的 input 仅属于 Commit，保留在 Causes 但不进入 Scheduling；SAMPLE IF TRUE 的 condition/input 保留当前代数依赖，initial 仅属于 Initialization。统一规格见 [状态函数依赖审计与静态执行图设计](stateful-dependencies.md)。
 
+INITIAL/REINITIAL 的 input、PREVIOUS 的 input/initial，以及 SAMPLE IF TRUE 的 input/initial 都按纯缓存协议原样保存 NA。SAMPLE IF TRUE 的 condition 必须可解释为布尔值，NA 条件在求值 input/initial 和写入任何当前调用缓存前明确失败；数组条件在首个写入循环前完成当前调用范围的检查，不得把哨兵的非零值当成真。
+
 InitialNode 已迁移到 CachedValueNode，不保留 DelayKind::Initial 或另一套平行状态。CachedValueState 与 DelayState 分离。CompiledFormula 登记 Initial/Previous 调用点，分别用于初始化补齐和整步推进；指针只指向同一 CompiledFormula 自持有的稳定节点。
 
 ## 3. Delay：历史与延迟推进
