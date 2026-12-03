@@ -14,7 +14,7 @@ For a system dynamics tool, this idea means helping users understand the structu
 
 - Stock-and-flow diagram editing with variables, clouds, comments, causal arrows, and flow valves.
 - Undo/redo, clipboard operations, alignment, routing, inline editing, property panels, and model diagnostics.
-- Native `.qds` documents, uncompressed XMILE 1.1 import/export, and MDL model import.
+- Native `.qds` documents, uncompressed XMILE 1.1 import/export, and import of compatible `.mdl` model files.
 - Scalar and array models with Euler and Runge–Kutta 4 integration.
 - Named simulation runs, result tables, multi-run charts, causal inspection, and run comparison.
 - Built-in functions for time inputs, random distributions, lookups, arrays, delays, queues, and iterative simultaneous equations.

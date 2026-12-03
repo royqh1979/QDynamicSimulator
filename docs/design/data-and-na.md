@@ -6,12 +6,12 @@
 
 本设计只覆盖 Data 和 NA，不展开 SIMULTANEOUS、FIND ZERO、恢复运行或 REINITIAL。外部文件加载和 GET DATA/GET DIRECT 等函数属于下一阶段，但本文规定其需要接入的核心边界。
 
-依据为本地 Vensim CHM：
+依据为公开在线文档：
 
-- `na.htm`：`:NA:` 是特殊数值 `-2^109`，可测试数据是否存在；图表忽略或跨点显示，表格显示为 `—`。
-- `ref_variable_types.htm`：Data 是独立变量类型；可使用空方程表示原始数据，或 `:=` 表示派生数据，只能依赖其它 Data 和常量。
-- `dataequations.htm`：Interpolate、Hold Backward、Look Forward、Raw 四种模型取数方式。
-- `fn_time_shift.htm`、`fn_cumulate.htm`、`fn_x_if_missing.htm`、`fn_lookup_invert.htm`、`fn_lookup_slope.htm` 及对应 FunctionExamples。
+- [:NA:](https://www.vensim.com/documentation/na.html)：`:NA:` 是特殊数值 `-2^109`，可测试数据是否存在；图表忽略或跨点显示，表格显示为 `—`。
+- [Variable Types](https://www.vensim.com/documentation/ref_variable_types.html)：Data 是独立变量类型；可使用空方程表示原始数据，或 `:=` 表示派生数据，只能依赖其它 Data 和常量。
+- [Data Equations](https://www.vensim.com/documentation/dataequations.html)：Interpolate、Hold Backward、Look Forward、Raw 四种模型取数方式。
+- [TIME SHIFT](https://www.vensim.com/documentation/fn_time_shift.html)、[CUMULATE](https://www.vensim.com/documentation/fn_cumulate.html)、[X IF MISSING](https://www.vensim.com/documentation/fn_x_if_missing.html)、[LOOKUP INVERT](https://www.vensim.com/documentation/fn_lookup_invert.html)、[LOOKUP SLOPE](https://www.vensim.com/documentation/fn_lookup_slope.html)。
 
 XMILE 1.1 只有 stock/flow/aux，没有标准 DataVariable、原始时间序列或上述取数策略。QDS 必须完整保存这些语义，XMILE 映射不得把 Data 悄悄当成普通 Auxiliary 而宣称无损。
 
@@ -116,7 +116,7 @@ Plan 中的 DataDefinition 保存不可变 DataSeries 和取数策略。模型�
 | LookForward | 使用 `sampleTime >= t` 的最近有效值 | 与 Interpolate 相同，使用最近有效端点 |
 | Raw | 只有存在有效样本的精确时间点返回该值，其余为 NA | NA |
 
-`dataequations.htm` 明确三种非 RAW 方式在原始范围外一致，因此首个有效样本之前统一使用首值，最后有效样本之后统一使用末值，不做外推；实现以官方 FunctionExamples 复核该端点行为。
+[Data Equations](https://www.vensim.com/documentation/dataequations.html) 明确三种非 RAW 方式在原始范围外一致，因此首个有效样本之前统一使用首值，最后有效样本之后统一使用末值，不做外推；实现以公开协议复核该端点行为。
 
 首版使用不可变序列上的二分查找，不在 Run 中保存隐藏游标。只有 profile 证明查找是热点后，才能增加按阶段复用的游标，并保证 RK 回退、多个 Run 和取消不会读错。
 
@@ -173,7 +173,7 @@ ExecutionScheduler：只调度普通初始化/运行期任务
 - `TIME SHIFT(data, shift)`：仅用于整个 Data 方程，data 是单一 Data 引用，shift 是数值/常量。正 shift 让当前时间看到未来，即 `output(t)=input(t+shift)`；样本时间轴相应左移。
 - `CUMULATE(data)`：按有效数据点做纯累加，不乘时间间隔，保留对应时间点。
 - `CUMULATEF(data)`：只在最后有效数据点保留最终累加值，其余时间为 NA。
-- CUMULATE 跳过无效点并保留有效点的累计值；CUMULATEF 只让最后有效输入点携带最终累计值，其余点为 NA。官方 FunctionExamples 只有 CUMULATE.mdl 而没有输出文件，因此 NA 场景使用明确的独立序列验证，不宣称存在外部输出参考。
+- CUMULATE 跳过无效点并保留有效点的累计值；CUMULATEF 只让最后有效输入点携带最终累计值，其余点为 NA。公开资料没有 CUMULATE 数值输出，因此 NA 场景使用明确的独立序列验证，不宣称存在外部输出参考。
 
 这些函数生成新的 DataSeries，不创建 Delay、CachedValue 或 SimulationRun 状态。
 

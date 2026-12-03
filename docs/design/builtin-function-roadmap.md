@@ -2,9 +2,9 @@
 
 ## 1. 范围与审计口径
 
-本文是当前功能计划，不进入 history。审计依据为当前 `Function.cpp` 注册表、实际仿真限制、XMILE 1.1 第 3.5/3.7 节、本地 Vensim FunctionExamples 和固定 SDXorg 模型。
+本文是当前功能计划，不进入 history。审计依据为当前 `Function.cpp` 注册表、实际仿真限制、XMILE 1.1 第 3.5/3.7 节、公开函数文档和固定 SDXorg 模型。
 
-“已实现”必须同时满足签名、编译绑定、实际求值和参考结果验证；仅可解析或存在 FunctionId 不算实现。Vensim 扩展函数数量很多，以下列出当前已识别缺口，不把本地示例目录冒充完整 Vensim 函数全集。
+“已实现”必须同时满足签名、编译绑定、实际求值和参考结果验证；仅可解析或存在 FunctionId 不算实现。Vensim 扩展函数数量很多，以下列出当前已识别缺口，不声称这是完整函数全集。
 
 当前已经实现并验证：基础数学与逻辑、IF、TIME/DT/STARTTIME/STOPTIME、STEP/PULSE/PULSE TRAIN/RAMP、RANDOM/NORMAL/LOGNORMAL/POISSON/EXPRND、LookupDefinition、SUM/MEAN/STDDEV/SIZE/RANK、常见 DELAY/SMOOTH 及 Fixed/DELAYP、INITIAL/REINITIAL/SAMPLE IF TRUE/PREVIOUS、INTEG/FORCST/TREND，以及宏静态展开。
 
@@ -71,12 +71,12 @@
 
 ### 2.6 资料不足的暂缓项
 
-完成范围不是 Summary List of Functions 全表，而是官方协议足够明确、能够建立可信验证的函数。以下条目虽有函数说明页，但当前缺少可复核的具体算法或参考输出，不凭名称和示意猜测实现：
+完成范围不是完整函数清单，而是官方协议足够明确、能够建立可信验证的函数。以下条目虽有函数说明页，但当前缺少可复核的具体算法或参考输出，不凭名称和示意猜测实现：
 
 | 函数 | 暂缓原因 |
 | --- | --- |
 | DELAY INFORMATION | 只有保持/丢弃信息的文字原则和 SS1/SS2 示意，缺少无歧义的离散采样与初始化规则；示例正确性在官方论坛存在争议，且 Not PLE/PLE Plus、PySD 无实现。 |
-| DELAY MATERIAL | 可变延迟管道的合并、missval 和提交顺序缺少可复核细节及本机参考实现；Not PLE/PLE Plus，不能由 DELAY N 名称直接推导。 |
+| DELAY MATERIAL | 可变延迟管道的合并、missval 和提交顺序缺少可复核细节及独立参考；Not PLE/PLE Plus，不能由 DELAY N 名称直接推导。 |
 | DELAY PROFILE | 虽有响应 profile 和初始增长说明，但时间网格、初始分布及 Euler/RK4 细节缺少参考实现和序列，Not PLE/PLE Plus。 |
 | DERIVN | 仅定义 N 阶导数，未给出差分格式、初始化、历史深度和 RK 阶段规则，PySD 无实现。 |
 | SINTEG | 量化、上下限、阈值和 NA 的组合顺序及 RK 规则资料不足，PLE/PySD 均无实现。 |
@@ -89,7 +89,7 @@ FIND ZERO、SIMULTANEOUS、财务状态、外部 Data/NA、Reality Check、GAME/
 
 ### 阶段 0：协议与参考输入固化
 
-1. 为即将实施的函数保存官方说明、参数表、初始化/RK 规则和本地参考模型。
+1. 为即将实施的函数记录公开官方说明、参数表、初始化/RK 规则和可入库的参考模型。
 2. 核对 PySD 是否支持；不支持时使用 Vensim 输出或明确协议黄金结果，不伪造外部验证。
 3. 在注册表中明确签名、FunctionStateKind 和 inlineSafe；不提前增加空壳 NodeType。
 4. 固定 SDXorg `active_initial`、`active_initial_circular`、`vector_select`、`vector_order`、`with_lookup`、`allocate_by_priority`、`elm_count` 等可用场景。

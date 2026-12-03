@@ -190,7 +190,7 @@ result = [6,6,6]
 
 PySD 3.14.2 对 `Total(2)` 的翻译将实参保存为 `{"x": lambda: 2}`，宏内部直接执行 `sum(x(), dim=[])`，只在 `result[N]` 外层将宏返回包装成 N 数组，没有把 N 传播给 x。其标量 SUM 自身抛出 `AttributeError: 'int' object has no attribute 'dims'`，因此不能把 PySD 当作该 SUM 数值已经运行通过的证明；但生成代码明确证明其参数维度规则。另一个 `Identity(2)` 宏在同一参考实现中实际运行得到 `result[N]=[2,2,2]`，验证最终结果广播位置。
 
-Vensim 下载文档 `docs/references/vensim/mdl-format.md:256` 说明宏形参定义不能带下标、调用时可使用 subscripted values；`:334-363` 展示宏主/内部变量按调用处形成，但没有规定标量实参先继承 LHS 维度。当前行为没有参考依据。
+MDL 宏协议说明宏形参定义不能带下标、调用时可使用 subscripted values；宏主/内部变量按调用处形成，但没有规定标量实参先继承 LHS 维度。当前行为没有参考依据。
 
 ### 对内联设计的影响
 

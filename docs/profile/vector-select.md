@@ -2,7 +2,7 @@
 
 ## 协议与验证
 
-本地 Vensim CHM `fn_vector_select.htm` 定义 0–10 数值动作和 0–3 错误动作。PySD 3.14.2 的 `vector_select` 实现还确认 action 5 实际为 `expression ^ selection`，与 CHM 文字顺序相反；本实现采用该实际行为。
+[VECTOR SELECT](https://www.vensim.com/documentation/fn_vector_select.html) 公开文档定义 0–10 数值动作和 0–3 错误动作。PySD 3.14.2 的 `vector_select` 实现还确认 action 5 实际为 `expression ^ selection`，与文档文字顺序相反；本实现采用该实际行为。
 
 核心测试覆盖全部动作、无选中/多选中错误、缺失值、压缩、扩展、输入 COW 不变性，以及“一个参数的输出维与另一个参数的同名归约维相互独立”。SubscriptNode 的 reduction 标记在 Parser、宏展开、Compiler 和 Optimizer 间保留，不新增 FormulaNodeKind。
 

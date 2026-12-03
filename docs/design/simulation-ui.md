@@ -6,7 +6,7 @@
 
 当前 Core 已提供 SimulationSettings、SimulationPlan、同步 SimulationRunner 和不可变 SimulationRun。本设计覆盖建模到运行的完整工作流、命名结果、Workbench Variable、折线图和数据表。命名多 Run 与叠加比较属于基本结果管理；数组、参数扫描、批量实验和蒙特卡洛仍不提前混入首批实现。
 
-参考资料为用户提供的 Vensim Rabbit 建模/分析教程，原文摘录用本地 gitignore 目录 `docs/references/vensim/` 保存。Vensim 的单击建模方式仅作流程参考，不覆盖本项目已经确定的拖放元素和左键拖拽连线交互。
+单击建模方式仅作流程参考，不覆盖本项目已经确定的拖放元素和左键拖拽连线交互。
 
 目标流程：
 

@@ -14,15 +14,14 @@
 
 暂不覆盖 GET VDF/DIRECT CONSTANTS、LOOKUPS、SUBSCRIPT、GET XLS DATA、TIME BASE、间接 `?Tag` 文件引用和 String Variable。这些不是实现 DATA 后自然免费获得的能力，必须分别审查返回值和参数协议。
 
-依据为用户提供的本地 Vensim CHM 解包页面及 FunctionExamples：
+依据为公开在线函数文档：
 
-- `fn_get_data_at_time.htm`、`fn_get_data_between_times.htm`；
-- `fn_get_data_first_time/last_time/total_points.htm`；
-- `fn_get_data_min/max/mean/median/stdv.htm`；
-- `fn_get_vdf_data.htm`、`fn_get_direct_data.htm`；
-- `GET DATA AT TIME.mdl`、`GET DATA BETWEEN TIMES.mdl`、`GET DATA stats.mdl`、`GET VDF CONSTANTS DATA LOOKUPS.mdl`、`GET DIRECT DATA.mdl` 及配套输入文件。
+- [GET DATA AT TIME](https://www.vensim.com/documentation/fn_get_data_at_time.html)、[GET DATA BETWEEN TIMES](https://www.vensim.com/documentation/fn_get_data_between_times.html)；
+- [GET DATA FIRST TIME](https://www.vensim.com/documentation/fn_get_data_first_time.html)、[LAST TIME](https://www.vensim.com/documentation/fn_get_data_last_time.html)、[TOTAL POINTS](https://www.vensim.com/documentation/fn_get_data_total_points.html)；
+- [GET DATA MIN](https://www.vensim.com/documentation/fn_get_data_min.html)、[MAX](https://www.vensim.com/documentation/fn_get_data_max.html)、[MEAN](https://www.vensim.com/documentation/fn_get_data_mean.html)、[MEDIAN](https://www.vensim.com/documentation/fn_get_data_median.html)、[STDV](https://www.vensim.com/documentation/fn_get_data_stdv.html)；
+- [GET VDF DATA](https://www.vensim.com/documentation/fn_get_vdf_data.html)、[GET DIRECT DATA](https://www.vensim.com/documentation/fn_get_direct_data.html)。
 
-这些函数在当前 PLE 版本中不可用，样例目录没有相应数值输出文件。样例可证明语法和场景，不能凭空充当数值黄金结果。MEDIAN 页面正文误写为 “mean”，其实现必须以中位数语义为准，并用独立序列验证；不能照抄该正文。
+这些函数在当前 PLE 版本中不可用，也没有相应数值输出文件。语法和场景说明不能凭空充当数值黄金结果。MEDIAN 页面正文误写为 “mean”，其实现必须以中位数语义为准，并用独立序列验证；不能照抄该正文。
 
 ## 2. 编译期一次性加载，不做运行期 I/O
 
@@ -217,7 +216,7 @@ DataQueryNode
 
 ## 7. GET VDF DATA 暂不支持
 
-VDF/VDFX 是非公开二进制格式，当前不实现读取或写入。保留固定提交的 [Simlin VDF 格式说明](../references/vensim/simlin/vdf-format.md)、独立检查工具和许可证，供未来确有需求时审计；这些资料不构成生产依赖。
+VDF/VDFX 是非公开二进制格式，当前不实现读取或写入。格式审计可参考固定提交的 [Simlin 资料](https://github.com/bpowers/simlin/tree/b85fb43824af0542226b33752327fdfa41fa6fd1)；该参考不构成生产依赖。
 
 编译器可以识别函数签名和参数形式，但加载阶段必须返回明确的 `unsupported-vdf-data` 诊断，不生成空序列冒充成功，也不进入运行期。VDF 的空文件名、缺失文件 NA、时间映射和数组规则均不在当前实现中宣称支持。
 

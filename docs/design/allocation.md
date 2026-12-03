@@ -20,11 +20,11 @@
 
 矩形、三角、正态和对称指数 profile 分别实现官方/PySD 的单调需求曲线。总分配随共同优先级单调不增；供给不足时先扩张有限括号，再执行 80 次二分，不需要优化器依赖或 Run 状态。供给充足/为零直接返回请求/零，零需求不分配。非法请求、ptype、pwidth 和供给明确失败。
 
-`ptype+10` 的整数分配变体目前因本地资料未给出足够舍入/推进规则而明确拒绝，不按普通四舍五入猜测。其它数值动作和批维度使用与 ALLOCATE BY PRIORITY 相同的只读视图及 assignment 边界。
+`ptype+10` 的整数分配变体目前因公开资料未给出足够舍入/推进规则而明确拒绝，不按普通四舍五入猜测。其它数值动作和批维度使用与 ALLOCATE BY PRIORITY 相同的只读视图及 assignment 边界。
 
 ## ALLOC P / MARKETP
 
-依据 [保存的 Wood 算法资料](../references/vensim/allocation-by-priority.md)，每个请求是中心为 priority、宽度为 width、面积为 request 的矩形。ALLOC P 返回市场优先级右侧的面积：`request * clamp((priority + width/2 - marketPriority)/width, 0, 1)`。
+依据公开的 [Wood 算法说明](https://vensim.com/allocation-by-priority/)，每个请求是中心为 priority、宽度为 width、面积为 request 的矩形。ALLOC P 返回市场优先级右侧的面积：`request * clamp((priority + width/2 - marketPriority)/width, 0, 1)`。
 
 MARKETP 在全部满足和全零的优先级边界之间执行 80 次二分，使总面积等于供给。供给充足时返回最低左缘，供给为零时返回最高右缘。请求/优先级下标常量是完整数组的访问标记，不求成标量。两者支持相同批维度、纯只读执行，不保存跨 DT 求解状态。
 

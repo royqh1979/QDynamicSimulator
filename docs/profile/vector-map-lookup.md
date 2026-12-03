@@ -2,7 +2,7 @@
 
 ## 协议与参考
 
-本地 Vensim CHM `fn_vector_elm_map.htm`、`fn_vector_lookup.htm` 和对应 FunctionExamples 是协议来源。ELM MAP 使用相对源下标的零基平坦偏移；VECTOR LOOKUP 以最后一维作为等距 Lookup 的 y 值，mode 0–4、7 已覆盖，mode 5、6、8、9 留待 `:NA:` 协议。
+[VECTOR ELM MAP](https://www.vensim.com/documentation/fn_vector_elm_map.html) 和 [VECTOR LOOKUP](https://www.vensim.com/documentation/fn_vector_lookup.html) 公开文档是协议来源。ELM MAP 使用相对源下标的零基平坦偏移；VECTOR LOOKUP 以最后一维作为等距 Lookup 的 y 值，mode 0–4、7 已覆盖，mode 5、6、8、9 留待 `:NA:` 协议。
 
 `tests/data/vector-map-lookup.mdl` 覆盖标量/数组偏移、二维平坦映射、普通/AREA/BACKWARD/EXTRAPOLATE/FORWARD、外推 AREA 和二维逐行 Lookup。PySD 3.14.2 对两个函数均生成 `not_implemented_function`，且不支持本模型使用的数字下标，不能提供数值参考；保留的 `tests/data/vector-map-lookup.py` 仅用于审查该限制，不作为通过证据。
 

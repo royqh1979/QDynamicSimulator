@@ -195,7 +195,7 @@ profile-builtins.exe 100000 16
 
 `GAMMA_LN(x)` 使用正数输入的 `std::lgamma`；非正数返回 NaN，沿用现有非有限值失败语义。函数支持标量/数组，inlineSafe 为 true，无 Run 状态。
 
-PySD 3.14.2 实测将该函数翻译为 `not_implemented_function("gamma_ln")`，运行抛出 NotImplementedError，因此不声称经过 PySD 数值验证。`tests/reference/generate_gamma_ln.py` 改用 SciPy `scipy.special.gammaln` 生成 `tests/data/gamma-ln-output.csv`，同时覆盖直接 GAMMA LN 和 EXP(GAMMA_LN(N+1)) 的阶乘关系。Vensim CHM `fn_gamma_ln.htm` 与本地 `FunctionExamples/GAMMA LN.mdl` 用于确认定义域和用途；MDL 导入将 GAMMA LN 映射为 gamma_ln。
+PySD 3.14.2 实测将该函数翻译为 `not_implemented_function("gamma_ln")`，运行抛出 NotImplementedError，因此不声称经过 PySD 数值验证。`tests/reference/generate_gamma_ln.py` 改用 SciPy `scipy.special.gammaln` 生成 `tests/data/gamma-ln-output.csv`，同时覆盖直接 GAMMA LN 和 EXP(GAMMA_LN(N+1)) 的阶乘关系。[GAMMA LN](https://www.vensim.com/documentation/fn_gamma_ln.html) 公开文档用于确认定义域和用途；MDL 导入将 GAMMA LN 映射为 gamma_ln。
 
 Release 两轮 `profile-builtins.exe 100000 16`：
 
@@ -208,7 +208,7 @@ Release 两轮 `profile-builtins.exe 100000 16`：
 
 ## INTEGER / QUANTUM
 
-INTEGER 按 Vensim CHM 向零截断，与现有 INT 的向下取整分离。QUANTUM(A,B) 在 B>0 时返回 `B*trunc(A/B)`，B≤0 时返回 A；支持标量/数组和 inlineSafe，无状态。`tests/data/integer-quantum.mdl` 使用 PySD 3.14.2 生成参考序列，脚本为 `tests/reference/generate_integer_quantum.py`，CTest 入口为 `test-simulation-results integerQuantumModel`。
+INTEGER 按公开 [INTEGER](https://www.vensim.com/documentation/fn_integer.html) 文档向零截断，与现有 INT 的向下取整分离。QUANTUM(A,B) 在 B>0 时返回 `B*trunc(A/B)`，B≤0 时返回 A；支持标量/数组和 inlineSafe，无状态。`tests/data/integer-quantum.mdl` 使用 PySD 3.14.2 生成参考序列，脚本为 `tests/reference/generate_integer_quantum.py`，CTest 入口为 `test-simulation-results integerQuantumModel`。
 
 两轮 `profile-builtins.exe 100000 16`：
 

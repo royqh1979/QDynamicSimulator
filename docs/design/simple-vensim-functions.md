@@ -2,7 +2,7 @@
 
 ## 1. 范围与依据
 
-实现 Vensim `POWER(BASE,X)`、`MODULO(A,B)` 与 `SUPPLY_AT_PRICE(q,pp,price)` 的标量、数组、宏和仿真求值。依据为本地 Vensim CHM 的 `fn_power.htm`、`fn_modulo.htm`、`fn_supply_at_price.htm` 和 Allocation Appendix E，以及 SDXorg 固定快照中的 `tests/power`、`tests/rounding`、`tests/subscripted_round` 参考输出。`POWER` 在 PLE 中要求使用 `^`，因此函数和运算符必须具有相同语义。Summary List 全表审计确认其它未实现项均涉及状态、外部 Data/NA、交互、求解器或专用协议，不属于本纯函数批次。
+实现 Vensim `POWER(BASE,X)`、`MODULO(A,B)` 与 `SUPPLY_AT_PRICE(q,pp,price)` 的标量、数组、宏和仿真求值。依据为公开的 [POWER](https://www.vensim.com/documentation/fn_power.html)、[MODULO](https://www.vensim.com/documentation/fn_modulo.html)、[SUPPLY AT PRICE](https://www.vensim.com/documentation/fn_supply_at_price.html) 文档，以及 SDXorg 固定快照中的 `tests/power`、`tests/rounding`、`tests/subscripted_round` 参考输出。`POWER` 在 PLE 中要求使用 `^`，因此函数和运算符必须具有相同语义。其它未实现项均涉及状态、外部 Data/NA、交互、求解器或专用协议，不属于本纯函数批次。
 
 ## 2. POWER 与 ^ 的唯一实现
 

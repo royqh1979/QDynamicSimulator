@@ -4,7 +4,7 @@
 
 实现当前函数表已登记的 `RANDOM`、`NORMAL`、`LOGNORMAL`、`POISSON`、`EXPRND`，支持标量/数组、宏、Euler/RK4、固定种子和独立 Stream ID。其它 RANDOM 分布、NOISE RNG、Data、延迟/状态函数和蒙特卡洛实验界面另行实现。
 
-参考：[RANDOM Functions](https://www.vensim.com/documentation/fn_random.html)、[NOISE SEED](https://www.vensim.com/documentation/noise_seed.html)、[NOISE RNG](https://www.vensim.com/documentation/noise_rng.html)、[Stream ID](https://www.vensim.com/documentation/stream_id.html)。本地摘录保存在 `docs/references/vensim/`。
+参考：[RANDOM Functions](https://www.vensim.com/documentation/fn_random.html)、[NOISE SEED](https://www.vensim.com/documentation/noise_seed.html)、[NOISE RNG](https://www.vensim.com/documentation/noise_rng.html)、[Stream ID](https://www.vensim.com/documentation/stream_id.html)。
 
 ## 2. 调用与复现语义
 

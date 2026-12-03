@@ -1,15 +1,15 @@
-# 参考文献本地存档
+# 参考文献
 
 本目录保存设计所引用的公开文档，供离线核对。文档权利归原站点及作者所有；本地存档不改变其许可证，不作为本项目代码或图标素材使用。
 
-| 本地文件 | 原始来源 | 用途 |
+| 文件 | 原始来源 | 用途 |
 | --- | --- | --- |
 | `xmile-1.1.html` | https://xmile.systemdynamics.org/1.1/xmile-v1.1.html | XMILE 1.1 目标规范，原始 HTML |
 | `xmile-1.0-os.html` | https://docs.oasis-open.org/xmile/xmile/v1.0/os/xmile-v1.0-os.html | XMILE 1.0 正式规范，仅用于旧文件兼容核对 |
 
-XMILE 文件为原始 HTML。Vensim 官方文档默认不提交下载副本；用户提供的求值顺序摘录和 `Vensim.chm` 仅保存于本地 `docs/references/vensim/`，该目录由 gitignore 排除。CHM 可通过 `hh.exe -decompile <输出目录> <CHM路径>` 解包核对函数协议；`22300.htm` 的 Summary List of Functions 已转换为 UTF-8 并保存为同目录的 `summary-list-of-functions.html`，供后续函数审计离线使用。原始 URL 未提供时明确标记为未知，不猜测来源地址。ALLOC P/MARKETP 所需的公开 Wood 算法正文摘要例外保存为 `vensim/allocation-by-priority.md`，来源和获取日期随文件记录，供后续审查复用。
+XMILE 文件为原始 HTML。其它协议优先引用公开原始 URL，不以本机文档、帮助文件或软件安装目录作为仓库依赖。
 
-VDF 二进制结构参考 Simlin 固定提交 `b85fb43824af0542226b33752327fdfa41fa6fd1`，来源为 `https://github.com/bpowers/simlin`。本地 `docs/references/vensim/simlin/` 保存 `vdf-format.md`、独立检查工具 `vdf_xray.py` 和 Apache-2.0 `LICENSE`，供格式审计和样例数值提取复用；该目录按上述本地参考资料规则不入库，不作为生产依赖。
+VDF 二进制结构参考 Simlin 固定提交 `b85fb43824af0542226b33752327fdfa41fa6fd1`，公开来源为 `https://github.com/bpowers/simlin`，该参考不作为生产依赖。
 
 设计引用入口为 `docs/design/vensim-xmile-mapping.md`。
 
@@ -25,5 +25,5 @@ VDF 二进制结构参考 Simlin 固定提交 `b85fb43824af0542226b33752327fdfa4
 
 ## 项目测试模型
 
-- `tests/data/wfinv.mdl`：用户提供的 Vensim Workforce and Inventory 示例，从本机 `R:/WFINV.MDL` 原样复制，用于 Flow 端点、开放 Cloud 和 Sketch 回归。入库文件与源文件的 SHA-256 均为 `95c41a97d3c3c897f802469aba4844ab47570483442323a37b42f0ae20a5f719`。
+- `tests/data/wfinv.mdl`：用户提供的 Workforce and Inventory 示例，用于 Flow 端点、开放 Cloud 和 Sketch 回归。入库文件的 SHA-256 为 `95c41a97d3c3c897f802469aba4844ab47570483442323a37b42f0ae20a5f719`。
 - 该文件是独立测试夹具，不属于 SDXorg 子模块，不作为代码、图标或界面素材；权利归原模型作者所有。

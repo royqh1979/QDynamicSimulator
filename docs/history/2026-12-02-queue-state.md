@@ -12,8 +12,6 @@ DELAY CONVEYOR、DELAY BATCH、QUEUE FIFO ATTRIB、QUEUE ATTRIB 查询、DataSer
 
 ## 协议依据
 
-本地保存 Vensim 官方资料：
-
 - `QUEUE FIFO`：队列总值类似 INTEG，但内容在 DT 内不变；初始 profile 自动归一化，年龄范围为 `DT…ageRange+DT`；最老项先出；负 inflow/outflow 反转方向；负队列的年龄回退为 DT。
 - `QUEUE AGE AVERAGE`：计算最老 quant 个元素的平均年龄；quant<=0 或大于总量时使用全部元素。
 - `QUEUE AGE OLDEST`：返回最老非空分箱年龄。

@@ -41,4 +41,4 @@ operation,count,total_ms,per_operation_us,model_elements,warnings
 | wfinv | 50 | 45.6634 | 913.268 | 32 | 1 |
 | medium_300_variables | 50 | 312.979 | 6259.58 | 420 | 0 |
 
-WFINV 使用仓库夹具 `tests/data/wfinv.mdl`，不再依赖本机 `R:/WFINV.MDL`。
+WFINV 使用仓库夹具 `tests/data/wfinv.mdl`。

@@ -4,7 +4,7 @@
 
 统一实现 `DELAY N`、`SMOOTH N`、`DELAY`、`DELAY1`、`DELAY3`、`SMOOTH`、`SMTH1`、`SMTH3`，以及 Vensim `DELAY FIXED` 和 `DELAYP`。支持标量/数组、可变 delayTime、初始化阶数、可选初值和 Euler/RK4。DELAY PROFILE、其它离散延迟、外部 Data 和带状态宏另行实现；INIT/PREVIOUS 属于独立的 CachedValue 协议，见 [状态函数分类与节点设计](stateful-functions.md)。
 
-参考：[DELAY N](http://vensim.com/documentation/fn_delay_n.html)、[SMOOTH N](http://vensim.com/documentation/fn_smooth_n.html)、[DELAY1](https://www.vensim.com/documentation/fn_delay1.html)、[SMOOTH](https://vensim.com/documentation/fn_smooth.html)、[Material and Information Delays](https://www.vensim.com/documentation/mgu09_material_and_information_delays.html)。本地摘录保存在 `docs/references/vensim/delay-functions.md`。
+参考：[DELAY N](http://vensim.com/documentation/fn_delay_n.html)、[SMOOTH N](http://vensim.com/documentation/fn_smooth_n.html)、[DELAY1](https://www.vensim.com/documentation/fn_delay1.html)、[SMOOTH](https://vensim.com/documentation/fn_smooth.html)、[Material and Information Delays](https://www.vensim.com/documentation/mgu09_material_and_information_delays.html)。
 
 ## 2. 阶数与别名
 
