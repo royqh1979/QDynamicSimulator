@@ -6,7 +6,7 @@
 
 ## 目标与范围
 
-实现 Vensim POWER、MODULO、SUPPLY AT PRICE 及统一测试、参考结果和性能验证。Summary List 全表审计后，其它未实现项均不属于无状态、协议明确且可独立验证的简单函数。协议与目标不变量记录在 `docs/design/simple-vensim-functions.md`。本批次为纯函数，不新增状态或节点类型，不使用 state 批次的自动提交授权。
+实现 Vensim POWER、MODULO、SUPPLY AT PRICE 及统一测试、参考结果和性能验证。审计后，其它未实现项均不属于无状态、协议明确且可独立验证的简单函数。协议与目标不变量记录在 `docs/design/simple-vensim-functions.md`。本批次为纯函数，不新增状态或节点类型，不使用 state 批次的自动提交授权。
 
 ## 步骤
 
@@ -18,7 +18,7 @@
 6. 完成 Release 后 Debug 全量回归、文档与自我审核，停止等待用户审核。
 
 
-## Summary List 审计与范围修正
+## 函数范围审计与修正
 
 全表审计后将 SUPPLY AT PRICE 纳入本批次。其它未实现项均涉及状态、外部 Data/NA、交互、求解器或专用协议，不属于简单纯函数。DELAY INFORMATION 明确 Not PLE/PLE Plus，且文档示例存在争议，暂缓；XMILE 专用的 SELF/PREVIOUS/SIZE 按用户要求降低优先级。
 
@@ -41,5 +41,5 @@ SUPPLY 类型 1–4 与 DEMAND profile 互补，类型 5 按 Appendix E 的正�
 ## 最终回归与停止
 
 - Release `all-test-targets` 与 CTest 23/23 通过，Debug 同样为 23/23；`git diff --check` 通过。
-- 用户明确完成范围是资料充分、标准明确的函数，而非 Summary List 全表。DELAY INFORMATION/MATERIAL/PROFILE、DERIVN、SINTEG 等资料不足项及原因已写入 `docs/design/builtin-function-roadmap.md` 第 2.6 节。
+- 用户明确完成范围是资料充分、标准明确的函数，而非完整函数清单。DELAY INFORMATION/MATERIAL/PROFILE、DERIVN、SINTEG 等资料不足项及原因已写入 `docs/design/builtin-function-roadmap.md` 第 2.6 节。
 - 本批次不属于 state 类型，不使用自动提交授权。当前未提交、合并或推送，停止等待用户审核，不开始下一项函数。

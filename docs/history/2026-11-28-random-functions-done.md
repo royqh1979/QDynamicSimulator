@@ -6,7 +6,7 @@
 
 实现当前已登记签名的 `RANDOM`、`NORMAL`、`LOGNORMAL`、`POISSON`、`EXPRND`，提供 Run 内独立随机流、固定种子复现、非零 Stream ID、标量/数组和 Euler/RK4 求值。不实现其它 RANDOM 分布、Data、延迟/状态宏或实验 UI。
 
-权威设计见 `docs/design/random-functions.md`。参考 Vensim 官方 `RANDOM Functions`、`NOISE SEED`、`NOISE RNG`、`Stream ID`；本地摘录保存在 `docs/references/vensim/`。
+权威设计见 `docs/design/random-functions.md`。协议核对覆盖官方 `RANDOM Functions`、`NOISE SEED`、`NOISE RNG`、`Stream ID`。
 
 ## 语义边界
 

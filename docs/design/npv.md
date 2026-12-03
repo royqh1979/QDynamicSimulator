@@ -2,7 +2,7 @@
 
 ## 1. 范围与依据
 
-实现 `NPV(stream,discount rate,init val,factor)` 与 `NPVE(stream,discount rate,init val,factor)` 的标量、数组、宏和 Euler/RK4 仿真。依据为本地 Vensim CHM 的 `fn_npv.htm`、`fn_npve.htm` 及 FunctionExamples。NPV/NPVE 都是当前输出与历史累计共同决定的调用，不是普通纯函数，也不应交给通用 INTEG 数值积分器。
+实现 `NPV(stream,discount rate,init val,factor)` 与 `NPVE(stream,discount rate,init val,factor)` 的标量、数组、宏和 Euler/RK4 仿真。依据为公开的 [NPV](https://www.vensim.com/documentation/fn_npv.html) 和 [NPVE](https://www.vensim.com/documentation/fn_npve.html) 文档。NPV/NPVE 都是当前输出与历史累计共同决定的调用，不是普通纯函数，也不应交给通用 INTEG 数值积分器。
 
 ## 2. 状态和公式
 

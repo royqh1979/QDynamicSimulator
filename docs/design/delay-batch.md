@@ -2,7 +2,7 @@
 
 ## 1. 范围与依据
 
-实现 `DELAY_BATCH(input, bsize, btime, inibatch, initime, inibacklog)` 的标量、数组、宏实例、Euler/RK4 和 QDS 持久化。依据为 [官方函数说明](../references/vensim/delay-batch.md)、本地 FunctionExamples 与 Modeling Guide 示例。PLE/PySD 不支持，不伪造外部结果对照。
+实现 `DELAY_BATCH(input, bsize, btime, inibatch, initime, inibacklog)` 的标量、数组、宏实例、Euler/RK4 和 QDS 持久化。协议依据为[官方函数说明](https://www.vensim.com/documentation/fn_delay_batch.html)和[批次延迟建模说明](https://www.vensim.com/documentation/mgu09_batch_delays.html)。PLE/PySD 不支持，不伪造外部结果对照。
 
 本阶段不实现 Conveyor 查询、QUEUE ATTRIB 或其它批次函数。
 

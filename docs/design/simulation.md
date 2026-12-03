@@ -184,7 +184,7 @@ Compiler 只读遍历 Document 原始 AST，展开和绑定结果全部进入 Pl
 
 ### 6.2 与 Vensim 求值顺序对齐
 
-依据用户提供的 Vensim 求值顺序说明；原文保存在本地、由 gitignore 排除的 `docs/references/vensim/evaluation-order.md`。其核心规则是：计算顺序由因果关系决定，与变量定义先后无关；初始化环和运行期代数环分别诊断。
+计算顺序由因果关系决定，与变量定义先后无关；初始化环和运行期代数环分别诊断。
 
 本设计对应为：
 
@@ -217,7 +217,7 @@ RK4 的每个阶段都重新计算全部相关 Auxiliary 和 Flow，不能复用
 
 ## 7. 积分算法
 
-设当前时间为 `t`、步长为 `h`、Stock 向量为 `S`，净流入函数为 `f(t, S)`。本节依据本地保存的 `docs/references/vensim/integration.md`，并区分资料语义与本项目首批附加约束。
+设当前时间为 `t`、步长为 `h`、Stock 向量为 `S`，净流入函数为 `f(t, S)`。本节区分积分语义与本项目首批附加约束。
 
 Euler：
 

@@ -4,7 +4,7 @@
 
 SHIFT IF TRUE 不能实现为普通 BuiltinCallNode 的数组映射，也不属于 CachedValue、Delay、QueueState 或 Conveyor。首参数同时承担“目标变量身份”和“起始下标选择”，函数会写回目标 Level；普通求值得到的 ArrayValue 已丢失可写变量身份，直接修改句柄还会破坏 COW 和历史 Run。
 
-因此已使用独立 `ArrayShiftNode/Plan` 实现，不复用普通 BuiltinCallNode 或其它状态节点。官方依据见 [本地说明](../references/vensim/shift-if-true.md)。
+因此已使用独立 `ArrayShiftNode/Plan` 实现，不复用普通 BuiltinCallNode 或其它状态节点。官方依据见 [SHIFT IF TRUE](https://www.vensim.com/documentation/fn_shift_if_true.html)。
 
 ## 2. 已确认语义
 

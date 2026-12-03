@@ -6,7 +6,7 @@
 
 ## 1. 协议核对
 
-本地核对摘录：`docs/references/vensim/integrated-state.md`（gitignore，本机保留）。
+协议核对覆盖 INTEG、FORCST 和 TREND 的官方函数说明及下列规则。
 
 - INTEG(rate,initial)：独立积分状态，必须作为整个右端公式；initial 决定起始状态，rate 在 Euler/RK4 各阶段积分。
 - FORCST(input,averageTime,horizon)：内部 AV 从 input 初始化并按 `(input-AV)/averageTime` 积分；输出 `input*(1+ZIDZ(input-AV,averageTime*AV)*horizon)`。

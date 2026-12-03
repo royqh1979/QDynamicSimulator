@@ -61,5 +61,6 @@ target_link_libraries(qds-editor
         Qt5::Charts
 )
 
-add_executable(qdynamic-simulator WIN32 MACOSX_BUNDLE main.cpp)
-target_link_libraries(qdynamic-simulator PRIVATE QDS::Editor)
+add_executable(zhichangsim WIN32 MACOSX_BUNDLE main.cpp)
+set_target_properties(zhichangsim PROPERTIES OUTPUT_NAME "ZhiChangSim")
+target_link_libraries(zhichangsim PRIVATE QDS::Editor)

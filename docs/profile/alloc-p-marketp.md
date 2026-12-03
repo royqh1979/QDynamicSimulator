@@ -2,7 +2,7 @@
 
 ## 协议与参考
 
-实现依据保存的 [Vensim Wood 算法资料](../references/vensim/allocation-by-priority.md)：ALLOC P 计算请求矩形在市场优先级右侧的面积，MARKETP 求总面积等于供给的优先级。PySD 3.14.2 没有这两个函数的实现，因此不声称有 PySD 数值参考。
+实现依据公开的 [Vensim Wood 算法资料](https://vensim.com/allocation-by-priority/)：ALLOC P 计算请求矩形在市场优先级右侧的面积，MARKETP 求总面积等于供给的优先级。PySD 3.14.2 没有这两个函数的实现，因此不声称有 PySD 数值参考。
 
 核心测试覆盖全满足、全零、部分分配、市场优先级、非法 width/supply/size，以及 ALLOCATE BY PRIORITY 的等价结果。`tests/data/alloc-p-marketp.mdl` 使用官方示例参数并增加直接分配对照和总分配守恒。
 

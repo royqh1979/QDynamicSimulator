@@ -516,8 +516,8 @@ QByteArray writeXml(const core::Document &document, QString *errorMessage)
     writer.writeAttribute(QStringLiteral("version"), QStringLiteral("1.0"));
     writer.writeAttribute(QStringLiteral("namespace"), QStringLiteral("std"));
     writer.writeEndElement();
-    writer.writeTextElement(QStringLiteral("vendor"), QStringLiteral("QDynamicSimulator"));
-    writer.writeTextElement(QStringLiteral("product"), QStringLiteral("QDynamicSimulator"));
+    writer.writeTextElement(QStringLiteral("vendor"), QStringLiteral("ZhiChangSim"));
+    writer.writeTextElement(QStringLiteral("product"), QStringLiteral("ZhiChangSim"));
     writer.writeEndElement();
 
     if (!document.dimensions().isEmpty() || !document.macros().isEmpty()) {

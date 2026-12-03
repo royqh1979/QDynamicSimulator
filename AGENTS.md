@@ -1,4 +1,4 @@
-# QDynamicSimulator — Agent 规则与文档索引
+# ZhiChangSim（知常仿真）— Agent 规则与文档索引
 
 ## 1. 项目约定
 

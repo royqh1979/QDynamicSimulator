@@ -4,7 +4,7 @@
 
 ## 1. 官方语义与证据边界
 
-本地 Vensim CHM 的 `fn_simultaneous.htm` 和 `simultaneousiterative.htm` 明确：
+[SIMULTANEOUS](https://www.vensim.com/documentation/fn_simultaneous.html) 和[迭代说明](https://www.vensim.com/documentation/simultaneousiterative.html)明确：
 
 ```text
 variable = SIMULTANEOUS(simeqn, initval)
@@ -16,7 +16,7 @@ variable = SIMULTANEOUS(simeqn, initval)
 - 后续时间从上一时间步的值开始迭代。
 - initval 本身不能包含 simultaneous equations。
 - 不保证收敛；失败时发出警告，并使用中间变量值。
-- 官方 `SIMULTANEOUS.mdl` 展示间接环，以及为改善收敛加入 pseudo integration step 的写法。
+- 间接环以及 pseudo integration step 可用于改善收敛。
 
 资料没有给出收敛阈值、最大迭代次数或逐次迭代序列。项目需要明确选择自己的数值参数，不能宣称与 Vensim 内部实现逐次一致。PySD 3.14.2 源码未找到 SIMULTANEOUS 实现，官方样例也没有输出文件；数值验收使用可解析或独立计算的不动点，不伪造外部参考。
 

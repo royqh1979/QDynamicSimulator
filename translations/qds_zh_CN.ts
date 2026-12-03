@@ -582,8 +582,8 @@
     </message>
     <message>
         <location filename="../src/app/MainWindow.cpp" line="866"/>
-        <source>%1[*] - QDynamicSimulator</source>
-        <translation>%1[*] - QDynamicSimulator</translation>
+        <source>%1[*] - ZhiChangSim</source>
+        <translation>%1[*] - 知常仿真</translation>
     </message>
     <message>
         <location filename="../src/app/MainWindow.cpp" line="873"/>

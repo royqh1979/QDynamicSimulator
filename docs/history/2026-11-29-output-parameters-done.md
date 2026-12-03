@@ -4,13 +4,13 @@
 
 分支：`design/output-parameters`，基于 DELAY FIXED 合并提交 `9406bdd`。本文记录设计、实现取舍和性能审查；当前权威设计见对应 `docs/design/` 文档。
 
-## 1. 本地协议证据
+## 1. 协议证据
 
-`docs/references/vensim/mdl-format.md`：
+MDL 宏与输出参数格式：
 
-- 第 248 行：宏声明为 `macroname(in1,in2:out1,out2)`。
-- 第 256–260 行：输出参数是宏内另外定义的变量，必须与输入用 `:` 分隔；每个输出在宏内有且只有一个方程。
-- 第 334 行：调用时使用同样的输出列表，并为 causal tracing 建立变量和方程关系。
+- 宏声明为 `macroname(in1,in2:out1,out2)`。
+- 输出参数是宏内另外定义的变量，必须与输入用 `:` 分隔；每个输出在宏内有且只有一个方程。
+- 调用时使用同样的输出列表，并为 causal tracing 建立变量和方程关系。
 
 Vensim DELAYP 官方文档（https://www.vensim.com/documentation/fn_delayp.html）：
 

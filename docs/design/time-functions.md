@@ -4,7 +4,7 @@
 
 本阶段实现 STEP、PULSE、PULSE TRAIN、RAMP 的标量/数组求值、Euler/RK4 语义、测试和 profile，不涉及专用 UI、Data、Lookup 或状态/延迟函数。
 
-参考 Vensim 文档：[STEP](https://www.vensim.com/documentation/fn_step.html)、[PULSE](https://www.vensim.com/documentation/fn_pulse.html)、[PULSE TRAIN](https://www.vensim.com/documentation/fn_pulse_train.html)、[RAMP](https://www.vensim.com/documentation/fn_ramp.html)，以及 SDXorg `tests/input_functions/test_inputs.mdl` 和 `output.csv`。用户提供的本地 `docs/references/vensim/Vensim/Vensim.chm` 确认 Vensim PULSE 为两参数 0/1 协议；XMILE PULSE 以 `docs/references/xmile-1.1.html` 第 3.5.4 节和 PySD 3.14.2 结果为准。
+参考 Vensim 文档：[STEP](https://www.vensim.com/documentation/fn_step.html)、[PULSE](https://www.vensim.com/documentation/fn_pulse.html)、[PULSE TRAIN](https://www.vensim.com/documentation/fn_pulse_train.html)、[RAMP](https://www.vensim.com/documentation/fn_ramp.html)，以及 SDXorg `tests/input_functions/test_inputs.mdl` 和 `output.csv`。Vensim PULSE 为两参数 0/1 协议；XMILE PULSE 以 `docs/references/xmile-1.1.html` 第 3.5.4 节和 PySD 3.14.2 结果为准。
 
 ## 2. 测试输入时间
 
