@@ -84,22 +84,29 @@ class DataQueryNode final : public BoundCallNode
 {
 public:
     DataQueryNode(QString nameKey, FunctionId operation, std::optional<std::size_t> dataIndex, EntityId data,
+        QVector<QString> dataDimensions, QVector<std::size_t> dataShape,
         std::vector<std::unique_ptr<FormulaNode>> arguments, SourceSpan span)
         : BoundCallNode(CallTargetKind::DataQuery, FunctionStateKind::None, std::move(nameKey), std::move(arguments), span)
         , m_operation(operation)
         , m_dataIndex(dataIndex)
         , m_data(data)
+        , m_dataDimensions(std::move(dataDimensions))
+        , m_dataShape(std::move(dataShape))
     {
     }
 
     FunctionId operation() const { return m_operation; }
     std::optional<std::size_t> dataIndex() const { return m_dataIndex; }
     EntityId data() const { return m_data; }
+    const QVector<QString> &dataDimensions() const { return m_dataDimensions; }
+    const QVector<std::size_t> &dataShape() const { return m_dataShape; }
 
 private:
     FunctionId m_operation = FunctionId::Unknown;
     std::optional<std::size_t> m_dataIndex;
     EntityId m_data = 0;
+    QVector<QString> m_dataDimensions;
+    QVector<std::size_t> m_dataShape;
 };
 
 class LookupCallNode final : public BoundCallNode

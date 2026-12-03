@@ -84,3 +84,18 @@ MEDIAN 每次形成并排序一个 QVector，复杂度为 O(n log n)；STDV 使�
 最终版在 DataSeries 创建时确定 `hasMissingArrayElements`；无缺失序列进入原始插值实现，含缺失序列才使用检查版插值和逐元素锚点查找。最终比回归提交降低约 12.8%，反向顺序两轮与功能前的差约 0.5–2.0%。所有轮次 checksum 均为 645.5992，分配均为 147660 次/5906400 字节；残余约 3.3% 不再用局部改动追逐。
 
 最终 Release 与 Debug 均构建 `all-test-targets`，CTest 各 31/31 通过；`git diff --check` 通过。
+
+## 数组 AT TIME / BETWEEN TIMES 查询
+
+`test-data-queries arrayAtTimeAndBetweenTimes` 覆盖精确点、缺失点、NA time、部分 NA 数组、三种 between 模式、范围外、空数组序列及 Euler/RK4；其它数组统计继续由 `diagnostics` 验证拒绝。DataQueryNode 保存输入布局，空结果直接构造同布局全 NA 数组，不经过通用 NA 广播。
+
+`profile-data.exe 10000` 新增 64 点、16 元素数组直接查询，两轮结果为：
+
+| 场景 | 第 1 轮 ms | 第 2 轮 ms | ns/次第 2 轮 | checksum | 分配 |
+| --- | ---: | ---: | ---: | ---: | --- |
+| array_at_time | 0.1318 | 0.1315 | 13.150 | 639.3856 | 0 次/0 字节 |
+| array_between_times | 0.9428 | 0.8718 | 87.180 | 634.3120 | 7490 次/299600 字节 |
+
+AT TIME 只读共享数组，无结果分配；BETWEEN 仅在非精确插值时创建结果数组。工具使用既有独立 referenceSample 对照全部结果。既有标量查询、数组插值和 Run checksum 未见异常。
+
+最终 Release 与 Debug 均构建 `all-test-targets`，CTest 各 31/31 通过；`git diff --check` 通过。

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- GET DATA AT TIME/BETWEEN TIMES 新增数组 Data 查询：保留输入布局，支持部分 NA、空序列和范围外全 NA 结果；其它数组统计查询仍明确拒绝。
 - GET DIRECT DATA 新增多维数组加载：按声明下标顺序在 Time 轴的另一方向展开，支持横纵时间轴、部分元素 NA 和逐元素 Data 插值/端点取数。
 - 明确 SHIFT IF TRUE 的 NA 边界：运行参数和实际移动的目标区间在状态发布前拒绝 NA，未选中的目标元素不受影响。
 - 明确 CachedValue 的 NA 边界：SAMPLE IF TRUE 在写入缓存前拒绝 NA 条件；INITIAL、REINITIAL、PREVIOUS 以及 SAMPLE IF TRUE 的输入和初始值继续原样缓存 NA。

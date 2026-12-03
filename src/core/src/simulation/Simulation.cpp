@@ -2818,11 +2818,18 @@ private:
         }
         EntityId data = 0;
         std::optional<std::size_t> dataIndex;
+        QVector<QString> dataDimensions;
+        QVector<std::size_t> dataShape;
         if (input->kind() == ElementKind::Data) {
-            if (m_plan.m_arrayLayouts.contains(input->id())) {
-                addIssue(*m_result, m_owner, "GET DATA currently requires scalar Data",
-                    "unsupported-data-query-array", reference->span());
-                return nullptr;
+            const auto layout = m_plan.m_arrayLayouts.constFind(input->id());
+            if (layout != m_plan.m_arrayLayouts.constEnd()) {
+                if (signature.id != FunctionId::GetDataAtTime && signature.id != FunctionId::GetDataBetweenTimes) {
+                    addIssue(*m_result, m_owner, "This GET DATA operation currently requires scalar Data",
+                        "unsupported-data-query-array", reference->span());
+                    return nullptr;
+                }
+                dataDimensions = layout->dimensions();
+                dataShape = layout->shape();
             }
             const auto found = m_dataIndices.constFind(input->id());
             if (found == m_dataIndices.constEnd()) {
@@ -2841,8 +2848,8 @@ private:
                 return nullptr;
             arguments.push_back(std::move(argument));
         }
-        return std::make_unique<DataQueryNode>(node.nameKey(), signature.id, dataIndex, data, std::move(arguments),
-            node.span());
+        return std::make_unique<DataQueryNode>(node.nameKey(), signature.id, dataIndex, data, std::move(dataDimensions),
+            std::move(dataShape), std::move(arguments), node.span());
     }
 
     std::unique_ptr<FormulaNode> call(const CallNode &node)

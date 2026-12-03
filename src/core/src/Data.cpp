@@ -82,7 +82,7 @@ bool hasMissingElement(const Value &value)
 }
 
 Value samplePartiallyMissingArray(const DataSeries &series, DataInterpolationMode mode, double time, int upperIndex,
-    int left, int right)
+    int left, int right, bool clampEndpoints)
 {
     const ArrayValue *layout = left >= 0 ? std::get_if<ArrayValue>(&series.values()[left]) : nullptr;
     if (!layout && right < series.size())
@@ -108,13 +108,16 @@ Value samplePartiallyMissingArray(const DataSeries &series, DataInterpolationMod
             ++rightIndex;
         }
         if (mode == DataInterpolationMode::HoldBackward || mode == DataInterpolationMode::LookForward) {
-            const double *selected = mode == DataInterpolationMode::HoldBackward
-                ? (leftValue ? leftValue : rightValue) : (rightValue ? rightValue : leftValue);
+            const double *selected = nullptr;
+            if (mode == DataInterpolationMode::HoldBackward)
+                selected = leftValue ? leftValue : (clampEndpoints ? rightValue : nullptr);
+            else
+                selected = rightValue ? rightValue : (clampEndpoints ? leftValue : nullptr);
             output[element] = selected ? *selected : missingValue();
         } else if (!leftValue) {
-            output[element] = rightValue ? *rightValue : missingValue();
+            output[element] = clampEndpoints && rightValue ? *rightValue : missingValue();
         } else if (!rightValue) {
-            output[element] = *leftValue;
+            output[element] = clampEndpoints ? *leftValue : missingValue();
         } else {
             const double fraction = (time - series.times()[leftIndex])
                 / (series.times()[rightIndex] - series.times()[leftIndex]);
@@ -204,11 +207,11 @@ Value sampleData(const DataSeries &series, DataInterpolationMode mode, double ti
                 series.times()[right], time, &arrayMissing);
             if (!arrayMissing)
                 return interpolated;
-            return samplePartiallyMissingArray(series, mode, time, upperIndex, left, right);
+            return samplePartiallyMissingArray(series, mode, time, upperIndex, left, right, true);
         }
         if ((left >= 0 && hasMissingElement(series.values()[left]))
             || (right < series.size() && hasMissingElement(series.values()[right])))
-            return samplePartiallyMissingArray(series, mode, time, upperIndex, left, right);
+            return samplePartiallyMissingArray(series, mode, time, upperIndex, left, right, true);
     }
     if (mode == DataInterpolationMode::HoldBackward) {
         if (left >= 0)
@@ -261,6 +264,20 @@ Value dataBetweenTimes(const DataSeries &series, double time, DataInterpolationM
     int right = upperIndex;
     while (right < series.size() && !isAvailableData(series.values()[right]))
         ++right;
+    if (series.hasMissingArrayElements()) {
+        if (mode == DataInterpolationMode::Interpolate && left >= 0 && right < series.size()
+            && std::get_if<ArrayValue>(&series.values()[left])) {
+            bool arrayMissing = false;
+            Value interpolated = interpolateChecked(series.values()[left], series.values()[right], series.times()[left],
+                series.times()[right], time, &arrayMissing);
+            if (!arrayMissing)
+                return interpolated;
+            return samplePartiallyMissingArray(series, mode, time, upperIndex, left, right, false);
+        }
+        if ((left >= 0 && hasMissingElement(series.values()[left]))
+            || (right < series.size() && hasMissingElement(series.values()[right])))
+            return samplePartiallyMissingArray(series, mode, time, upperIndex, left, right, false);
+    }
     if (left < 0 || right >= series.size())
         return missingValue();
     if (mode == DataInterpolationMode::HoldBackward)
