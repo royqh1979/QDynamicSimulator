@@ -65,3 +65,9 @@ exponential_output: scipy_D=0.00401320660886 grouped_D=0.00401320660886 p=0.9027
 `extendedRandomBetaTriangular` 验证 Beta 变换均值/方差、Triangular 分段 CDF/KS、常量、截断 NA、非法参数、固定种子和数组/RK4。SciPy 20000 样本 D 分别为 0.006243 和 0.005185，均通过。
 
 `profile-simulation` 的 beta_triangular 组合记录实际取样数与 checksum；环境恢复正常后的同轮既有 random_checksum_per_run 仍为 18.9226，未观察到由本组导致的稳定其它函数回退。
+
+## RANDOM LOOKUP
+
+`test-simulation --suite=TestSimulation randomLookupFunction` 覆盖三角 PDF 的均值/方差、分段反演 CDF/KS、固定种子、r=0、截断 NA、负/零面积 PDF、非 Lookup 参数和数组/RK4；MDL 映射由 `extendedRandomFunctions` 验证。
+
+20000 样本的 SciPy D=0.010462，p=0.0249221，通过既有 0.02/0.01 门禁。`profile-simulation` 的 random_lookup 组合记录每次 Run 1000 次真实取样和 checksum；同轮既有 random_checksum_per_run=18.9226 不变。CDF 只在公式调用点临时构建，不写回 Plan 或 LookupDefinition。

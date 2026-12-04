@@ -171,6 +171,7 @@ private slots:
     void extendedRandomContinuous();
     void extendedRandomDiscrete();
     void extendedRandomBetaTriangular();
+    void randomLookupFunction();
     void initialFunctionState();
     void activeInitialFunction();
     void conditionalDependencies();
@@ -2128,6 +2129,86 @@ void TestSimulation::extendedRandomBetaTriangular()
     arrays.rename(values, "values");
     arrays.setDimensions(values, {"N"});
     arrays.setEquation(values, "RANDOM_BETA(0, 100, 2, 3, 10, 2, 0)");
+    arrays.setSimulationSettings({0.0, 1.0, 1.0, 1.0, IntegrationMethod::RungeKutta4});
+    const SimulationRun arrayRun = runModel(arrays);
+    QCOMPARE(arrayRun.status(), SimulationRunStatus::Completed);
+    QCOMPARE(arrayRun.arraySeries("values").front().values(), runModel(arrays).arraySeries("values").front().values());
+}
+
+void TestSimulation::randomLookupFunction()
+{
+    Document document;
+    const EntityId pdf = document.createLookup();
+    document.rename(pdf, "pdf");
+    const auto definition = LookupDefinition::create({0.0, 1.0, 2.0}, {0.0, 1.0, 0.0}, LookupKind::Continuous);
+    QVERIFY(definition);
+    QVERIFY(document.setLookup(pdf, definition));
+    const EntityId output = document.createVariable(ElementKind::Variable);
+    document.rename(output, "output");
+    document.setEquation(output, "RANDOM_LOOKUP(pdf, 0, 2, 0, 1, 0)");
+    document.setSimulationSettings({0.0, 9999.0, 1.0, 1.0});
+    const SimulationRun run = runModel(document);
+    QCOMPARE(run.status(), SimulationRunStatus::Completed);
+    QCOMPARE(runModel(document).series("output"), run.series("output"));
+    expectNear(meanVariance(run.series("output")).first, 1.0, 0.03);
+    expectNear(meanVariance(run.series("output")).second, 1.0 / 6.0, 0.02);
+    QVERIFY(ksStatistic(run.series("output"), [](double value) {
+        if (value <= 0.0)
+            return 0.0;
+        if (value >= 2.0)
+            return 1.0;
+        return value <= 1.0 ? value * value / 2.0 : 1.0 - (2.0 - value) * (2.0 - value) / 2.0;
+    }) < 0.02);
+
+    Document edges;
+    const EntityId edgePdf = edges.createLookup();
+    edges.rename(edgePdf, "pdf");
+    QVERIFY(edges.setLookup(edgePdf, definition));
+    const EntityId constant = edges.createVariable(ElementKind::Variable);
+    edges.rename(constant, "constant");
+    edges.setEquation(constant, "RANDOM_LOOKUP(pdf, 0, 10, 5, 0, 0)");
+    const EntityId missing = edges.createVariable(ElementKind::Variable);
+    edges.rename(missing, "missing");
+    edges.setEquation(missing, "RANDOM_LOOKUP(pdf, 3, 4, 0, 1, 0)");
+    edges.setSimulationSettings({0.0, 1.0, 1.0, 1.0});
+    const SimulationRun edgeRun = runModel(edges);
+    QCOMPARE(edgeRun.status(), SimulationRunStatus::Completed);
+    QCOMPARE(edgeRun.series("constant"), (QVector<double> {5.0, 5.0}));
+    for (const double value : edgeRun.series("missing"))
+        QVERIFY(isMissingValue(value));
+
+    for (const QVector<double> densities : {QVector<double> {0.0, 0.0, 0.0}, QVector<double> {-1.0, 1.0, 0.0}}) {
+        Document invalid;
+        const EntityId invalidPdf = invalid.createLookup();
+        invalid.rename(invalidPdf, "pdf");
+        const auto invalidDefinition = LookupDefinition::create({0.0, 1.0, 2.0}, densities, LookupKind::Continuous);
+        QVERIFY(invalidDefinition);
+        invalid.setLookup(invalidPdf, invalidDefinition);
+        const EntityId invalidOutput = invalid.createVariable(ElementKind::Variable);
+        invalid.rename(invalidOutput, "output");
+        invalid.setEquation(invalidOutput, "RANDOM_LOOKUP(pdf, 0, 2, 0, 1, 0)");
+        invalid.setSimulationSettings({0.0, 0.0, 1.0, 1.0});
+        QCOMPARE(runModel(invalid).status(), SimulationRunStatus::Failed);
+    }
+
+    Document invalidInput;
+    const EntityId ordinary = invalidInput.createVariable(ElementKind::Variable);
+    invalidInput.rename(ordinary, "ordinary");
+    invalidInput.setEquation(ordinary, "1");
+    const EntityId invalidOutput = invalidInput.createVariable(ElementKind::Variable);
+    invalidInput.rename(invalidOutput, "output");
+    invalidInput.setEquation(invalidOutput, "RANDOM_LOOKUP(ordinary, 0, 2, 0, 1, 0)");
+    QVERIFY(hasIssue(compileSimulation(invalidInput), "invalid-lookup-operand"));
+
+    Document arrays;
+    const EntityId arrayPdf = arrays.createLookup();
+    arrays.rename(arrayPdf, "pdf");
+    arrays.setLookup(arrayPdf, definition);
+    arrays.defineDimension("N", 4);
+    const EntityId values = arrays.createVariable(ElementKind::Variable);
+    arrays.rename(values, "values");
+    arrays.setDimensions(values, {"N"});
+    arrays.setEquation(values, "RANDOM_LOOKUP(pdf, 0, 2, 0, 1, 0)");
     arrays.setSimulationSettings({0.0, 1.0, 1.0, 1.0, IntegrationMethod::RungeKutta4});
     const SimulationRun arrayRun = runModel(arrays);
     QCOMPARE(arrayRun.status(), SimulationRunStatus::Completed);

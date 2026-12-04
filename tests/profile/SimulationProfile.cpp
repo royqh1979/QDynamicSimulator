@@ -400,6 +400,7 @@ int main(int argc, char **argv)
             {"poisson_extended", "RANDOM_POISSON(0, 100, 3, 0, 1, 0)"}}, steps},
         {"beta_triangular", {{"beta_extended", "RANDOM_BETA(0, 100, 2, 3, 10, 2, 0)"},
             {"triangular_extended", "RANDOM_TRIANGULAR(0, 10, 0, 2, 10, 0)"}}, steps},
+        {"random_lookup", {{"lookup_sample", "RANDOM_LOOKUP(pdf, 0, 2, 0, 1, 0)"}}, steps},
         {"all", {{"uniform_output", "RANDOM(0, 10)"}, {"normal_output", "NORMAL(2, 1)"},
             {"lognormal_output", "LOGNORMAL(10, 1)"}, {"poisson_output", "POISSON(3)"},
             {"exponential_output", "EXPRND(1)"}}, steps},
@@ -476,6 +477,12 @@ int main(int argc, char **argv)
     output << "breakdown_scenario,runs,steps,compile_total_ms,run_total_ms,ns_per_run,ns_per_evaluation,checksum\n";
     for (const BreakdownScenario &scenario : breakdownScenarios) {
         Document document;
+        if (scenario.name == QStringLiteral("random_lookup")) {
+            const EntityId pdf = document.createLookup();
+            document.rename(pdf, "pdf");
+            document.setLookup(pdf,
+                LookupDefinition::create({0.0, 1.0, 2.0}, {0.0, 1.0, 0.0}, LookupKind::Continuous));
+        }
         for (const auto &entry : scenario.equations) {
             const EntityId id = document.createVariable(ElementKind::Variable);
             document.rename(id, entry.first);

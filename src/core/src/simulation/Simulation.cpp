@@ -3015,7 +3015,8 @@ private:
         }
         if (signature && (signature->id == FunctionId::LookupExtrapolate || signature->id == FunctionId::LookupForward
                 || signature->id == FunctionId::LookupBackward || signature->id == FunctionId::LookupArea
-                || signature->id == FunctionId::LookupInvert || signature->id == FunctionId::LookupSlope)) {
+                || signature->id == FunctionId::LookupInvert || signature->id == FunctionId::LookupSlope
+                || signature->id == FunctionId::RandomLookup)) {
             const FormulaNode *source = node.argument(0);
             const ReferenceNode *reference = source && source->kind() == FormulaNodeKind::Reference
                 ? static_cast<const ReferenceNode *>(source) : nullptr;

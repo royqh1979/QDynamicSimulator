@@ -61,6 +61,10 @@ def main(path):
             x <= 2.0, np.clip(x, 0.0, 2.0) ** 2 / 20.0,
             1.0 - np.clip(10.0 - x, 0.0, 8.0) ** 2 / 80.0
         ),
+        "random_lookup_output": lambda x: np.where(
+            x <= 1.0, np.clip(x, 0.0, 1.0) ** 2 / 2.0,
+            1.0 - np.clip(2.0 - x, 0.0, 1.0) ** 2 / 2.0
+        ),
     }
     for name, cdf in cases.items():
         discrete = name in {"poisson_output", "random_binomial_output", "random_negative_output", "random_poisson_output"}

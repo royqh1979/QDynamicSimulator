@@ -134,7 +134,8 @@ enum class FunctionId {
     RandomNormal,
     RandomPoisson,
     RandomBeta,
-    RandomTriangular
+    RandomTriangular,
+    RandomLookup
 };
 
 enum class FunctionStateKind {

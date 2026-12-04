@@ -41,6 +41,7 @@ bool isExtendedRandomFunction(FunctionId id)
     case FunctionId::RandomPoisson:
     case FunctionId::RandomBeta:
     case FunctionId::RandomTriangular:
+    case FunctionId::RandomLookup:
         return true;
     default:
         return false;
@@ -1876,11 +1877,11 @@ private:
         QVector<ArrayElementView> &arguments,
         std::array<double, N> &values,
         QVector<double> &outputValues, std::size_t outputFlat,
-        const QVector<std::size_t> *outputCoordinates)
+        const QVector<std::size_t> *outputCoordinates, std::size_t firstArgument = 0)
     {
-        for (int position = 0; position < node.argumentCount(); ++position) {
-            const auto item = outputCoordinates ? arguments[position].atCoordinates(*outputCoordinates)
-                : arguments[position].at(outputFlat);
+        for (int position = static_cast<int>(firstArgument); position < node.argumentCount(); ++position) {
+            const auto item = outputCoordinates ? arguments[position - firstArgument].atCoordinates(*outputCoordinates)
+                : arguments[position - firstArgument].at(outputFlat);
             if (!item)
                 return failure(&node, "Invalid function array element");
             values[position] = *item;
@@ -1895,13 +1896,13 @@ private:
     }
 
     template <std::size_t N, typename Call, typename Operation>
-    EvaluationResult mappedFunctionN(const Call &node, FunctionId id, Operation operation)
+    EvaluationResult mappedFunctionN(const Call &node, FunctionId id, Operation operation, std::size_t firstArgument = 0)
     {
         ExecutionStack &stack = m_context.executionStack;
         const ExecutionStackGuard guard(stack);
         const std::size_t base = stack.mark().values;
         QVector<QString> dimensions;
-        for (int position = 0; position < node.argumentCount(); ++position) {
+        for (int position = static_cast<int>(firstArgument); position < node.argumentCount(); ++position) {
             EvaluationResult input = evaluate(node.argument(position));
             if (!input.value)
                 return input;
@@ -1916,8 +1917,8 @@ private:
             dimensions = m_context.scope.dimensions;
         std::array<double, N> values {};
         if (dimensions.isEmpty()) {
-            for (int position = 0; position < node.argumentCount(); ++position) {
-                values[position] = std::get<double>(stack.directValue(base + position));
+            for (int position = static_cast<int>(firstArgument); position < node.argumentCount(); ++position) {
+                values[position] = std::get<double>(stack.directValue(base + position - firstArgument));
                 if (isMissingValue(values[position]))
                     return failure(&node, "NA is not supported by this function");
             }
@@ -1928,8 +1929,8 @@ private:
             return failure(&node, "Unknown function array dimension");
         QVector<ArrayElementView> arguments;
         arguments.reserve(node.argumentCount());
-        for (int position = 0; position < node.argumentCount(); ++position) {
-            ArrayElementView view(m_context, stack.directValue(base + position), dimensions, *shape);
+        for (int position = static_cast<int>(firstArgument); position < node.argumentCount(); ++position) {
+            ArrayElementView view(m_context, stack.directValue(base + position - firstArgument), dimensions, *shape);
             if (!view.valid())
                 return failure(&node, "Array dimensions are incompatible");
             arguments.push_back(std::move(view));
@@ -1941,13 +1942,15 @@ private:
         if (ordered) {
             for (std::size_t flat = 0; flat < outputValues.size(); ++flat) {
                 const QVector<std::size_t> outputCoordinates = coordinates(flat, *shape);
-                EvaluationResult result = evaluateMappedItem(node, operation, arguments, values, outputValues, flat, &outputCoordinates);
+                EvaluationResult result = evaluateMappedItem(node, operation, arguments, values, outputValues, flat,
+                    &outputCoordinates, firstArgument);
                 if (!result.value)
                     return result;
             }
         } else {
             for (std::size_t flat = 0; flat < outputValues.size(); ++flat) {
-                EvaluationResult result = evaluateMappedItem(node, operation, arguments, values, outputValues, flat, nullptr);
+                EvaluationResult result = evaluateMappedItem(node, operation, arguments, values, outputValues, flat,
+                    nullptr, firstArgument);
                 if (!result.value)
                     return result;
             }
@@ -2122,6 +2125,8 @@ private:
                 }, 1);
             case FunctionId::LookupSlope:
                 return lookupSlope(lookupCall);
+            case FunctionId::RandomLookup:
+                return randomLookup(lookupCall);
             default:
                 return failure(&node, "Unsupported Lookup operation: " + node.nameKey());
             }
@@ -3487,6 +3492,29 @@ private:
         if (sampleOnly)
             return success(0.0);
         return success(ArrayValue {dimensions, shape, std::move(outputValues)});
+    }
+
+    EvaluationResult randomLookup(const LookupCallNode &node)
+    {
+        if (!node.lookup())
+            return failure(&node, "RANDOM LOOKUP requires a Lookup definition");
+        const QVector<double> cumulative = random_functions::lookupCdf(*node.lookup());
+        if (cumulative.isEmpty())
+            return failure(&node, "RANDOM LOOKUP requires a finite nonnegative PDF with positive area");
+        return mappedFunctionN<7>(node, FunctionId::RandomLookup,
+            [this, &node, &cumulative](const std::array<double, 7> &values) -> std::optional<double> {
+                for (int position = 1; position < node.argumentCount(); ++position) {
+                    if (!std::isfinite(values[position]))
+                        return std::nullopt;
+                }
+                const auto stream = streamId(values[5]);
+                if (!stream)
+                    return std::nullopt;
+                return random_functions::transformed(values[1], values[2], values[3], values[4],
+                    m_context.randomStreams.stream(*stream), [&node, &cumulative](std::mt19937 &engine) {
+                        return random_functions::sampleLookupPdf(*node.lookup(), cumulative, engine);
+                    });
+            }, 1);
     }
 
     template <typename Call>

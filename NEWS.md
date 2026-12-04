@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- RANDOM LOOKUP 支持不可变 Lookup PDF 的归一化面积抽样、分段反演及公共变换/截断协议，覆盖数组和 Euler/RK4。
 - RANDOM 新增 BETA 和 TRIANGULAR，使用 Gamma 比率与解析逆 CDF，支持公共变换、截断和可重复随机流。
 - RANDOM 新增 NORMAL 完整公共参数形式及 BINOMIAL、NEGATIVE BINOMIAL、POISSON，支持参数校验、变换/截断、固定种子和数组。
 - RANDOM 新增 RANDOM 0 1、UNIFORM、EXPONENTIAL、GAMMA、WEIBULL 公共参数形式，支持 stretch/shift/truncate、固定 Stream ID、数组和 Euler/RK4。

@@ -459,7 +459,8 @@ QString normalizeExpression(const QString &expression, const QVector<Symbol> &sy
                 {QStringLiteral("RANDOM NORMAL"), QStringLiteral("random_normal")},
                 {QStringLiteral("RANDOM POISSON"), QStringLiteral("random_poisson")},
                 {QStringLiteral("RANDOM BETA"), QStringLiteral("random_beta")},
-                {QStringLiteral("RANDOM TRIANGULAR"), QStringLiteral("random_triangular")}
+                {QStringLiteral("RANDOM TRIANGULAR"), QStringLiteral("random_triangular")},
+                {QStringLiteral("RANDOM LOOKUP"), QStringLiteral("random_lookup")}
             };
             int end = index;
             if (matchSymbolAt(expression, index, ifThenElse.displayName, end, true)) {
