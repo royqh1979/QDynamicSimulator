@@ -132,7 +132,9 @@ enum class FunctionId {
     RandomBinomial,
     RandomNegativeBinomial,
     RandomNormal,
-    RandomPoisson
+    RandomPoisson,
+    RandomBeta,
+    RandomTriangular
 };
 
 enum class FunctionStateKind {

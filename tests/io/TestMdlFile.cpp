@@ -669,7 +669,9 @@ void TestMdlFile::extendedRandomFunctions()
         "binomial=RANDOM BINOMIAL(0,100,0.3,10,0,1,0)~~|\n"
         "negative=RANDOM NEGATIVE BINOMIAL(0,100,0.3,4,0)~~|\n"
         "normal_extended=RANDOM NORMAL(0,100,2,1,0)~~|\n"
-        "poisson_extended=RANDOM POISSON(0,100,3,0,1,0)~~|\n"));
+        "poisson_extended=RANDOM POISSON(0,100,3,0,1,0)~~|\n"
+        "beta=RANDOM BETA(0,100,2,3,10,2,0)~~|\n"
+        "triangular=RANDOM TRIANGULAR(0,10,0,2,10,0)~~|\n"));
     QCOMPARE(document.findByName("zero")->equation(), QStringLiteral("random_01()"));
     QCOMPARE(document.findByName("uniform")->equation(), QStringLiteral("random_uniform(0,10,0)"));
     QCOMPARE(document.findByName("exponential")->equation(), QStringLiteral("random_exponential(0,100,0,1,0)"));
@@ -679,6 +681,8 @@ void TestMdlFile::extendedRandomFunctions()
     QCOMPARE(document.findByName("negative")->equation(), QStringLiteral("random_negative_binomial(0,100,0.3,4,0)"));
     QCOMPARE(document.findByName("normal_extended")->equation(), QStringLiteral("random_normal(0,100,2,1,0)"));
     QCOMPARE(document.findByName("poisson_extended")->equation(), QStringLiteral("random_poisson(0,100,3,0,1,0)"));
+    QCOMPARE(document.findByName("beta")->equation(), QStringLiteral("random_beta(0,100,2,3,10,2,0)"));
+    QCOMPARE(document.findByName("triangular")->equation(), QStringLiteral("random_triangular(0,10,0,2,10,0)"));
     document.setSimulationSettings({0.0, 1.0, 1.0, 1.0});
     const SimulationCompileResult compiled = compileSimulation(document);
     QVERIFY(compiled.plan);
@@ -686,7 +690,8 @@ void TestMdlFile::extendedRandomFunctions()
     QCOMPARE(run.status(), SimulationRunStatus::Completed);
     for (const QString &name : {QStringLiteral("zero"), QStringLiteral("uniform"), QStringLiteral("exponential"),
              QStringLiteral("gamma"), QStringLiteral("weibull"), QStringLiteral("binomial"), QStringLiteral("negative"),
-             QStringLiteral("normal_extended"), QStringLiteral("poisson_extended")})
+             QStringLiteral("normal_extended"), QStringLiteral("poisson_extended"), QStringLiteral("beta"),
+             QStringLiteral("triangular")})
         QVERIFY(!run.series(name).isEmpty());
 }
 

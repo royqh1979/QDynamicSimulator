@@ -56,6 +56,11 @@ def main(path):
         "random_binomial_output": lambda x: stats.binom.cdf(np.floor(x), 10, 0.3),
         "random_negative_output": lambda x: stats.nbinom.cdf(np.floor(x) - 4, 4, 0.3),
         "random_poisson_output": lambda x: stats.poisson.cdf(np.floor(x), 3.0),
+        "random_beta_output": lambda x: stats.beta.cdf(np.clip((x - 10.0) / 2.0, 0.0, 1.0), 2.0, 3.0),
+        "random_triangular_output": lambda x: np.where(
+            x <= 2.0, np.clip(x, 0.0, 2.0) ** 2 / 20.0,
+            1.0 - np.clip(10.0 - x, 0.0, 8.0) ** 2 / 80.0
+        ),
     }
     for name, cdf in cases.items():
         discrete = name in {"poisson_output", "random_binomial_output", "random_negative_output", "random_poisson_output"}

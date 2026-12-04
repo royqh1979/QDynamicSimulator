@@ -170,6 +170,7 @@ private slots:
     void randomFunctionDistributionsAndErrors();
     void extendedRandomContinuous();
     void extendedRandomDiscrete();
+    void extendedRandomBetaTriangular();
     void initialFunctionState();
     void activeInitialFunction();
     void conditionalDependencies();
@@ -2064,6 +2065,69 @@ void TestSimulation::extendedRandomDiscrete()
     arrays.rename(values, "values");
     arrays.setDimensions(values, {"N"});
     arrays.setEquation(values, "RANDOM_NEGATIVE_BINOMIAL(0, 100, 0.3, 4, 0)");
+    arrays.setSimulationSettings({0.0, 1.0, 1.0, 1.0, IntegrationMethod::RungeKutta4});
+    const SimulationRun arrayRun = runModel(arrays);
+    QCOMPARE(arrayRun.status(), SimulationRunStatus::Completed);
+    QCOMPARE(arrayRun.arraySeries("values").front().values(), runModel(arrays).arraySeries("values").front().values());
+}
+
+void TestSimulation::extendedRandomBetaTriangular()
+{
+    Document document;
+    const auto add = [&document](const QString &name, const QString &equation) {
+        const EntityId id = document.createVariable(ElementKind::Variable);
+        document.rename(id, name);
+        document.setEquation(id, equation);
+    };
+    add("beta", "RANDOM_BETA(0, 100, 2, 3, 10, 2, 0)");
+    add("triangular", "RANDOM_TRIANGULAR(0, 10, 0, 2, 10, 0)");
+    document.setSimulationSettings({0.0, 9999.0, 1.0, 1.0});
+    const SimulationRun run = runModel(document);
+    QCOMPARE(run.status(), SimulationRunStatus::Completed);
+    QCOMPARE(runModel(document).series("beta"), run.series("beta"));
+    expectNear(meanVariance(run.series("beta")).first, 10.8, 0.05);
+    expectNear(meanVariance(run.series("beta")).second, 0.16, 0.03);
+    expectNear(meanVariance(run.series("triangular")).first, 4.0, 0.08);
+    expectNear(meanVariance(run.series("triangular")).second, 84.0 / 18.0, 0.25);
+    QVERIFY(ksStatistic(run.series("triangular"), [](double value) {
+        if (value <= 0.0)
+            return 0.0;
+        if (value >= 10.0)
+            return 1.0;
+        return value <= 2.0 ? value * value / 20.0 : 1.0 - (10.0 - value) * (10.0 - value) / 80.0;
+    }) < 0.02);
+
+    Document edges;
+    const EntityId constant = edges.createVariable(ElementKind::Variable);
+    edges.rename(constant, "constant");
+    edges.setEquation(constant, "RANDOM_BETA(0, 10, 2, 3, 5, 0, 0)");
+    const EntityId missing = edges.createVariable(ElementKind::Variable);
+    edges.rename(missing, "missing");
+    edges.setEquation(missing, "RANDOM_BETA(2, 3, 2, 3, 0, 1, 0)");
+    edges.setSimulationSettings({0.0, 1.0, 1.0, 1.0});
+    const SimulationRun edgeRun = runModel(edges);
+    QCOMPARE(edgeRun.status(), SimulationRunStatus::Completed);
+    QCOMPARE(edgeRun.series("constant"), (QVector<double> {5.0, 5.0}));
+    for (const double value : edgeRun.series("missing"))
+        QVERIFY(isMissingValue(value));
+
+    for (const QString &equation : {QStringLiteral("RANDOM_BETA(0, 1, 0, 2, 0, 1, 0)"),
+             QStringLiteral("RANDOM_TRIANGULAR(0, 10, 1, 2, 1, 0)"),
+             QStringLiteral("RANDOM_TRIANGULAR(0, 10, 0, -1, 10, 0)")}) {
+        Document invalid;
+        const EntityId output = invalid.createVariable(ElementKind::Variable);
+        invalid.rename(output, "output");
+        invalid.setEquation(output, equation);
+        invalid.setSimulationSettings({0.0, 0.0, 1.0, 1.0});
+        QCOMPARE(runModel(invalid).status(), SimulationRunStatus::Failed);
+    }
+
+    Document arrays;
+    arrays.defineDimension("N", 4);
+    const EntityId values = arrays.createVariable(ElementKind::Variable);
+    arrays.rename(values, "values");
+    arrays.setDimensions(values, {"N"});
+    arrays.setEquation(values, "RANDOM_BETA(0, 100, 2, 3, 10, 2, 0)");
     arrays.setSimulationSettings({0.0, 1.0, 1.0, 1.0, IntegrationMethod::RungeKutta4});
     const SimulationRun arrayRun = runModel(arrays);
     QCOMPARE(arrayRun.status(), SimulationRunStatus::Completed);

@@ -398,6 +398,8 @@ int main(int argc, char **argv)
             {"binomial_extended", "RANDOM_BINOMIAL(0, 100, 0.3, 10, 0, 1, 0)"},
             {"negative_extended", "RANDOM_NEGATIVE_BINOMIAL(0, 100, 0.3, 4, 0)"},
             {"poisson_extended", "RANDOM_POISSON(0, 100, 3, 0, 1, 0)"}}, steps},
+        {"beta_triangular", {{"beta_extended", "RANDOM_BETA(0, 100, 2, 3, 10, 2, 0)"},
+            {"triangular_extended", "RANDOM_TRIANGULAR(0, 10, 0, 2, 10, 0)"}}, steps},
         {"all", {{"uniform_output", "RANDOM(0, 10)"}, {"normal_output", "NORMAL(2, 1)"},
             {"lognormal_output", "LOGNORMAL(10, 1)"}, {"poisson_output", "POISSON(3)"},
             {"exponential_output", "EXPRND(1)"}}, steps},

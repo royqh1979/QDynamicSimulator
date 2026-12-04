@@ -39,6 +39,8 @@ bool isExtendedRandomFunction(FunctionId id)
     case FunctionId::RandomNegativeBinomial:
     case FunctionId::RandomNormal:
     case FunctionId::RandomPoisson:
+    case FunctionId::RandomBeta:
+    case FunctionId::RandomTriangular:
         return true;
     default:
         return false;
@@ -3562,6 +3564,33 @@ private:
                 [mean = values[2]](std::mt19937 &engine) {
                     return static_cast<double>(std::poisson_distribution<int>(mean)(engine));
                 });
+        case FunctionId::RandomBeta: {
+            const double alpha = values[2];
+            const double beta = values[3];
+            if (alpha <= 0.0 || beta <= 0.0)
+                return std::nullopt;
+            return random_functions::transformed(values[0], values[1], values[4], values[5], engine,
+                [alpha, beta](std::mt19937 &engine) {
+                    const double left = std::gamma_distribution<double>(alpha, 1.0)(engine);
+                    const double right = std::gamma_distribution<double>(beta, 1.0)(engine);
+                    return left + right > 0.0 ? left / (left + right) : std::numeric_limits<double>::quiet_NaN();
+                });
+        }
+        case FunctionId::RandomTriangular: {
+            const double start = values[2];
+            const double peak = values[3];
+            const double end = values[4];
+            if (start >= end || peak < start || peak > end)
+                return std::nullopt;
+            const double split = (peak - start) / (end - start);
+            return random_functions::transformed(values[0], values[1], 0.0, 1.0, engine,
+                [start, peak, end, split](std::mt19937 &engine) {
+                    const double unit = std::uniform_real_distribution<double>(0.0, 1.0)(engine);
+                    return unit < split
+                        ? start + std::sqrt(unit * (end - start) * (peak - start))
+                        : end - std::sqrt((1.0 - unit) * (end - start) * (end - peak));
+                });
+        }
         default:
             return std::nullopt;
         }
@@ -3649,7 +3678,8 @@ private:
         }
         if (id == FunctionId::RandomExponential || id == FunctionId::RandomGamma || id == FunctionId::RandomWeibull
             || id == FunctionId::RandomBinomial || id == FunctionId::RandomNegativeBinomial
-            || id == FunctionId::RandomNormal || id == FunctionId::RandomPoisson)
+            || id == FunctionId::RandomNormal || id == FunctionId::RandomPoisson
+            || id == FunctionId::RandomBeta || id == FunctionId::RandomTriangular)
             return extendedRandom(node, id);
         if (id == FunctionId::Random || id == FunctionId::RandomUniform || id == FunctionId::Random01) {
             return mappedFunction(node, id, [this, &node, id](const std::array<double, ExecutionStack::maximumTimeFunctionArguments> &values)

@@ -80,3 +80,10 @@ value = exp(N(mu,sqrt(sigma²)))
 - `RANDOM POISSON(m,x,M,h,r,s)`：M 非负，Poisson 整数样本再执行 stretch/shift/truncate。
 
 离散函数的整数性只在 stretch/shift 前承诺，变换后允许非整数。标准库参数先检查并转换，不把负数、非整数 N 或无效概率传给分布对象。
+
+### Beta 与 Triangular
+
+- `RANDOM BETA(m,x,A,B,h,r,s)`：A、B 必须大于 0，分别取两个标准 Gamma 样本并以 `g1/(g1+g2)` 构造 Beta；非有限或零分母样本丢弃并计入截断次数。
+- `RANDOM TRIANGULAR(m,x,S,P,T,s)`：要求 S<T 且 P 位于 [S,T]，使用解析逆 CDF；本签名没有 h/r，S/P/T 本身决定位置和形状。
+
+两者继续使用公共变换和最多 2000 次拒绝。Beta 的均值/方差及 Triangular 的分段 CDF 同时使用 C++ 黄金断言和 SciPy 独立校验。

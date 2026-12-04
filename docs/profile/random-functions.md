@@ -59,3 +59,9 @@ exponential_output: scipy_D=0.00401320660886 grouped_D=0.00401320660886 p=0.9027
 20000 样本的 SciPy grouped KS 均为：Random Normal 0.004936、Binomial 0.005089、Negative Binomial 0.005006、Poisson 0.002982，全部通过 0.02 门禁。Negative Binomial 明确验证标准失败次数加 N 的官方输出语义。
 
 `profile-simulation` 新增 extended_discrete 组合，记录实际取样数和 checksum；原五函数及 random_checksum_per_run=18.9226 不变。环境耗时沿用 stash A/B 审查，不把整体负载变化归因于新增函数。
+
+## RANDOM BETA 与 TRIANGULAR
+
+`extendedRandomBetaTriangular` 验证 Beta 变换均值/方差、Triangular 分段 CDF/KS、常量、截断 NA、非法参数、固定种子和数组/RK4。SciPy 20000 样本 D 分别为 0.006243 和 0.005185，均通过。
+
+`profile-simulation` 的 beta_triangular 组合记录实际取样数与 checksum；环境恢复正常后的同轮既有 random_checksum_per_run 仍为 18.9226，未观察到由本组导致的稳定其它函数回退。

@@ -30,6 +30,8 @@ int main(int argc, char **argv)
     add("random_binomial_output", "RANDOM_BINOMIAL(0, 100, 0.3, 10, 0, 1, 0)");
     add("random_negative_output", "RANDOM_NEGATIVE_BINOMIAL(0, 100, 0.3, 4, 0)");
     add("random_poisson_output", "RANDOM_POISSON(0, 100, 3, 0, 1, 0)");
+    add("random_beta_output", "RANDOM_BETA(0, 100, 2, 3, 10, 2, 0)");
+    add("random_triangular_output", "RANDOM_TRIANGULAR(0, 10, 0, 2, 10, 0)");
     document.setSimulationSettings({0.0, count - 1.0, 1.0, 1.0});
     const SimulationCompileResult compiled = compileSimulation(document);
     if (!compiled.plan)
@@ -50,7 +52,8 @@ int main(int argc, char **argv)
              QStringLiteral("zero_one"), QStringLiteral("uniform_alias"), QStringLiteral("random_exponential_output"),
              QStringLiteral("random_gamma_output"), QStringLiteral("random_weibull_output"),
              QStringLiteral("random_normal_output"), QStringLiteral("random_binomial_output"),
-             QStringLiteral("random_negative_output"), QStringLiteral("random_poisson_output")}) {
+             QStringLiteral("random_negative_output"), QStringLiteral("random_poisson_output"),
+             QStringLiteral("random_beta_output"), QStringLiteral("random_triangular_output")}) {
         const QVector<double> series = run.series(name);
         for (int index = 0; index < series.size(); ++index)
             output << name << ',' << index << ',' << series[index] << "\n";
