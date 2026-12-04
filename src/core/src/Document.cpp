@@ -229,10 +229,18 @@ const ModelElement *Document::findByName(const QString &name) const
     return nullptr;
 }
 
-bool Document::isConstantLiteralVariable(EntityId id) const
+bool Document::isLiteralVariable(EntityId id) const
 {
     const auto *element = dynamic_cast<const ModelElement *>(find(id));
-    return element && element->kind() == ElementKind::Variable && isNumericLiteralFormula(element->formula());
+    return element && element->kind() == ElementKind::Variable && element->nameKey() != QStringLiteral("noise_seed")
+        && isLiteralFormula(element->formula());
+}
+
+bool Document::isScalarLiteralVariable(EntityId id) const
+{
+    const auto *element = dynamic_cast<const ModelElement *>(find(id));
+    return element && isLiteralVariable(id) && element->dimensions().isEmpty()
+        && isNumericLiteralFormula(element->formula());
 }
 
 const Dimension *Document::findDimension(const QString &name) const

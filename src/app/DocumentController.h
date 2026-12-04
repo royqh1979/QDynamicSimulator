@@ -27,6 +27,7 @@ public:
 
     const qds::core::Document &document() const;
     quint64 simulationRevision() const { return m_simulationRevision; }
+    quint64 compilationRevision() const { return m_compilationRevision; }
     QUndoStack &undoStack();
 
     qds::core::EntityId createVariable(qds::core::ElementKind kind, const QPointF &position);
@@ -43,6 +44,7 @@ public:
     void removeElements(const QVector<qds::core::EntityId> &ids);
     bool renameElement(qds::core::EntityId id, const QString &name);
     void setEquation(qds::core::EntityId id, const QString &equation);
+    bool setScalarLiteralValue(qds::core::EntityId id, double value);
     void setInitialEquation(qds::core::EntityId id, const QString &equation);
     void setUnit(qds::core::EntityId id, const QString &unit);
     void setComment(qds::core::EntityId id, const QString &comment);
@@ -66,9 +68,11 @@ private:
     void pushChanges(const qds::core::ChangeSet &changes, bool alreadyApplied = false);
     void applyChanges(const qds::core::ChangeSet &changes, bool after);
     void applyRecord(const qds::core::ChangeRecord &record, bool after, qds::core::ChangeNotification &notification);
+    void updateSimulationRevisions(const qds::core::ChangeSet &changes);
     void notify(const qds::core::ChangeNotification &notification);
 
     qds::core::Document m_document;
     QUndoStack m_undoStack;
     quint64 m_simulationRevision = 0;
+    quint64 m_compilationRevision = 0;
 };

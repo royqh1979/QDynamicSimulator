@@ -2,8 +2,10 @@
 
 #include <QFont>
 #include <QUndoCommand>
+#include <core/Identifier.h>
 
 #include <algorithm>
+#include <cmath>
 #include <functional>
 #include <unordered_map>
 #include <unordered_set>
@@ -103,20 +105,51 @@ QString uniqueCopyName(const Document &document, const QString &base)
     }
 }
 
-bool affectsSimulation(const ChangeRecord &record)
+enum class SimulationChange {
+    None,
+    ScalarLiteral,
+    Structural
+};
+
+bool isScalarLiteralData(const ElementData &data)
+{
+    return data.kind == ElementKind::Variable && data.dimensions.isEmpty()
+        && normalizeIdentifier(data.displayName) != QStringLiteral("noise_seed")
+        && isNumericLiteralFormula(analyzeFormula(data.equation));
+}
+
+SimulationChange simulationChange(const ChangeRecord &record)
 {
     if (record.kind >= ElementKind::Connector)
-        return false;
+        return SimulationChange::None;
     if (record.before.has_value() != record.after.has_value())
-        return true;
+        return SimulationChange::Structural;
     if (!record.before)
-        return false;
+        return SimulationChange::None;
     const ElementData &before = *record.before;
     const ElementData &after = *record.after;
-    return before.kind != after.kind || before.displayName != after.displayName
-        || before.equation != after.equation || before.dimensions != after.dimensions
-        || before.elementEquations != after.elementEquations || before.unit != after.unit
-        || before.initialEquation != after.initialEquation || before.flowEndpoints != after.flowEndpoints;
+    if (before.kind != after.kind || before.displayName != after.displayName
+        || before.dimensions != after.dimensions || before.elementEquations != after.elementEquations
+        || before.unit != after.unit || before.initialEquation != after.initialEquation
+        || before.flowEndpoints != after.flowEndpoints)
+        return SimulationChange::Structural;
+    if (before.equation == after.equation)
+        return SimulationChange::None;
+    return isScalarLiteralData(before) && isScalarLiteralData(after)
+        ? SimulationChange::ScalarLiteral : SimulationChange::Structural;
+}
+
+SimulationChange combinedSimulationChange(const ChangeSet &changes)
+{
+    SimulationChange combined = SimulationChange::None;
+    for (const ChangeRecord &record : changes.records) {
+        const SimulationChange change = simulationChange(record);
+        if (change == SimulationChange::Structural)
+            return change;
+        if (change == SimulationChange::ScalarLiteral)
+            combined = change;
+    }
+    return combined;
 }
 
 } // namespace
@@ -285,6 +318,14 @@ void DocumentController::setEquation(EntityId id, const QString &equation)
     pushChanges(ChangeSet {{std::move(record)}}, true);
 }
 
+bool DocumentController::setScalarLiteralValue(EntityId id, double value)
+{
+    if (!std::isfinite(value) || !m_document.isScalarLiteralVariable(id))
+        return false;
+    setEquation(id, QString::number(value, 'g', 17));
+    return true;
+}
+
 void DocumentController::setInitialEquation(EntityId id, const QString &equation)
 {
     if (!m_document.find(id))
@@ -369,6 +410,7 @@ bool DocumentController::setSimulationSettings(const SimulationSettings &setting
             if (!m_document.setSimulationSettings(value))
                 return;
             ++m_simulationRevision;
+            ++m_compilationRevision;
             notify(ChangeNotification {});
         },
         before, settings));
@@ -467,6 +509,7 @@ void DocumentController::replaceDocument(Document document)
 {
     m_document = std::move(document);
     ++m_simulationRevision;
+    ++m_compilationRevision;
     m_undoStack.clear();
     ChangeNotification notification;
     notification.documentReset = true;
@@ -560,10 +603,19 @@ QVector<EntityId> DocumentController::pasteClipboard(const ClipboardData &clipbo
     return created;
 }
 
+void DocumentController::updateSimulationRevisions(const ChangeSet &changes)
+{
+    const SimulationChange change = combinedSimulationChange(changes);
+    if (change == SimulationChange::None)
+        return;
+    ++m_simulationRevision;
+    if (change == SimulationChange::Structural)
+        ++m_compilationRevision;
+}
+
 void DocumentController::pushChanges(const ChangeSet &changes, bool alreadyApplied)
 {
-    if (std::any_of(changes.records.begin(), changes.records.end(), affectsSimulation))
-        ++m_simulationRevision;
+    updateSimulationRevisions(changes);
     m_undoStack.push(new ChangeCommand(
         [this](const ChangeSet &value, bool after) {
             applyChanges(value, after);
@@ -603,8 +655,7 @@ void DocumentController::applyRecord(const ChangeRecord &record, bool after, Cha
 
 void DocumentController::applyChanges(const ChangeSet &changes, bool after)
 {
-    if (std::any_of(changes.records.begin(), changes.records.end(), affectsSimulation))
-        ++m_simulationRevision;
+    updateSimulationRevisions(changes);
     ChangeNotification notification;
     if (after) {
         for (const ChangeRecord &record : changes.records)

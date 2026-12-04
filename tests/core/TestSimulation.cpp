@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 #include <functional>
+#include <limits>
 #include <numeric>
 
 using namespace qds::core;
@@ -157,6 +158,7 @@ private slots:
     void rungeKutta4();
     void rungeKutta4StageFailure();
     void unifiedRunMetadata();
+    void scalarLiteralRunInputs();
     void seriesValueSemantics();
     void referenceBindingSemantics();
     void boundAstOwnershipAndMacroRecursion();
@@ -1239,6 +1241,67 @@ void TestSimulation::unifiedRunMetadata()
     QCOMPARE(numerical.modelRevision(), quint64(0));
     QVERIFY(!numerical.variables().isEmpty());
     QVERIFY(numerical.causes("stock").isEmpty());
+}
+
+void TestSimulation::scalarLiteralRunInputs()
+{
+    Document document;
+    const EntityId initial = document.createVariable(ElementKind::Variable);
+    const EntityId rate = document.createVariable(ElementKind::Variable);
+    const EntityId cached = document.createVariable(ElementKind::Variable);
+    const EntityId stock = document.createVariable(ElementKind::Stock);
+    const EntityId cloud = document.createCloud();
+    const EntityId flow = document.createFlow(cloud, stock);
+    document.rename(initial, "start_value");
+    document.rename(rate, "rate");
+    document.rename(cached, "initial_rate");
+    document.rename(stock, "stock");
+    document.setEquation(initial, "2");
+    document.setEquation(rate, "+3");
+    document.setEquation(cached, "INITIAL(rate)");
+    document.setInitialEquation(stock, "start_value");
+    document.setEquation(flow, "rate");
+    const SimulationCompileResult compiled = compileSimulation(document);
+    QVERIFY(compiled.plan);
+    QVERIFY(compiled.plan->isLiteralVariable(initial));
+    QVERIFY(compiled.plan->isScalarLiteralVariable(initial));
+    QVERIFY(!compiled.plan->isScalarLiteralVariable(cached));
+    const int rateSlot = compiled.plan->outputOrder().indexOf(rate);
+    QVERIFY(rateSlot >= 0);
+    for (const SimulationTask &task : compiled.plan->evaluationTasks())
+        QVERIFY(task.kind != SimulationTaskKind::EvaluateVariable || task.variable != static_cast<StateSlot>(rateSlot));
+
+    for (const IntegrationMethod method : {IntegrationMethod::Euler, IntegrationMethod::RungeKutta4}) {
+        document.setSimulationSettings({0.0, 2.0, 1.0, 1.0, method});
+        const SimulationCompileResult methodCompiled = compileSimulation(document);
+        QVERIFY(methodCompiled.plan);
+        const SimulationRun original = SimulationRunner(*methodCompiled.plan).run();
+        QCOMPARE(original.status(), SimulationRunStatus::Completed);
+        QCOMPARE(original.series("stock"), (QVector<double> {2.0, 5.0, 8.0}));
+        QCOMPARE(original.series("initial_rate"), (QVector<double> {3.0, 3.0, 3.0}));
+        QCOMPARE(original.scalarLiteralValue("rate").value_or(0.0), 3.0);
+
+        const SimulationLiteralValues updated {{initial, -1.0}, {rate, 0.5}};
+        const SimulationRun changed = SimulationRunner(*methodCompiled.plan, updated).run();
+        QCOMPARE(changed.status(), SimulationRunStatus::Completed);
+        QCOMPARE(changed.series("stock"), (QVector<double> {-1.0, -0.5, 0.0}));
+        QCOMPARE(changed.series("initial_rate"), (QVector<double> {0.5, 0.5, 0.5}));
+        QCOMPARE(changed.scalarLiteralValue("start_value").value_or(0.0), -1.0);
+        QCOMPARE(changed.scalarLiteralValue("rate").value_or(0.0), 0.5);
+        QVERIFY(!changed.scalarLiteralValue("initial_rate"));
+        QCOMPARE(original.series("stock"), (QVector<double> {2.0, 5.0, 8.0}));
+        QCOMPARE(original.scalarLiteralValue("rate").value_or(0.0), 3.0);
+
+        const SimulationRun missing = SimulationRunner(*methodCompiled.plan, {{rate, 1.0}}).run();
+        QCOMPARE(missing.status(), SimulationRunStatus::Failed);
+        QVERIFY(!missing.issues().isEmpty());
+        QCOMPARE(missing.issues().front().code, QStringLiteral("invalid-scalar-literal"));
+        SimulationLiteralValues nonFinite = updated;
+        nonFinite[rate] = std::numeric_limits<double>::infinity();
+        const SimulationRun invalid = SimulationRunner(*methodCompiled.plan, nonFinite).run();
+        QCOMPARE(invalid.status(), SimulationRunStatus::Failed);
+        QCOMPARE(invalid.issues().front().code, QStringLiteral("invalid-scalar-literal"));
+    }
 }
 
 void TestSimulation::seriesValueSemantics()

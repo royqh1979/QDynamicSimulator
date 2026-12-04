@@ -43,6 +43,7 @@ public:
 
     SimulationSessionStatus status() const { return m_status; }
     bool isBusy() const;
+    quint64 compilationCount() const { return m_compilationCount; }
     const QVector<SimulationRun> &runs() const { return m_runs; }
     std::shared_ptr<const qds::core::SimulationRun> lastRun() const { return m_lastRun; }
     const QString &lastRunName() const { return m_lastRunName; }
@@ -74,6 +75,10 @@ private:
     QVector<SimulationRun> m_runs;
     QSet<RunId> m_loadedRuns;
     std::shared_ptr<const SimulationRunRequest> m_activeRequest;
+    std::shared_ptr<const qds::core::SimulationPlan> m_cachedPlan;
+    QVector<qds::core::RunVariableInfo> m_cachedVariables;
+    QHash<qds::core::EntityId, QVector<qds::core::EntityId>> m_cachedCauses;
+    quint64 m_cachedCompilationRevision = 0;
     std::shared_ptr<const qds::core::SimulationRun> m_lastRun;
     QString m_lastRunName;
     RunId m_lastRunId = 0;
@@ -84,6 +89,7 @@ private:
     SimulationSessionStatus m_status = SimulationSessionStatus::Idle;
     quint64 m_generation = 0;
     RunId m_nextRunId = 1;
+    quint64 m_compilationCount = 0;
 };
 
 Q_DECLARE_METATYPE(SimulationSessionStatus)

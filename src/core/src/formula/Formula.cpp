@@ -607,12 +607,39 @@ private:
     QVector<FormulaIssue> m_issues;
 };
 
+bool isLiteralNode(const FormulaNode *node)
+{
+    if (!node)
+        return false;
+    if (node->kind() == FormulaNodeKind::Number)
+        return true;
+    if (node->kind() == FormulaNodeKind::Unary) {
+        const auto *unary = static_cast<const UnaryNode *>(node);
+        return (unary->op() == UnaryOperator::Positive || unary->op() == UnaryOperator::Negative)
+            && isLiteralNode(unary->operand());
+    }
+    if (node->kind() == FormulaNodeKind::ArrayLiteral) {
+        const auto *array = static_cast<const ArrayLiteralNode *>(node);
+        for (std::size_t index = 0; index < array->valueCount(); ++index) {
+            if (!isLiteralNode(array->value(index)))
+                return false;
+        }
+        return true;
+    }
+    return false;
+}
+
 } // namespace
 
 Formula analyzeFormula(QString equation)
 {
     Parser parser(equation);
     return parser.parse();
+}
+
+bool isLiteralFormula(const Formula &formula)
+{
+    return formula.issues().isEmpty() && isLiteralNode(formula.root());
 }
 
 bool isNumericLiteralFormula(const Formula &formula)
@@ -627,6 +654,21 @@ bool isNumericLiteralFormula(const Formula &formula)
         node = unary->operand();
     }
     return node->kind() == FormulaNodeKind::Number;
+}
+
+std::optional<double> numericLiteralValue(const Formula &formula)
+{
+    if (!isNumericLiteralFormula(formula))
+        return std::nullopt;
+    const FormulaNode *node = formula.root();
+    double sign = 1.0;
+    while (node->kind() == FormulaNodeKind::Unary) {
+        const auto *unary = static_cast<const UnaryNode *>(node);
+        if (unary->op() == UnaryOperator::Negative)
+            sign = -sign;
+        node = unary->operand();
+    }
+    return sign * static_cast<const NumberNode *>(node)->value();
 }
 
 std::size_t formulaNodeCount(const FormulaNode *node)

@@ -38,6 +38,7 @@
 #include <QScreen>
 #include <QScrollBar>
 #include <QSettings>
+#include <QSlider>
 #include <QTemporaryDir>
 #include <QThread>
 #include <QTableView>
@@ -1205,6 +1206,38 @@ int main(int argc, char **argv)
     }
     const qint64 chartZoomNs = timer.nsecsElapsed();
 
+    MainWindow sliderWindow;
+    auto *sliderController = sliderWindow.findChild<DocumentController *>();
+    const EntityId sliderRate = sliderController->createVariable(ElementKind::Variable, QPointF());
+    sliderController->renameElement(sliderRate, "rate");
+    sliderController->setEquation(sliderRate, "2");
+    auto *lockAction = sliderWindow.findChild<QAction *>(QStringLiteral("lockAction"));
+    auto *literalValue = sliderWindow.findChild<QDoubleSpinBox *>(QStringLiteral("scalarLiteralValue"));
+    auto *literalMaximum = sliderWindow.findChild<QDoubleSpinBox *>(QStringLiteral("scalarLiteralMaximum"));
+    if (!lockAction || !literalValue || !literalMaximum)
+        return 72;
+    lockAction->trigger();
+    literalMaximum->setValue(10.0);
+    const quint64 literalCompilationRevision = sliderController->compilationRevision();
+    timer.restart();
+    int literalUpdateCount = 0;
+    for (int index = 0; index < 1000; ++index) {
+        literalValue->setValue(1.0 + index % 9);
+        ++literalUpdateCount;
+    }
+    const qint64 literalUpdateNs = timer.nsecsElapsed();
+    if (sliderController->compilationRevision() != literalCompilationRevision
+        || sliderController->document().findByName("rate")->equation() != QStringLiteral("1"))
+        return 73;
+    timer.restart();
+    int lockToggleCount = 0;
+    for (int index = 0; index < 1000; ++index) {
+        lockAction->trigger();
+        ++lockToggleCount;
+    }
+    const qint64 lockToggleNs = timer.nsecsElapsed();
+    auto *sliderScene = sliderWindow.findChild<DiagramScene *>();
+
     const int lifetimeIterations = std::max(10, std::min(100, count / 10));
     timer.restart();
     int windowLifetimeCount = 0;
@@ -1362,6 +1395,11 @@ int main(int argc, char **argv)
                         << runsCompareNs / 1000.0 / runsCompareCount << "\n"
                         << "simulation_settings_dialog," << settingsDialogCount << "," << settingsDialogNs / 1e6 << ","
                         << settingsDialogNs / 1000.0 / settingsDialogCount << "\n"
+                        << "scalar_literal_slider_updates," << literalUpdateCount << "," << literalUpdateNs / 1e6 << ","
+                        << literalUpdateNs / 1000.0 / literalUpdateCount << "\n"
+                        << "scalar_literal_compilation_revisions,0,,\n"
+                        << "editing_lock_toggles," << lockToggleCount << "," << lockToggleNs / 1e6 << ","
+                        << lockToggleNs / 1000.0 / lockToggleCount << "\n"
                         << "window_lifecycle," << windowLifetimeCount << "," << windowLifetimeNs / 1e6 << ","
                         << windowLifetimeNs / 1000.0 / windowLifetimeCount << "\n"
                         << "controller_scene_lifecycle," << controllerSceneLifetimeCount << "," << controllerSceneLifetimeNs / 1e6 << ","
@@ -1396,12 +1434,36 @@ int main(int argc, char **argv)
         && !dependentArrows.empty() && dependentEndpointChecksum != 0.0
         && sessionCount == count && sessionSamples == count * 2 && tableRowCount == count * 2
         && resultsRefreshCount == count && showCurrentCount == count && settingsDialogCount == count
+        && literalUpdateCount == 1000 && lockToggleCount == 1000 && sliderScene && sliderScene->editingLocked()
         && windowLifetimeCount == lifetimeIterations && controllerSceneLifetimeCount == lifetimeIterations
         && documentResetLifetimeCount == lifetimeIterations && endpointLifetimeCount == lifetimeIterations
         && chartSeriesCount == 10 && chartImageValid && chartPngWritten
         && elementCount(loaded) == static_cast<std::size_t>(count) + connectionIds.size();
-    if (!valid)
+    if (!valid) {
         QTextStream(stderr) << "validation failed: commands=" << commands << ", points=" << pointCount
                             << ", arrows=" << arrowCount << ", loaded=" << elementCount(loaded) << "\n";
+        QTextStream(stderr) << "layout=" << windowLayoutCount << '/' << layoutIterations
+                            << ", translation=" << translationLoadCount << '/' << count
+                            << ", workspace=" << workspaceCount << '/' << workspaceIterations
+                            << ", png=" << pngRenderCount << '/' << pngIterations
+                            << ", selection=" << pngSelectionRenderCount << '/' << pngIterations
+                            << ", smaller=" << pngSelectionSmaller
+                            << ", file=" << pngFileCount << '/' << pngFileIterations
+                            << ", clipboard=" << pngClipboardCount << '/' << pngIterations
+                            << ", checksum=" << pngChecksum << '\n';
+        QTextStream(stderr) << "session=" << sessionCount << '/' << count
+                            << ", samples=" << sessionSamples << '/' << count * 2
+                            << ", table=" << tableRowCount << '/' << count * 2
+                            << ", refresh=" << resultsRefreshCount << '/' << count
+                            << ", current=" << showCurrentCount << '/' << count
+                            << ", settings=" << settingsDialogCount << '/' << count << '\n';
+        QTextStream(stderr) << "font=" << fontStyleCount << '/' << count
+                            << ", dependent=" << dependentEndpointChecksum
+                            << ", variableKinds=" << variableKindsMatch
+                            << ", sir=" << sirModelCount << ',' << sirConnectorCount << ',' << sirRoutesAutomatic
+                            << ", chart=" << chartSeriesCount << ',' << chartImageValid << ',' << chartPngWritten
+                            << ", slider=" << literalUpdateCount << ',' << lockToggleCount << ','
+                            << (sliderScene ? sliderScene->editingLocked() : false) << '\n';
+    }
     return valid ? 0 : 1;
 }

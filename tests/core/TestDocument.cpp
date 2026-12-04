@@ -405,20 +405,40 @@ void TestDocument::constantVariableClassification()
     document.setEquation(literal, "+8.123e-10");
     document.setEquation(expression, "1 + 2");
     document.setEquation(reference, "Variable1");
-    QVERIFY(document.isConstantLiteralVariable(literal));
-    QVERIFY(!document.isConstantLiteralVariable(expression));
-    QVERIFY(!document.isConstantLiteralVariable(reference));
+    QVERIFY(document.isLiteralVariable(literal));
+    QVERIFY(!document.isLiteralVariable(expression));
+    QVERIFY(!document.isLiteralVariable(reference));
     QVERIFY(document.setEquation(literal, "-2"));
-    QVERIFY(document.isConstantLiteralVariable(literal));
+    QVERIFY(document.isLiteralVariable(literal));
     QVERIFY(document.setEquation(expression, "3"));
-    QVERIFY(document.isConstantLiteralVariable(expression));
+    QVERIFY(document.isLiteralVariable(expression));
+    QVERIFY(document.isScalarLiteralVariable(expression));
+    const auto *expressionElement = static_cast<const ModelElement *>(document.find(expression));
+    QVERIFY(expressionElement);
+    QCOMPARE(numericLiteralValue(expressionElement->formula()).value_or(0.0), 3.0);
     QVERIFY(document.setEquation(literal, "1 +"));
-    QVERIFY(!document.isConstantLiteralVariable(literal));
+    QVERIFY(!document.isLiteralVariable(literal));
+
+    const EntityId array = document.createVariable(ElementKind::Variable);
+    document.setEquation(array, "1, -2");
+    QVERIFY(document.isLiteralVariable(array));
+    QVERIFY(!document.isScalarLiteralVariable(array));
+    const EntityId dimensioned = document.createVariable(ElementKind::Variable);
+    document.setEquation(dimensioned, "1");
+    QVERIFY(document.defineDimension("N", 2));
+    QVERIFY(document.setDimensions(dimensioned, {"N"}));
+    QVERIFY(document.isLiteralVariable(dimensioned));
+    QVERIFY(!document.isScalarLiteralVariable(dimensioned));
+    const EntityId setting = document.createVariable(ElementKind::Variable);
+    document.rename(setting, "NOISE SEED");
+    document.setEquation(setting, "7");
+    QVERIFY(!document.isLiteralVariable(setting));
+    QVERIFY(!document.isScalarLiteralVariable(setting));
 
     const EntityId stock = document.createVariable(ElementKind::Stock);
     document.setInitialEquation(stock, "1");
-    QVERIFY(!document.isConstantLiteralVariable(stock));
-    QVERIFY(!document.isConstantLiteralVariable(9999));
+    QVERIFY(!document.isLiteralVariable(stock));
+    QVERIFY(!document.isLiteralVariable(9999));
 }
 
 void TestDocument::applyFailureIsAtomic()

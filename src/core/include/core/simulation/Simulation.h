@@ -24,17 +24,18 @@ class Document;
 struct SimulationCompileResult;
 
 using RunId = quint64;
+using SimulationLiteralValues = QHash<EntityId, double>;
 
 class RunVariableInfo
 {
 public:
-    RunVariableInfo(EntityId id, QString displayName, QString nameKey, QString unit, ElementKind kind, bool constant);
+    RunVariableInfo(EntityId id, QString displayName, QString nameKey, QString unit, ElementKind kind, bool literal);
 
     const QString &displayName() const { return m_displayName; }
     const QString &nameKey() const { return m_nameKey; }
     const QString &unit() const { return m_unit; }
     ElementKind kind() const { return m_kind; }
-    bool isConstant() const { return m_constant; }
+    bool isLiteral() const { return m_literal; }
 
 private:
     friend class SimulationRun;
@@ -46,7 +47,7 @@ private:
     QString m_nameKey;
     QString m_unit;
     ElementKind m_kind;
-    bool m_constant;
+    bool m_literal;
 };
 
 struct SimulationRunMetadata {
@@ -67,7 +68,7 @@ public:
     std::optional<std::size_t> flatIndex(const QVector<std::size_t> &indices) const;
 
 private:
-    friend SimulationCompileResult compileSimulation(const Document &document, quint64 simulationRevision,
+    friend SimulationCompileResult compileSimulation(const Document &document, quint64 compilationRevision,
         const QHash<EntityId, DataSeries> *externalSeries);
     ArrayLayout(QVector<QString> dimensions, QVector<std::size_t> shape);
 
@@ -138,14 +139,15 @@ public:
     const SimulationSettings &settings() const { return m_settings; }
     const QVector<EntityId> &outputOrder() const { return m_outputOrder; }
     const ExpandedModel &model() const { return m_model; }
-    quint64 simulationRevision() const { return m_simulationRevision; }
-    bool isConstantLiteralVariable(EntityId id) const { return m_constantVariables.contains(id); }
+    quint64 compilationRevision() const { return m_compilationRevision; }
+    bool isLiteralVariable(EntityId id) const { return m_literalVariables.contains(id); }
+    bool isScalarLiteralVariable(EntityId id) const { return m_scalarLiteralVariables.contains(id); }
     bool requiresSplitScheduling() const { return m_requiresSplitScheduling; }
     const QVector<SimulationTask> &evaluationTasks() const { return m_evaluationTasks; }
     QVector<EntityId> references(EntityId dependent) const;
 
 private:
-    friend SimulationCompileResult compileSimulation(const Document &document, quint64 simulationRevision,
+    friend SimulationCompileResult compileSimulation(const Document &document, quint64 compilationRevision,
         const QHash<EntityId, DataSeries> *externalSeries);
     friend class SimulationBinder;
     friend class SimulationScheduler;
@@ -154,7 +156,7 @@ private:
 
     ExpandedModel m_model;
     SimulationSettings m_settings;
-    quint64 m_simulationRevision = 0;
+    quint64 m_compilationRevision = 0;
     quint32 m_noiseSeed = RandomStreamState::defaultNoiseSeed;
     QVector<StateSlot> m_initializationOrder;
     QVector<SimulationTask> m_initializationTasks;
@@ -163,7 +165,8 @@ private:
     QVector<EntityId> m_outputOrder;
     QVector<EntityId> m_outputOnly;
     QSet<EntityId> m_assignmentTargets;
-    QSet<EntityId> m_constantVariables;
+    QSet<EntityId> m_literalVariables;
+    QSet<EntityId> m_scalarLiteralVariables;
     QHash<EntityId, StateSlot> m_stateSlots;
     bool m_requiresSplitScheduling = false;
     QHash<EntityId, QSet<EntityId>> m_references;
@@ -196,7 +199,7 @@ struct SimulationCompileResult {
     bool cancelled = false;
 };
 
-SimulationCompileResult compileSimulation(const Document &document, quint64 simulationRevision = 0,
+SimulationCompileResult compileSimulation(const Document &document, quint64 compilationRevision = 0,
     const QHash<EntityId, DataSeries> *externalSeries = nullptr);
 
 enum class SimulationRunStatus {
@@ -222,6 +225,7 @@ public:
     std::optional<double> endTime() const { return m_endTime; }
     QVector<double> series(const QString &nameKey) const;
     QVector<ArrayValue> arraySeries(const QString &nameKey) const;
+    std::optional<double> scalarLiteralValue(const QString &nameKey) const;
 
 private:
     friend class SimulationRunner;
@@ -250,6 +254,7 @@ private:
     QVector<VariableHistory> m_histories;
     QVector<ModelIssue> m_issues;
     std::optional<double> m_endTime;
+    QHash<QString, double> m_scalarLiteralValues;
 };
 
 #ifdef QDS_PROFILE_SIMULATION_TIMING
@@ -274,6 +279,7 @@ public:
     using Cancellation = std::function<bool()>;
 
     explicit SimulationRunner(const SimulationPlan &plan);
+    SimulationRunner(const SimulationPlan &plan, SimulationLiteralValues literalValues);
     SimulationRun run(const Cancellation &cancelled = {});
 
 private:
@@ -282,6 +288,7 @@ private:
     SimulationRun failEvaluation(SimulationRun run, const ModelIssue &issue, double evaluationTime) const;
 
     const SimulationPlan &m_plan;
+    SimulationLiteralValues m_literalValues;
 };
 
 } // namespace qds::core

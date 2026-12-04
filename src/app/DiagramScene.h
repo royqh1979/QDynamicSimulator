@@ -35,6 +35,8 @@ public:
 
     void setTool(Tool tool);
     Tool tool() const;
+    void setEditingLocked(bool locked);
+    bool editingLocked() const { return m_editingLocked; }
     void hideCreationPreview();
     bool spacePressed() const { return m_spacePressed; }
     void clearSpacePressed() { m_spacePressed = false; }
@@ -121,6 +123,7 @@ private:
     bool m_gridVisible = true;
     bool m_snapEnabled = true;
     bool m_spacePressed = false;
+    bool m_editingLocked = false;
     bool m_areaSelecting = false;
     bool m_variableDragging = false;
     bool m_bulkClear = false;

@@ -35,7 +35,7 @@
 
 - 菜单与工具栏不得分别创建行为对象；图标仍使用极简 SVG。
 - Run 在已有运行进行中禁用，Cancel 只在没有运行时禁用。
-- 运行期间仍可编辑下一次运行的设置；修改不写入 activeRequest，当前 Worker 继续使用其固定设置，已有结果被标记为旧模型结果。
+- 运行实际开始后自动 Lock；Compiling/Running/Cancelling 期间普通编辑禁止，只有数字字面量 Slider 可以为下一次运行修改当前 Document。修改不写入 activeRequest，当前 Worker 继续使用其固定设置，已有结果被标记为旧模型结果。
 - 状态栏显示 Ready、Compiling、Running、Completed、Cancelled、Failed，以及当前时间/总进度。
 
 **Run Name**
@@ -116,17 +116,18 @@ UI 不能让 Worker 持有正在编辑的 Document 引用。每次运行创建�
 
 ```text
 SimulationRunRequest（不可变、共享所有权）
-├─ SimulationPlan plan                     自包含 ExpandedModel 和绑定 AST
+├─ shared_ptr<const SimulationPlan>        自包含 ExpandedModel 和绑定 AST
+├─ SimulationLiteralValues                 本次 Run 的独立标量 Literal 值表
 ├─ modelRevision                           源 Document 的 simulationRevision
 ├─ runName：QString                        本次运行的不可变名称
 ├─ QVector<RunVariableInfo>                EntityId、当时 displayName、unit
 └─ causes                                  源级直接原因映射
 ```
 
-- 每次运行仍通过 QDS `document.xml` 的内存 XML 读写通道创建独立 Document：DocumentFile 直接序列化为 UTF-8 XML 再在内存解析，不写文件、不经过 ZIP，也不依赖 Scene。新增语义字段只需维护同一持久化通道。
-- 编译完成后，ExpandedModel、LookupDefinition、Dimension、绑定 AST、源 Constant Literal 变量集合和 simulationRevision 全部进入 Plan；源 Document 副本不进入 Request，Worker 不再依赖其寿命。同步和异步 Run 元数据都读取该集合，不再分别解析 source。
-- Plan 保存源修订号，Run 的 modelRevision 继续用于过期判断。RunVariableInfo 完全基于 Plan 的展开变量建立，固定当时的 displayName/nameKey 和单位；历史 Run 不保存原模型对象或双重 ID 映射。若界面需要定位当前模型，只能在相同修订下按 nameKey 做辅助导航。
-- 宏在编译期静态展开，Lookup 绑定只指向 Plan 内定义。Request 共享持有 Plan，覆盖 Worker 的整个执行期间及内部绑定图；Plan 不能用于后续已修改的 Document。
+- 需要完整编译时仍通过 QDS `document.xml` 的内存 XML 读写通道创建独立 Document：DocumentFile 直接序列化为 UTF-8 XML 再在内存解析，不写文件、不经过 ZIP，也不依赖 Scene。命中 compilationRevision 缓存时不再复制或编译，只建立新 Request 和值表。
+- 编译完成后，ExpandedModel、LookupDefinition、Dimension、绑定 AST、普通 Literal 及其标量子集和 compilationRevision 全部进入 Plan；源 Document 副本不进入 Request，Worker 不再依赖其寿命。同步和异步 Run 元数据都读取该集合，不再分别解析 source。
+- Plan 保存编译修订号，Run 的 modelRevision 继续用于过期判断。RunVariableInfo 完全基于 Plan 的展开变量建立，固定当时的 displayName/nameKey 和单位；历史 Run 不保存原模型对象或双重 ID 映射。若界面需要定位当前模型，只能在相同修订下按 nameKey 做辅助导航。
+- 宏在编译期静态展开，Lookup 绑定只指向 Plan 内定义。Request 共享持有 Plan，覆盖 Worker 的整个执行期间及内部绑定图；Plan 不能用于后续已改变编译结构的 Document，纯标量 Literal 数值变化通过新值表输入。
 - 副本建立或编译失败时不启动线程，不产生半成品 Run。
 
 ### 3.2 Controller 与 Worker
@@ -166,11 +167,11 @@ QDS 只保存当前 Document，不包含 SimulationRun。当前 Run 只存在于
 多个 Run 用于比较同一模型在不同常量、Stock 初值、公式、结构、积分方法、DT/SAVEPER、Lookup、外部 Data 或随机种子下的结果；输入完全相同时也允许重复运行。每个 Run 都是完整不可变输入及设置产生的历史结果，而不是当前画布的另一块临时状态。
 
 - 当前 Run 是独立历史事实，不进入 Document undo/redo。
-- 运行期间允许继续编辑当前 Document，为下一次运行做准备；Worker 始终使用 activeRequest 的旧副本，不会混入部分新公式。
+- 运行期间只允许通过 Slider 编辑符合条件的数字字面量，为下一次运行做准备；其它普通编辑由 Lock 禁止。Worker 始终使用 activeRequest 的固定 Plan 和值表，不会混入部分新公式或新字面量。
 - 修改不修改或删除旧 Run。Completed 与是否对应当前模型是两个维度：模型修订号不同只增加 Outdated，不把 Completed 改为 Failed。
 - 首批采用保守失效规则：常量/初值、公式、变量类型、数值对象和 Flow 增删、Flow 端点、数组、宏、Lookup/Data/随机输入、仿真设置以及影响结果解释的名称/单位变化都推进 simulationRevision。
 - 元素位置、Route、字体、选择/悬停、画布缩放滚动、窗口布局和不影响计算的 Comment/Connector 展示变化不推进 simulationRevision。undo 后即使内容碰巧恢复，首批也允许保守地保持 Outdated。
-- 首版每次执行都重新编译，不跨执行复用 Plan。后续若仅修改常量数值字面量公式且 constant 属性不变，可研究复用 Plan 并只更新对应值；必须与外部文件的 Plan 失效检查一起设计，不能只比较 simulationRevision，也不能让已有 Run 隐式重载。详见 [外部数据与 GET DATA 协议设计](external-data.md)。
+- Controller 以 compilationRevision 决定是否需要完整编译，以 simulationRevision 判断历史 Run 是否过期。纯标量 Literal 数值变化只推进后者，后续 Run 复用共享 const Plan 并建立新值表；其它语义变化、Document reset 和设置变化仍重新编译。已有 Run 不隐式重载。
 - 运行后的普通模型编辑不修改旧 Run；界面标记 `Results are from an older model`，并提供 Run 按钮刷新。
 - 新名称生成新的 SimulationRun，并置于已加载列表首部；相同名称经确认后也只在新 Run 成功时替换旧记录。失败 Run 可以显示自身诊断，任何失败/取消都不得静默删除旧结果。
 - SimulationRun 的 RunId 在会话内单调递增；runName 用于显示与覆盖判断，RunId 用于信号、加载列表和界面索引，避免改名或同名覆盖时引用错位。
@@ -212,7 +213,7 @@ QDS 只保存当前 Document，不包含 SimulationRun。当前 Run 只存在于
 - Causes Strip 使用 Workbench Variable 在对应运行副本中的直接原因，显示该变量及 births/deaths 等原因；不能仅凭画面上的 Connector 猜测公式依赖。Variable/Flow 使用 SimulationPlan 在绑定时保存的公式引用（含宏传递依赖），Stock 使用与其端点相连的全部 Flow，不把 Stock 初值公式误当作运行期净流量；运行前不再重复调用 analyzeDocument。
 - 运行副本发布 SimulationRun 时同时保存 `EntityId → 直接原因 EntityId`，与 RunVariableInfo 一样不可变。不同历史 Run 的原因集合取并集，根变量固定为第一条，其余按当时 displayName 排序；某 Run 缺少对应原因序列时跳过该 Run，不用当前 Document 补齐或改写历史原因。数值常量原因也显示为水平线，即使它不在普通变量下拉框中。
 - `CausesStripWidget` 在结果 Dock 的 Causes 标签中按变量纵向组织独立 `TimeSeriesChartWidget`。每条使用自己的 Y 轴并叠加该变量的全部已加载 Run；X 轴范围、滚轮缩放和拖动平移在各条之间同步，双击任一条恢复全部条带的完整时间范围。Chart/Data/Causes 标签行为相互独立，不修改模型、命名结果、画布选择或加载状态。
-- Runs Compare 默认比较加载列表的前两个 Run。较新的 Run 作为新值列，次新的作为旧值列；按 nameKey 对齐数值 Constant，显示变量、单位、旧值、新值和 `new-old` 差值。仅比较 `RunVariableInfo.isConstant()` 的 Variable，Stock 初值和非数值公式不混入 Constant 表。
+- Runs Compare 默认比较加载列表的前两个 Run。较新的 Run 作为新值列，次新的作为旧值列；按 nameKey 对齐数值 Constant，显示变量、单位、旧值、新值和 `new-old` 差值。仅比较 `RunVariableInfo.isLiteral()` 的 Variable，Stock 初值和非数值公式不混入 Constant 表。
 - 两侧常量名称取并集并按 displayName 排序，任一侧缺失时对应单元格留空，只有两侧都有序列值时才计算差值。数值格式与现有数据表一致。少于两个已加载 Run 时模型为空，不伪造比较结果；Datasets 的加载变化只重建视图，不修改 Run。
 - Lookup 比较在 Lookup 模型实现后加入。这些工具只是分析视图，不修改模型、命名结果或加载状态。
 
@@ -269,3 +270,13 @@ QDS 只保存当前 Document，不包含 SimulationRun。当前 Run 只存在于
 6. **分析工具**：Causes Strip 与数值 Constant 的 Runs Compare 已实现；Lookup 比较、数组结果、参数实验与敏感性分析界面仍分别独立设计。
 
 每阶段单独提交设计所对应的实现和测试；本文件只记录功能设计，不进入 history。
+
+
+## 8. Lock、Slider 与连续运行
+
+- Lock 是 MainWindow 的编辑会话状态，不进入 Document、QDS、undo 或 Run。用户可手动 Lock/Unlock；模拟实际启动时自动 Lock，Compiling/Running/Cancelling 期间禁止 Unlock，完成、取消或失败后保持 Lock。其它按钮、工具切换和文档操作均不隐式 Unlock。
+- Lock 禁止普通模型和画布编辑。唯一例外是纯数字字面量 Variable 的 Slider；识别复用模型查询 `Document::isScalarLiteralVariable()`，不把 Slider 资格引入通用 Literal 分类，也不为 Slider 新建变量分类。运行中的 Slider 只影响后续 Run，不修改正在执行的请求或历史结果。
+- Slider 的范围和步长是显示会话状态，不进入公式 AST；当前值通过 Controller 的受控编辑和 ChangeSet 写入当前 Document，保留 undo/redo 与 QDS 持久化。只接受不带维度的普通标量 Variable 数字字面量；非有限值、非字面量、数组、Data、Stock、宏内部变量和特殊模型设置不提供该编辑通道，也不新增编译期求值。
+- 右侧 Constants Dock 提供按名称排序的 Literal 变量选择器、数值框、最小值、最大值、步长和水平滑块。数值框与滑块都调用同一 `setScalarLiteralValue()`；拖动过程使用一个 undo 宏，范围调整只改变会话控件。Lock 和运行中不禁用该 Dock，没有合法变量时控件禁用。
+- 连续 Run 的结构复用、常量输入和编译/结果修订分离按 [仿真引擎设计](simulation.md) 5.2 执行。字面量公式不进入执行 DAG，Run 开始前直接填写 Arena；但变量身份、Slot、输出顺序和结果元数据不能删除。Lock 不是缓存键，也不应使外部数据或结构变化被忽略。
+- 验收覆盖：手动 Lock/Unlock、运行中禁止 Unlock、结束后保持、其它工具不改变状态、Slider 在 Lock/运行中可用、活跃 Run 不被修改，以及第二次 Run 的编译调用次数和新旧常量结果。窗口析构时必须断开 UndoStack 回调，避免 Qt 子对象销毁期间访问已销毁的 MainWindow 成员。
