@@ -442,8 +442,8 @@ int main(int argc, char **argv)
         arguments.push_back(std::make_unique<NumberNode>(second, SourceSpan {}));
         return BuiltinCallNode(name, *findFunctionSignature(name), std::move(arguments), SourceSpan {});
     };
-    const BoundCallNode microStep = makeCall(QStringLiteral("step"), 0.0, 1.0);
-    const BoundCallNode microRandom = makeCall(QStringLiteral("random"), 0.0, 10.0);
+    const BuiltinCallNode microStep = makeCall(QStringLiteral("step"), 0.0, 1.0);
+    const BuiltinCallNode microRandom = makeCall(QStringLiteral("random"), 0.0, 10.0);
     for (int scenario = 0; scenario < 5; ++scenario) {
         double checksum = 0.0;
         timer.restart();
@@ -468,6 +468,10 @@ int main(int argc, char **argv)
             }
         }
         const qint64 elapsedNs = timer.nsecsElapsed();
+        if (scenario == 4 && (!std::isfinite(checksum) || checksum <= 0.0)) {
+            QTextStream(stderr) << "Direct RANDOM evaluation produced an invalid checksum\n";
+            return 38;
+        }
         output << (scenario == 0 ? "stack_restore_empty" : scenario == 1 ? "stack_restore_two"
             : scenario == 2 ? "evaluation_number" : scenario == 3 ? "evaluation_step" : "evaluation_random")
                << ',' << microIterations << ',' << QString::number(elapsedNs / 1e6, 'f', 6) << ','

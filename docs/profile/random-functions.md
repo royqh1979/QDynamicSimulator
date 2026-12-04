@@ -71,3 +71,21 @@ exponential_output: scipy_D=0.00401320660886 grouped_D=0.00401320660886 p=0.9027
 `test-simulation --suite=TestSimulation randomLookupFunction` 覆盖三角 PDF 的均值/方差、分段反演 CDF/KS、固定种子、r=0、截断 NA、负/零面积 PDF、非 Lookup 参数和数组/RK4；MDL 映射由 `extendedRandomFunctions` 验证。
 
 20000 样本的 SciPy D=0.010462，p=0.0249221，通过既有 0.02/0.01 门禁。`profile-simulation` 的 random_lookup 组合记录每次 Run 1000 次真实取样和 checksum；同轮既有 random_checksum_per_run=18.9226 不变。CDF 只在公式调用点临时构建，不写回 Plan 或 LookupDefinition。
+
+## 既有函数与计算性能复核
+
+`SimulationProfile.cpp` 的直接 STEP/RANDOM 微基准必须保留完整 `BuiltinCallNode`；保存为 `BoundCallNode` 会发生对象切片，使求值读取无效签名。修正前两边随机 checksum 都错误地为 0，所得约 3.4 倍差异无效。修正后两种实现的真实 checksum 均为 5002530.8079725802，计时外的非零/有限 checksum 门禁保留该验证场景。
+
+既有随机分支先于扩展 RANDOM 分派。最终三轮候选与五轮 master 的 Release `profile-simulation 1000` 中位数为：
+
+| 场景 | master | 候选 | 变化 |
+| --- | ---: | ---: | ---: |
+| 直接 RANDOM | 43.4554 ns/次 | 42.2549 ns/次 | -2.76% |
+| 五函数组合 | 827.883 μs/Run | 825.877 μs/Run | -0.24% |
+| Euler | 318.876 ms/1000 Run | 296.918 ms/1000 Run | -6.89% |
+| RK4 | 839.339 ms/1000 Run | 815.547 ms/1000 Run | -2.83% |
+| 数组 Euler | 2389.17 ms/1000 Run | 2333.14 ms/1000 Run | -2.35% |
+| 时间输入函数 | 597.661 ms/1000 Run | 596.814 ms/1000 Run | -0.14% |
+| 宏求值 | 289.462 ms/1000 Run | 280.847 ms/1000 Run | -2.98% |
+
+五函数 breakdown 另一入口为 master 832.6426、候选 841.8146 μs/Run（+1.10%），framework_5 为 347.9488、358.9196 μs/Run（+3.15%），轮次范围与 master 重叠，未形成稳定回退。所有既有 checksum 不变。完整定位、异常轮次和回归环境记录见 `docs/history/2026-12-04-random-mapped-regression-done.md`。

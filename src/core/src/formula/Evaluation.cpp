@@ -3704,11 +3704,6 @@ private:
                 return values[0] * (values[2] - values[1]);
             });
         }
-        if (id == FunctionId::RandomExponential || id == FunctionId::RandomGamma || id == FunctionId::RandomWeibull
-            || id == FunctionId::RandomBinomial || id == FunctionId::RandomNegativeBinomial
-            || id == FunctionId::RandomNormal || id == FunctionId::RandomPoisson
-            || id == FunctionId::RandomBeta || id == FunctionId::RandomTriangular)
-            return extendedRandom(node, id);
         if (id == FunctionId::Random || id == FunctionId::RandomUniform || id == FunctionId::Random01) {
             return mappedFunction(node, id, [this, &node, id](const std::array<double, ExecutionStack::maximumTimeFunctionArguments> &values)
                 -> std::optional<double> {
@@ -3790,6 +3785,11 @@ private:
                     m_context.randomStreams.stream(*stream));
             });
         }
+        if (id == FunctionId::RandomExponential || id == FunctionId::RandomGamma || id == FunctionId::RandomWeibull
+            || id == FunctionId::RandomBinomial || id == FunctionId::RandomNegativeBinomial
+            || id == FunctionId::RandomNormal || id == FunctionId::RandomPoisson
+            || id == FunctionId::RandomBeta || id == FunctionId::RandomTriangular)
+            return extendedRandom(node, id);
         const bool arrayReduction = id == FunctionId::Sum || id == FunctionId::Prod || id == FunctionId::Mean
             || id == FunctionId::Stddev || id == FunctionId::Size;
 
