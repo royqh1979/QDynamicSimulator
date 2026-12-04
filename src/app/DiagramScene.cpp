@@ -30,6 +30,12 @@ bool isRouteTool(DiagramScene::Tool tool)
     return tool == DiagramScene::Tool::AddFlow || tool == DiagramScene::Tool::Connect;
 }
 
+bool isCreationTool(DiagramScene::Tool tool)
+{
+    return tool == DiagramScene::Tool::AddStock || tool == DiagramScene::Tool::AddVariable
+        || tool == DiagramScene::Tool::AddCloud || tool == DiagramScene::Tool::AddComment;
+}
+
 int creationRank(ElementKind kind)
 {
     if (kind == ElementKind::Flow)
@@ -59,6 +65,15 @@ DiagramItem *connectionEndpointAt(QGraphicsScene &scene, const QPointF &position
             return item;
     }
     return nullptr;
+}
+
+bool isFlowEndpoint(const DiagramItem *item)
+{
+    if (const auto *variable = dynamic_cast<const VariableItem *>(item))
+        return variable->elementKind() == ElementKind::Stock;
+    if (const auto *view = dynamic_cast<const ViewObjectItem *>(item))
+        return view->kind() == ElementKind::Cloud;
+    return false;
 }
 
 QString documentElementName(const DocumentElement &element)
@@ -96,6 +111,7 @@ DiagramScene::~DiagramScene()
 {
     blockSignals(true);
     finishInlineEdit(false);
+    clearCreationPreview();
     m_controlHandles.clear();
     m_items.clear();
     m_rubberLine = nullptr;
@@ -106,10 +122,66 @@ DiagramScene::~DiagramScene()
 void DiagramScene::setTool(Tool tool)
 {
     finishInlineEdit(false);
+    clearCreationPreview();
     m_tool = tool;
     m_connectionSource = 0;
     cancelRubberLine();
     cancelEndpointPreview();
+    createCreationPreview();
+}
+
+void DiagramScene::createCreationPreview()
+{
+    DiagramItem *preview = nullptr;
+    if (m_tool == Tool::AddStock) {
+        const Stock object(0);
+        preview = new VariableItem(object, QPointF());
+    } else if (m_tool == Tool::AddVariable) {
+        const Variable object(0, ElementKind::Variable);
+        preview = new VariableItem(object, QPointF());
+    } else if (m_tool == Tool::AddCloud) {
+        const Cloud object(0);
+        preview = new ViewObjectItem(object, QPointF());
+    } else if (m_tool == Tool::AddComment) {
+        const Comment object(0);
+        preview = new ViewObjectItem(object, QPointF());
+    }
+    if (!preview)
+        return;
+    preview->setFlags(QGraphicsItem::GraphicsItemFlags());
+    preview->setAcceptedMouseButtons(Qt::NoButton);
+    preview->setOpacity(0.45);
+    preview->setZValue(30.0);
+    preview->setObjectName(QStringLiteral("creationPreview"));
+    addItem(preview);
+    preview->hide();
+    m_creationPreview = preview;
+}
+
+void DiagramScene::updateCreationPreview(const QPointF &position)
+{
+    if (!m_creationPreview)
+        createCreationPreview();
+    if (!m_creationPreview)
+        return;
+    m_creationPreview->setPos(snapPoint(position));
+    m_creationPreview->show();
+}
+
+void DiagramScene::hideCreationPreview()
+{
+    if (m_creationPreview)
+        m_creationPreview->hide();
+}
+
+void DiagramScene::clearCreationPreview()
+{
+    if (!m_creationPreview)
+        return;
+    DiagramItem *preview = m_creationPreview.data();
+    m_creationPreview.clear();
+    removeItem(preview);
+    delete preview;
 }
 
 qds::core::EntityId DiagramScene::createElementAt(ElementKind kind, const QPointF &position)
@@ -117,6 +189,7 @@ qds::core::EntityId DiagramScene::createElementAt(ElementKind kind, const QPoint
     if (!m_controller)
         return 0;
     const QPointF snapped = snapPoint(position);
+    clearCreationPreview();
     EntityId id = 0;
     if (kind == ElementKind::Cloud)
         id = m_controller->createCloud(snapped);
@@ -284,10 +357,18 @@ void DiagramScene::setGridVisible(bool visible)
     update();
 }
 
-QRectF DiagramScene::contentRect(bool selectionOnly) const
+QRectF DiagramScene::documentItemsBoundingRect() const
 {
     QRectF bounds;
+    for (const DiagramItem *item : m_items)
+        bounds = bounds.united(item->sceneBoundingRect());
+    return bounds;
+}
+
+QRectF DiagramScene::contentRect(bool selectionOnly) const
+{
     if (selectionOnly) {
+        QRectF bounds;
         const QList<QGraphicsItem *> selection = selectedItems();
         for (const QGraphicsItem *item : selection) {
             if (dynamic_cast<const DiagramItem *>(item))
@@ -295,8 +376,7 @@ QRectF DiagramScene::contentRect(bool selectionOnly) const
         }
         return bounds.isEmpty() ? QRectF() : bounds.adjusted(-20.0, -20.0, 20.0, 20.0);
     }
-    for (const DiagramItem *item : m_items)
-        bounds = bounds.united(item->sceneBoundingRect());
+    const QRectF bounds = documentItemsBoundingRect();
     return bounds.isEmpty() ? QRectF(0.0, 0.0, 400.0, 300.0) : bounds.adjusted(-20.0, -20.0, 20.0, 20.0);
 }
 
@@ -312,11 +392,14 @@ QImage DiagramScene::renderImage(bool selectionOnly)
     const QList<QGraphicsItem *> selection = selectedItems();
     const bool gridVisible = m_gridVisible;
     const bool rubberVisible = m_rubberLine && m_rubberLine->isVisible();
+    const bool creationPreviewVisible = m_creationPreview && m_creationPreview->isVisible();
     const bool editorVisible = m_inlineEditor && m_inlineEditor->isVisible();
     QWidget *editorWidget = m_inlineEditor ? m_inlineEditor->widget() : nullptr;
     const bool editorSignalsBlocked = editorWidget && editorWidget->blockSignals(true);
     if (m_rubberLine)
         m_rubberLine->hide();
+    if (m_creationPreview)
+        m_creationPreview->hide();
     if (m_inlineEditor)
         m_inlineEditor->hide();
     clearSelection();
@@ -350,6 +433,8 @@ QImage DiagramScene::renderImage(bool selectionOnly)
         item->setSelected(true);
     if (m_rubberLine)
         m_rubberLine->setVisible(rubberVisible);
+    if (m_creationPreview)
+        m_creationPreview->setVisible(creationPreviewVisible);
     if (m_inlineEditor)
         m_inlineEditor->setVisible(editorVisible);
     if (editorWidget)
@@ -415,6 +500,12 @@ DiagramItem *DiagramScene::item(EntityId id) const
 
 void DiagramScene::keyPressEvent(QKeyEvent *event)
 {
+    if (event->key() == Qt::Key_Escape && isCreationTool(m_tool)) {
+        setTool(Tool::Select);
+        emit editingFinished();
+        event->accept();
+        return;
+    }
     if (event->key() == Qt::Key_Space)
         m_spacePressed = true;
     QGraphicsScene::keyPressEvent(event);
@@ -429,6 +520,14 @@ void DiagramScene::keyReleaseEvent(QKeyEvent *event)
 
 void DiagramScene::mousePressEvent(QGraphicsSceneMouseEvent *event)
 {
+    if (event->button() == Qt::RightButton && isCreationTool(m_tool)) {
+        setTool(Tool::Select);
+        clearSelection();
+        emit editingFinished();
+        event->accept();
+        return;
+    }
+
     if (event->button() == Qt::RightButton && isRouteTool(m_tool)) {
         m_connectionSource = 0;
         cancelRubberLine();
@@ -452,6 +551,10 @@ void DiagramScene::mousePressEvent(QGraphicsSceneMouseEvent *event)
 
     if (event->button() == Qt::LeftButton && isRouteTool(m_tool)) {
         DiagramItem *item = connectionEndpointAt(*this, event->scenePos());
+        if (m_tool == Tool::AddFlow && item && !isFlowEndpoint(item)) {
+            event->accept();
+            return;
+        }
         if (!item && m_tool != Tool::AddFlow) {
             event->accept();
             return;
@@ -497,11 +600,17 @@ void DiagramScene::mousePressEvent(QGraphicsSceneMouseEvent *event)
 
 void DiagramScene::mouseMoveEvent(QGraphicsSceneMouseEvent *event)
 {
+    if (isCreationTool(m_tool)) {
+        updateCreationPreview(event->scenePos());
+        event->accept();
+        return;
+    }
     if (m_rubberLine) {
         DiagramItem *source = m_items.value(m_connectionSource);
         m_rubberLine->setLine(QLineF(source ? source->center() : m_connectionStart, event->scenePos()));
         DiagramItem *target = connectionEndpointAt(*this, event->scenePos());
-        setEndpointTarget(target && target->id() != m_connectionSource ? target : nullptr);
+        const bool validTarget = target && (m_tool != Tool::AddFlow || isFlowEndpoint(target));
+        setEndpointTarget(validTarget && target->id() != m_connectionSource ? target : nullptr);
         event->accept();
         return;
     }
@@ -523,9 +632,10 @@ void DiagramScene::mouseReleaseEvent(QGraphicsSceneMouseEvent *event)
 {
     if (m_rubberLine && event->button() == Qt::LeftButton) {
         DiagramItem *target = connectionEndpointAt(*this, event->scenePos());
-        const bool differentTarget = target && target->id() != m_connectionSource;
+        const bool invalidFlowTarget = m_tool == Tool::AddFlow && target && !isFlowEndpoint(target);
+        const bool differentTarget = target && target->id() != m_connectionSource && !invalidFlowTarget;
         EntityId created = 0;
-        if (m_controller && m_tool == Tool::AddFlow && (!target || differentTarget)) {
+        if (m_controller && m_tool == Tool::AddFlow && !invalidFlowTarget && (!target || differentTarget)) {
             const std::optional<QPointF> fromPosition = m_connectionSource == 0
                 ? std::optional<QPointF>(m_connectionStart)
                 : std::nullopt;
@@ -663,6 +773,7 @@ void DiagramScene::applyChangeNotification(const ChangeNotification &notificatio
         m_rubberLine = nullptr;
         m_endpointPreviewItem.clear();
         m_endpointTarget.clear();
+        clearCreationPreview();
         m_items.clear();
         clear();
         m_bulkClear = false;
@@ -1066,7 +1177,7 @@ void DiagramScene::toggleSelectedRouteLock()
 
 void DiagramScene::updateSceneRect()
 {
-    QRectF bounds = itemsBoundingRect().adjusted(-1000.0, -1000.0, 1000.0, 1000.0);
+    QRectF bounds = documentItemsBoundingRect().adjusted(-1000.0, -1000.0, 1000.0, 1000.0);
     if (bounds.isEmpty())
         bounds = QRectF(-1000.0, -1000.0, 2000.0, 2000.0);
     setSceneRect(bounds);

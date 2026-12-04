@@ -3,7 +3,6 @@
 #include "DiagramScene.h"
 #include "DiagramView.h"
 #include "DocumentController.h"
-#include "EntityPalette.h"
 #include "EquationEditor.h"
 #include "MainWindow.h"
 #include "MiniMapView.h"
@@ -35,12 +34,14 @@
 #include <QFocusEvent>
 #include <QFontComboBox>
 #include <QFrame>
+#include <QGraphicsLineItem>
 #include <QGraphicsProxyWidget>
 #include <QGraphicsSceneContextMenuEvent>
 #include <QGraphicsSceneMouseEvent>
 #include <QImageReader>
 #include <QLabel>
 #include <QLineEdit>
+#include <QListWidget>
 #include <QLineSeries>
 #include <QLegendMarker>
 #include <QMenu>
@@ -88,11 +89,39 @@ public:
     }
 };
 
-class TestEntityPalette : public EntityPalette
+DiagramItem *creationPreviewItem(QGraphicsScene &scene)
 {
-public:
-    using EntityPalette::mimeData;
-};
+    for (QGraphicsItem *item : scene.items()) {
+        auto *diagramItem = dynamic_cast<DiagramItem *>(item);
+        if (diagramItem && diagramItem->objectName() == QStringLiteral("creationPreview"))
+            return diagramItem;
+    }
+    return nullptr;
+}
+
+QAction *editorToolAction(MainWindow &window, const QString &name)
+{
+    for (QAction *action : window.findChildren<QAction *>()) {
+        if (action->isCheckable() && action->text() == name)
+            return action;
+    }
+    return nullptr;
+}
+
+void dragCanvas(DiagramView &view, const QPointF &from, const QPointF &to)
+{
+    const QPoint start = view.mapFromScene(from);
+    const QPoint end = view.mapFromScene(to);
+    QMouseEvent press(QEvent::MouseButtonPress, start, view.viewport()->mapToGlobal(start),
+        Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+    QApplication::sendEvent(view.viewport(), &press);
+    QMouseEvent move(QEvent::MouseMove, end, view.viewport()->mapToGlobal(end),
+        Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+    QApplication::sendEvent(view.viewport(), &move);
+    QMouseEvent release(QEvent::MouseButtonRelease, end, view.viewport()->mapToGlobal(end),
+        Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+    QApplication::sendEvent(view.viewport(), &release);
+}
 
 QGraphicsProxyWidget *inlineNameEditorProxy(QGraphicsScene &scene)
 {
@@ -177,6 +206,7 @@ private slots:
     void flowEndpointPreviewDependentsRepaint();
     void connectorEndpointCrossingRepaint();
     void endpointTargetHighlight();
+    void flowEndpointPreviewValidation();
     void connectorMoveRepaint();
     void connectorDragSelectionRepaint();
     void rubberBandReverseRepaint();
@@ -185,7 +215,7 @@ private slots:
     void equationEditor();
     void clipboardOperations();
     void recentSearchAndMiniMap();
-    void paletteDrop();
+    void toolbarClickPreviewPlacement();
     void rubberConnectionAndSelection();
     void connectToolTargetsFlow();
     void connectionContextMenu();
@@ -2048,6 +2078,78 @@ void TestEditor::endpointTargetHighlight()
     QVERIFY(itemColorCount(selected, view, firstItem, diagram_palette::SelectionColor) > 0);
 }
 
+void TestEditor::flowEndpointPreviewValidation()
+{
+    DocumentController controller;
+    DiagramScene scene(&controller);
+    scene.setGridVisible(false);
+    const EntityId stock = controller.createVariable(ElementKind::Stock, QPointF());
+    const EntityId variable = controller.createVariable(ElementKind::Variable, QPointF(300.0, 0.0));
+    const EntityId cloud = controller.createCloud(QPointF(600.0, 0.0));
+    DiagramItem *stockItem = scene.item(stock);
+    DiagramItem *variableItem = scene.item(variable);
+    DiagramItem *cloudItem = scene.item(cloud);
+
+    DiagramView view(&scene);
+    view.resize(900, 500);
+    view.centerOn(QPointF(300.0, 0.0));
+    view.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&view));
+    scene.setTool(DiagramScene::Tool::AddFlow);
+    const auto rubberLineCount = [&scene]() {
+        int count = 0;
+        for (QGraphicsItem *item : scene.items()) {
+            if (dynamic_cast<QGraphicsLineItem *>(item))
+                ++count;
+        }
+        return count;
+    };
+    const auto before = std::distance(controller.document().elements().begin(), controller.document().elements().end());
+
+    QPoint point = view.mapFromScene(variableItem->center());
+    QMouseEvent press(QEvent::MouseButtonPress, point, view.viewport()->mapToGlobal(point),
+        Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+    QApplication::sendEvent(view.viewport(), &press);
+    QCOMPARE(rubberLineCount(), 0);
+    QMouseEvent release(QEvent::MouseButtonRelease, point, view.viewport()->mapToGlobal(point),
+        Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+    QApplication::sendEvent(view.viewport(), &release);
+    QCOMPARE(std::distance(controller.document().elements().begin(), controller.document().elements().end()), before);
+
+    point = view.mapFromScene(stockItem->center());
+    QMouseEvent stockPress(QEvent::MouseButtonPress, point, view.viewport()->mapToGlobal(point),
+        Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+    QApplication::sendEvent(view.viewport(), &stockPress);
+    QCOMPARE(rubberLineCount(), 1);
+    point = view.mapFromScene(variableItem->center());
+    QMouseEvent move(QEvent::MouseMove, point, view.viewport()->mapToGlobal(point),
+        Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+    QApplication::sendEvent(view.viewport(), &move);
+    QVERIFY(!variableItem->isEndpointTargetHighlighted());
+    QVERIFY(!cloudItem->isEndpointTargetHighlighted());
+    QMouseEvent invalidRelease(QEvent::MouseButtonRelease, point, view.viewport()->mapToGlobal(point),
+        Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+    QApplication::sendEvent(view.viewport(), &invalidRelease);
+    QCOMPARE(rubberLineCount(), 0);
+    QCOMPARE(std::distance(controller.document().elements().begin(), controller.document().elements().end()), before);
+    QCOMPARE(scene.tool(), DiagramScene::Tool::AddFlow);
+
+    point = view.mapFromScene(stockItem->center());
+    QMouseEvent validPress(QEvent::MouseButtonPress, point, view.viewport()->mapToGlobal(point),
+        Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+    QApplication::sendEvent(view.viewport(), &validPress);
+    point = view.mapFromScene(cloudItem->center());
+    QMouseEvent validMove(QEvent::MouseMove, point, view.viewport()->mapToGlobal(point),
+        Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+    QApplication::sendEvent(view.viewport(), &validMove);
+    QVERIFY(cloudItem->isEndpointTargetHighlighted());
+    QMouseEvent validRelease(QEvent::MouseButtonRelease, point, view.viewport()->mapToGlobal(point),
+        Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+    QApplication::sendEvent(view.viewport(), &validRelease);
+    QVERIFY(!cloudItem->isEndpointTargetHighlighted());
+    QVERIFY(controller.document().findByName("Flow1"));
+}
+
 void TestEditor::connectorMoveRepaint()
 {
     DocumentController controller;
@@ -2362,32 +2464,205 @@ void TestEditor::recentSearchAndMiniMap()
     QCOMPARE(miniMap.scene(), &scene);
 }
 
-void TestEditor::paletteDrop()
+void TestEditor::toolbarClickPreviewPlacement()
 {
-    TestEntityPalette palette;
-    QCOMPARE(palette.count(), 7);
-    QCOMPARE(palette.item(1)->text(), QStringLiteral("Variable"));
-    for (int index = 0; index < palette.count(); ++index) {
-        if (index != 4)
-            QVERIFY(!palette.item(index)->icon().isNull());
+    MainWindow toolWindow;
+    toolWindow.resize(1000, 700);
+    toolWindow.show();
+    QApplication::processEvents();
+    QVERIFY(toolWindow.findChild<QDockWidget *>(QStringLiteral("paletteDock")) == nullptr);
+    DiagramScene *toolScene = toolWindow.findChild<DiagramScene *>();
+    QToolBar *editToolBar = toolWindow.findChild<QToolBar *>(QStringLiteral("editToolBar"));
+    QVERIFY(toolScene && editToolBar);
+
+    const DiagramScene::Tool entityTools[] = {
+        DiagramScene::Tool::AddStock, DiagramScene::Tool::AddVariable,
+        DiagramScene::Tool::AddCloud, DiagramScene::Tool::AddComment};
+    const char *entityNames[] = {"Stock", "Variable", "Cloud", "Comment"};
+    for (int index = 0; index < 4; ++index) {
+        QAction *action = editorToolAction(toolWindow, QString::fromLatin1(entityNames[index]));
+        QVERIFY(action);
+        QWidget *button = editToolBar->widgetForAction(action);
+        QVERIFY(button);
+        QTest::mouseClick(button, Qt::LeftButton, Qt::NoModifier, button->rect().center());
+        QCOMPARE(toolScene->tool(), entityTools[index]);
     }
-    QVERIFY(!(palette.item(5)->flags() & Qt::ItemIsDragEnabled));
-    QVERIFY(!(palette.item(6)->flags() & Qt::ItemIsDragEnabled));
-    QVERIFY(palette.mimeData({palette.item(5)}) == nullptr);
-    QMimeData *mime = palette.mimeData({palette.item(1)});
-    QVERIFY(mime->hasFormat(EntityPalette::mimeType()));
+
+    QAction *selectAction = editorToolAction(toolWindow, QStringLiteral("Select"));
+    QAction *flowAction = editorToolAction(toolWindow, QStringLiteral("Flow"));
+    QAction *arrowAction = editorToolAction(toolWindow, QStringLiteral("Arrow"));
+    QVERIFY(selectAction && flowAction && arrowAction);
+    QVERIFY(selectAction->isCheckable() && flowAction->isCheckable() && arrowAction->isCheckable());
+    QVERIFY(selectAction->actionGroup() == flowAction->actionGroup());
+    QVERIFY(selectAction->actionGroup() == arrowAction->actionGroup());
+
+    const ElementKind entityKinds[] = {
+        ElementKind::Stock, ElementKind::Variable, ElementKind::Cloud, ElementKind::Comment};
+    for (int index = 0; index < 4; ++index) {
+        DocumentController controller;
+        DiagramScene scene(&controller);
+        DiagramView view(&scene);
+        view.resize(640, 480);
+        view.show();
+        QApplication::processEvents();
+        connect(&scene, &DiagramScene::editingFinished, &scene, [&scene]() {
+            scene.setTool(DiagramScene::Tool::Select);
+        });
+        scene.setTool(entityTools[index]);
+        DiagramItem *preview = creationPreviewItem(scene);
+        QVERIFY(preview);
+        QVERIFY(!preview->isVisible());
+        QVERIFY(scene.item(0) == nullptr);
+
+        const QPoint point(120 + index * 20, 140 + index * 20);
+        QMouseEvent move(QEvent::MouseMove, point, view.viewport()->mapToGlobal(point),
+            Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+        QApplication::sendEvent(view.viewport(), &move);
+        QVERIFY(preview->isVisible());
+        QCOMPARE(preview->opacity(), 0.45);
+        QVERIFY(!(preview->flags() & QGraphicsItem::ItemIsMovable));
+        QVERIFY(!(preview->flags() & QGraphicsItem::ItemIsSelectable));
+        QCOMPARE(preview->acceptedMouseButtons(), Qt::NoButton);
+        const QPointF expected = scene.snapPoint(view.mapToScene(point));
+        QVERIFY(QLineF(preview->pos(), expected).length() < 1e-9);
+        QVERIFY(controller.document().elements().empty());
+        QCOMPARE(controller.undoStack().count(), 0);
+
+        const QImage renderedPreview = scene.renderImage();
+        QVERIFY(preview->isVisible());
+        scene.hideCreationPreview();
+        const QImage hiddenPreview = scene.renderImage();
+        QCOMPARE(renderedPreview, hiddenPreview);
+
+        QEvent leave(QEvent::Leave);
+        QApplication::sendEvent(&view, &leave);
+        QVERIFY(!preview->isVisible());
+        QApplication::sendEvent(view.viewport(), &move);
+        QVERIFY(preview->isVisible());
+
+        QMouseEvent press(QEvent::MouseButtonPress, point, view.viewport()->mapToGlobal(point),
+            Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+        QApplication::sendEvent(view.viewport(), &press);
+        QMouseEvent release(QEvent::MouseButtonRelease, point, view.viewport()->mapToGlobal(point),
+            Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+        QApplication::sendEvent(view.viewport(), &release);
+        QCOMPARE(scene.tool(), DiagramScene::Tool::Select);
+        QVERIFY(creationPreviewItem(scene) == nullptr);
+        QCOMPARE(controller.undoStack().count(), 1);
+        const QVector<EntityId> selected = scene.selectedElementIds();
+        QCOMPARE(selected.size(), 1);
+        const DocumentElement *element = controller.document().find(selected.front());
+        QVERIFY(element);
+        QCOMPARE(element->kind(), entityKinds[index]);
+        QVERIFY(QLineF(scene.item(selected.front())->pos(), expected).length() < 1e-9);
+        controller.undoStack().undo();
+        QVERIFY(controller.document().elements().empty());
+        controller.undoStack().redo();
+        QVERIFY(controller.document().find(selected.front()));
+    }
+
+    DocumentController *toolController = toolWindow.findChild<DocumentController *>();
+    DiagramView *toolView = toolWindow.findChild<DiagramView *>();
+    QVERIFY(toolController && toolView);
+    EntityId routeNodes[3];
+    for (int index = 0; index < 3; ++index)
+        routeNodes[index] = toolController->createVariable(ElementKind::Stock, QPointF(index * 240.0, 0.0));
+    toolView->centerOn(QPointF(240.0, 0.0));
+
+    QTest::mouseClick(editToolBar->widgetForAction(flowAction), Qt::LeftButton, Qt::NoModifier,
+        editToolBar->widgetForAction(flowAction)->rect().center());
+    QCOMPARE(toolScene->tool(), DiagramScene::Tool::AddFlow);
+    for (int index = 0; index < 2; ++index) {
+        dragCanvas(*toolView, toolScene->item(routeNodes[index])->center(), toolScene->item(routeNodes[index + 1])->center());
+        QCOMPARE(toolScene->tool(), DiagramScene::Tool::AddFlow);
+        QVERIFY(flowAction->isChecked());
+    }
+    const ModelElement *firstFlow = toolController->document().findByName("Flow1");
+    const ModelElement *secondFlow = toolController->document().findByName("Flow2");
+    QVERIFY(firstFlow && secondFlow);
+    QCOMPARE(static_cast<const Flow *>(firstFlow)->endpoints().from, routeNodes[0]);
+    QCOMPARE(static_cast<const Flow *>(firstFlow)->endpoints().to, routeNodes[1]);
+    QCOMPARE(static_cast<const Flow *>(secondFlow)->endpoints().from, routeNodes[1]);
+    QCOMPARE(static_cast<const Flow *>(secondFlow)->endpoints().to, routeNodes[2]);
+
+    QTest::mouseClick(editToolBar->widgetForAction(arrowAction), Qt::LeftButton, Qt::NoModifier,
+        editToolBar->widgetForAction(arrowAction)->rect().center());
+    QCOMPARE(toolScene->tool(), DiagramScene::Tool::Connect);
+    for (int index = 0; index < 2; ++index) {
+        dragCanvas(*toolView, toolScene->item(routeNodes[index])->center(), toolScene->item(routeNodes[index + 1])->center());
+        QCOMPARE(toolScene->tool(), DiagramScene::Tool::Connect);
+        QVERIFY(arrowAction->isChecked());
+    }
+    int connectorCount = 0;
+    for (const DocumentElement &element : toolController->document().elements()) {
+        if (element.kind() == ElementKind::Connector)
+            ++connectorCount;
+    }
+    QCOMPARE(connectorCount, 2);
+
+    QTest::mouseClick(editToolBar->widgetForAction(selectAction), Qt::LeftButton, Qt::NoModifier,
+        editToolBar->widgetForAction(selectAction)->rect().center());
+    QCOMPARE(toolScene->tool(), DiagramScene::Tool::Select);
+    QVERIFY(selectAction->isChecked());
+    QVERIFY(!flowAction->isChecked());
+    QVERIFY(!arrowAction->isChecked());
 
     DocumentController controller;
     DiagramScene scene(&controller);
-    DiagramView view(&scene);
-    QDragEnterEvent enter(QPoint(10, 10), Qt::CopyAction, mime, Qt::LeftButton, Qt::NoModifier);
-    QApplication::sendEvent(view.viewport(), &enter);
-    QVERIFY(enter.isAccepted());
-    QDropEvent event(QPoint(10, 10), Qt::CopyAction, mime, Qt::LeftButton, Qt::NoModifier);
-    QApplication::sendEvent(view.viewport(), &event);
-    QCOMPARE(scene.selectedElementIds().size(), std::size_t(1));
-    QCOMPARE(scene.selectedModelElement()->kind(), ElementKind::Variable);
-    delete mime;
+    QGraphicsSceneMouseEvent move(QEvent::GraphicsSceneMouseMove);
+    move.setButtons(Qt::NoButton);
+    move.setScenePos(QPointF(100.0, 100.0));
+    scene.setTool(DiagramScene::Tool::AddComment);
+    QApplication::sendEvent(&scene, &move);
+    QVERIFY(creationPreviewItem(scene));
+    QKeyEvent escape(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+    QApplication::sendEvent(&scene, &escape);
+    QCOMPARE(scene.tool(), DiagramScene::Tool::Select);
+    QVERIFY(creationPreviewItem(scene) == nullptr);
+    QVERIFY(controller.document().elements().empty());
+
+    scene.setTool(DiagramScene::Tool::AddStock);
+    QApplication::sendEvent(&scene, &move);
+    QVERIFY(creationPreviewItem(scene));
+    QGraphicsSceneMouseEvent rightClick(QEvent::GraphicsSceneMousePress);
+    rightClick.setButton(Qt::RightButton);
+    rightClick.setButtons(Qt::RightButton);
+    rightClick.setScenePos(QPointF(100.0, 100.0));
+    QApplication::sendEvent(&scene, &rightClick);
+    QCOMPARE(scene.tool(), DiagramScene::Tool::Select);
+    QVERIFY(creationPreviewItem(scene) == nullptr);
+    QVERIFY(controller.document().elements().empty());
+
+    scene.setTool(DiagramScene::Tool::AddVariable);
+    QApplication::sendEvent(&scene, &move);
+    QVERIFY(creationPreviewItem(scene));
+    controller.replaceDocument(Document {});
+    QVERIFY(creationPreviewItem(scene) == nullptr);
+
+    DocumentController boundsController;
+    DiagramScene boundsScene(&boundsController);
+    const EntityId boundsStock = boundsController.createVariable(ElementKind::Stock, QPointF());
+    DiagramView boundsView(&boundsScene);
+    boundsView.resize(640, 480);
+    boundsScene.setTool(DiagramScene::Tool::AddComment);
+    QGraphicsSceneMouseEvent farMove(QEvent::GraphicsSceneMouseMove);
+    farMove.setButtons(Qt::NoButton);
+    farMove.setScenePos(QPointF(10000.0, 10000.0));
+    QApplication::sendEvent(&boundsScene, &farMove);
+    const DiagramItem *farPreview = creationPreviewItem(boundsScene);
+    QVERIFY(farPreview && farPreview->isVisible());
+    boundsController.setEquation(boundsStock, QStringLiteral("1"));
+    QVERIFY(!boundsScene.sceneRect().contains(farPreview->pos()));
+    boundsView.fitAll();
+    const QTransform previewFit = boundsView.transform();
+    boundsScene.setTool(DiagramScene::Tool::Select);
+    boundsView.fitAll();
+    QCOMPARE(previewFit, boundsView.transform());
+
+    auto *ownedScene = new DiagramScene(&controller);
+    ownedScene->setTool(DiagramScene::Tool::AddCloud);
+    QVERIFY(creationPreviewItem(*ownedScene));
+    delete ownedScene;
 }
 
 void TestEditor::rubberConnectionAndSelection()
@@ -2410,9 +2685,6 @@ void TestEditor::rubberConnectionAndSelection()
     QVERIFY(scene.item(source)->isSelected());
 
     scene.setTool(DiagramScene::Tool::Connect);
-    connect(&scene, &DiagramScene::editingFinished, &scene, [&scene]() {
-        scene.setTool(DiagramScene::Tool::Select);
-    });
     QApplication::sendEvent(&scene, &press);
     QGraphicsSceneMouseEvent move(QEvent::GraphicsSceneMouseMove);
     move.setButtons(Qt::LeftButton);
@@ -2423,7 +2695,7 @@ void TestEditor::rubberConnectionAndSelection()
     const auto &document = controller.document();
     QVERIFY(document.find(3));
     QCOMPARE(document.find(3)->kind(), ElementKind::Connector);
-    QCOMPARE(scene.tool(), DiagramScene::Tool::Select);
+    QCOMPARE(scene.tool(), DiagramScene::Tool::Connect);
 
     const EntityId cloud = controller.createCloud(QPointF(480.0, 0.0));
     scene.setTool(DiagramScene::Tool::AddFlow);
@@ -2677,12 +2949,7 @@ void TestEditor::actionIcons()
                 QVERIFY2(!action->icon().isNull(), qPrintable(action->text()));
         }
     }
-    const EntityPalette *palette = window.findChild<EntityPalette *>();
-    QVERIFY(palette);
-    for (int index = 0; index < palette->count(); ++index) {
-        if (index != 4)
-            QVERIFY(!palette->item(index)->icon().isNull());
-    }
+    QVERIFY(window.findChild<QDockWidget *>(QStringLiteral("paletteDock")) == nullptr);
 }
 
 void TestEditor::unifiedIdUndoRedo()

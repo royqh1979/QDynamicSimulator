@@ -265,3 +265,21 @@ CMake 使用 `qt5_create_translation` 更新 TS 并生成 QM，再通过 RCC 内
 ## 标识符保留名称检查
 
 `profile-core 10000` 新增 `reserved_identifier_lookup`，交替查询内置 SIN 和合法 Stock 名称并校验保留项数量。100000 次查询耗时 8.8011 ms，约 0.088 μs/次。实现只做一次名称规范化和一次内置函数表查找，没有重复解析或额外遍历。Variable、Lookup、Macro、Dimension 的创建/重命名/恢复共用同一规则，控制变量允许性由专项测试覆盖。
+
+
+## 点击创建与跟随预览
+
+运行 `profile-editor 1000`，使用同上述静态 Release 环境。`creation_preview_move` 创建真实 DiagramView，激活 AddVariable 后发送 1000 次带显式坐标和无按键状态的鼠标移动；每轮校验半透明 Item 可见，且位置等于最终放置使用的网格吸附点。
+
+| 轮次 | 数量 | 总耗时 ms | 每操作 μs |
+| --- | ---: | ---: | ---: |
+| 1 | 1000 | 2.3475 | 2.3475 |
+| 2 | 1000 | 2.6790 | 2.6790 |
+| 最终边界回归 | 1000 | 2.5261 | 2.5261 |
+
+同一工具会话复用一个正式 `VariableItem`，每次移动只更新位置，不重新创建或销毁图元。计时结束后 Document 元素数和 undo 命令数均为 0。GUI 回归覆盖主窗口无绘图元素 Dock、四种工具栏实体按钮点击、预览命中禁用、离开隐藏、PNG 排除、远距离预览不改变 Scene/适配边界、Esc/右键/文档重置取消、实际放置及 undo/redo；另从真实工具栏连续创建两条 Flow 和两条 Arrow，验证工具保持勾选，点击 Select 后才退出。
+
+
+## Flow 非法端点预览校验
+
+运行 `profile-editor 1000`。`flow_endpoint_validation` 在真实 AddFlow 拖动中交替移动到 Variable 非法目标和 Cloud 合法目标，1000 次总耗时 8.536 ms，每次 8.536 μs；逐轮断言 Variable 无高亮、Cloud 仅在合法轮次高亮，且 Document 元素数不变。独立 GUI 回归还覆盖 Variable 起点不产生橡皮线、Stock→Variable 释放不创建对象，以及 Stock→Cloud 正常创建。

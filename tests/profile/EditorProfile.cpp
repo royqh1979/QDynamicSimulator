@@ -62,6 +62,16 @@ QLineEdit *inlineNameEditor(QGraphicsScene &scene)
     return nullptr;
 }
 
+DiagramItem *creationPreviewItem(QGraphicsScene &scene)
+{
+    for (QGraphicsItem *item : scene.items()) {
+        auto *diagramItem = dynamic_cast<DiagramItem *>(item);
+        if (diagramItem && diagramItem->objectName() == QStringLiteral("creationPreview"))
+            return diagramItem;
+    }
+    return nullptr;
+}
+
 QImage viewportImage(DiagramView &view)
 {
     if (QGuiApplication::platformName() == QStringLiteral("windows"))
@@ -174,6 +184,28 @@ int main(int argc, char **argv)
         delete preview;
     }
     const qint64 previewNs = timer.nsecsElapsed();
+
+    DocumentController creationController;
+    DiagramScene creationScene(&creationController);
+    DiagramView creationView(&creationScene);
+    creationView.resize(640, 480);
+    creationScene.setTool(DiagramScene::Tool::AddVariable);
+    timer.restart();
+    int creationPreviewMoveCount = 0;
+    for (int index = 0; index < 1000; ++index) {
+        const QPoint point(index % 640, (index * 3) % 480);
+        QMouseEvent move(QEvent::MouseMove, point, creationView.viewport()->mapToGlobal(point),
+            Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+        QApplication::sendEvent(creationView.viewport(), &move);
+        DiagramItem *preview = creationPreviewItem(creationScene);
+        if (!preview || !preview->isVisible()
+            || QLineF(preview->pos(), creationScene.snapPoint(creationView.mapToScene(point))).length() >= 1e-9)
+            return 70;
+        ++creationPreviewMoveCount;
+    }
+    const qint64 creationPreviewNs = timer.nsecsElapsed();
+    if (!creationController.document().elements().empty() || creationController.undoStack().count() != 0)
+        return 71;
 
     DocumentController areaController;
     DiagramScene areaScene(&areaController);
@@ -589,6 +621,35 @@ int main(int argc, char **argv)
         ++endpointTargetHighlightCount;
     }
     flowTargetScene.setTool(DiagramScene::Tool::Select);
+
+    flowTargetScene.setTool(DiagramScene::Tool::AddFlow);
+    const QPoint flowValidationStart = flowTargetView.mapFromScene(flowTargetScene.item(flowTargetStock)->center());
+    QMouseEvent flowValidationPress(QEvent::MouseButtonPress, flowValidationStart,
+        flowTargetView.viewport()->mapToGlobal(flowValidationStart), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+    QApplication::sendEvent(flowTargetView.viewport(), &flowValidationPress);
+    const auto beforeFlowValidation = std::distance(flowTargetController.document().elements().begin(),
+        flowTargetController.document().elements().end());
+    qint64 flowEndpointValidationNs = 0;
+    int flowEndpointValidationCount = 0;
+    for (int index = 0; index < count; ++index) {
+        const bool valid = index % 2 != 0;
+        const QPointF targetPosition = valid ? flowTargetScene.item(flowTargetCloud)->center()
+            : flowTargetScene.item(flowTargetSource)->center();
+        const QPoint end = flowTargetView.mapFromScene(targetPosition);
+        timer.restart();
+        QMouseEvent move(QEvent::MouseMove, end, flowTargetView.viewport()->mapToGlobal(end),
+            Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+        QApplication::sendEvent(flowTargetView.viewport(), &move);
+        flowEndpointValidationNs += timer.nsecsElapsed();
+        if (flowTargetScene.item(flowTargetSource)->isEndpointTargetHighlighted()
+            || flowTargetScene.item(flowTargetCloud)->isEndpointTargetHighlighted() != valid)
+            return 72;
+        ++flowEndpointValidationCount;
+    }
+    flowTargetScene.setTool(DiagramScene::Tool::Select);
+    if (std::distance(flowTargetController.document().elements().begin(), flowTargetController.document().elements().end())
+        != beforeFlowValidation)
+        return 73;
 
     timer.restart();
     int singleSelectionGuideCount = 0;
@@ -1233,6 +1294,9 @@ int main(int argc, char **argv)
                         << "editor_paste," << pasted.size() << "," << pasteNs / 1e6 << "," << pasteNs / 1000.0 / count << "\n"
                         << "editor_search_100," << count * 100 << "," << searchNs / 1e6 << "," << searchNs / 1000.0 / (count * 100) << "\n"
                         << "rubber_preview,1000," << previewNs / 1e6 << "," << previewNs / 1000.0 / 1000 << "\n"
+                        << "creation_preview_move," << creationPreviewMoveCount << "," << creationPreviewNs / 1e6 << ","
+                        << creationPreviewNs / 1000.0 / creationPreviewMoveCount << "\n"
+                        << "creation_preview_undo_commands,0,,\n"
                         << "rubber_band_resize,1000," << areaResizeNs / 1e6 << "," << areaResizeNs / 1000.0 / 1000 << "\n"
                         << "space_pan,1000," << spacePanNs / 1e6 << "," << spacePanNs / 1000.0 / 1000 << "\n"
                         << "space_focus_reset,1000," << spaceFocusResetNs / 1e6 << "," << spaceFocusResetNs / 1000.0 / 1000 << "\n"
@@ -1250,6 +1314,8 @@ int main(int argc, char **argv)
                         << "flow_endpoint_preview_dependents," << flowEndpointPreviewCount << "," << flowEndpointPreviewNs / 1e6 << "," << flowEndpointPreviewNs / 1000.0 / count << "\n"
                         << "connector_create_to_flow," << connectorToFlowCount << "," << connectorToFlowNs / 1e6 << "," << connectorToFlowNs / 1000.0 / count << "\n"
                         << "endpoint_target_highlight," << endpointTargetHighlightCount << "," << endpointTargetHighlightNs / 1e6 << "," << endpointTargetHighlightNs / 1000.0 / count << "\n"
+                        << "flow_endpoint_validation," << flowEndpointValidationCount << "," << flowEndpointValidationNs / 1e6 << ","
+                        << flowEndpointValidationNs / 1000.0 / flowEndpointValidationCount << "\n"
                         << "bezier_guide_single_selection,1000," << guideSelectionNs / 1e6 << "," << guideSelectionNs / 1000.0 / 1000 << "\n"
                         << "flow_valve_geometry,1000," << valveNs / 1e6 << "," << valveNs / 1000.0 / 1000 << "\n"
                         << "flow_pipeline_geometry,1000," << pipelineNs / 1e6 << "," << pipelineNs / 1000.0 / 1000 << "\n"

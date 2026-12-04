@@ -3,7 +3,6 @@
 #include "DiagramItems.h"
 #include "DiagramView.h"
 #include "DocumentController.h"
-#include "EntityPalette.h"
 #include "MiniMapView.h"
 #include "PropertyPanel.h"
 #include "SimulationController.h"
@@ -125,6 +124,9 @@ MainWindow::MainWindow(QWidget *parent)
         statusBar()->showMessage(message, 10000);
     });
     connect(m_scene, &DiagramScene::editingFinished, this, [this]() {
+        const DiagramScene::Tool tool = m_scene->tool();
+        if (tool == DiagramScene::Tool::AddFlow || tool == DiagramScene::Tool::Connect)
+            return;
         setTool(DiagramScene::Tool::Select);
         m_selectAction->setChecked(true);
     });
@@ -498,15 +500,6 @@ void MainWindow::createActions()
 
 void MainWindow::createPropertyPanel()
 {
-    QDockWidget *paletteDock = new QDockWidget(tr("Drawing elements"), this);
-    paletteDock->setObjectName(QStringLiteral("paletteDock"));
-    EntityPalette *palette = new EntityPalette(paletteDock);
-    connect(palette, &EntityPalette::toolRequested, this, [this](DiagramScene::Tool tool) {
-        setTool(tool);
-    });
-    paletteDock->setWidget(palette);
-    addDockWidget(Qt::LeftDockWidgetArea, paletteDock);
-
     QDockWidget *dock = new QDockWidget(tr("Properties"), this);
     dock->setObjectName(QStringLiteral("propertyDock"));
     dock->setAllowedAreas(Qt::LeftDockWidgetArea | Qt::RightDockWidgetArea);

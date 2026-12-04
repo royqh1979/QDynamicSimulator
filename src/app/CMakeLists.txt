@@ -12,8 +12,6 @@ add_library(qds-editor STATIC
     DocumentController.h
     SimulationCauses.cpp
     SimulationCauses.h
-    EntityPalette.cpp
-    EntityPalette.h
     EquationEditor.cpp
     EquationEditor.h
     MainWindow.cpp

@@ -35,6 +35,7 @@ public:
 
     void setTool(Tool tool);
     Tool tool() const;
+    void hideCreationPreview();
     bool spacePressed() const { return m_spacePressed; }
     void clearSpacePressed() { m_spacePressed = false; }
     qds::core::EntityId createElementAt(qds::core::ElementKind kind, const QPointF &position);
@@ -55,6 +56,7 @@ public:
     void distributeSelected(bool horizontal);
     void setGridVisible(bool visible);
     bool gridVisible() const { return m_gridVisible; }
+    QRectF documentItemsBoundingRect() const;
     QRectF contentRect(bool selectionOnly = false) const;
     QImage renderImage(bool selectionOnly = false);
     void setSnapEnabled(bool enabled);
@@ -96,6 +98,9 @@ private:
     void finishInlineEdit(bool commit);
     void cancelRubberLine();
     void cancelEndpointPreview();
+    void createCreationPreview();
+    void updateCreationPreview(const QPointF &position);
+    void clearCreationPreview();
 
     QPointer<DocumentController> m_controller;
     QHash<qds::core::EntityId, DiagramItem *> m_items;
@@ -103,6 +108,7 @@ private:
     qds::core::EntityId m_connectionSource = 0;
     QPointF m_connectionStart;
     QGraphicsLineItem *m_rubberLine = nullptr;
+    QPointer<DiagramItem> m_creationPreview;
     QPointer<RoutedItem> m_endpointPreviewItem;
     QPointer<DiagramItem> m_endpointTarget;
     QPointer<QGraphicsProxyWidget> m_inlineEditor;

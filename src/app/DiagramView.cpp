@@ -2,7 +2,6 @@
 
 #include "DiagramScene.h"
 #include "DiagramPalette.h"
-#include "EntityPalette.h"
 
 #include <QDragEnterEvent>
 #include <QFrame>
@@ -40,6 +39,7 @@ DiagramView::DiagramView(QGraphicsScene *scene, QWidget *parent)
     setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing);
     setAcceptDrops(true);
     viewport()->setAcceptDrops(true);
+    viewport()->setMouseTracking(true);
     setDragMode(NoDrag);
     setViewportUpdateMode(FullViewportUpdate);
     setTransformationAnchor(AnchorUnderMouse);
@@ -72,7 +72,8 @@ void DiagramView::resetZoom()
 
 void DiagramView::fitAll()
 {
-    const QRectF bounds = scene()->itemsBoundingRect();
+    const auto *diagram = qobject_cast<DiagramScene *>(scene());
+    const QRectF bounds = diagram ? diagram->documentItemsBoundingRect() : scene()->itemsBoundingRect();
     if (!bounds.isEmpty())
         fitInView(bounds.adjusted(-50.0, -50.0, 50.0, 50.0), Qt::KeepAspectRatio);
     emit viewportChanged();
@@ -176,36 +177,30 @@ void DiagramView::focusOutEvent(QFocusEvent *event)
     QGraphicsView::focusOutEvent(event);
 }
 
+void DiagramView::leaveEvent(QEvent *event)
+{
+    if (auto *diagram = qobject_cast<DiagramScene *>(scene()))
+        diagram->hideCreationPreview();
+    QGraphicsView::leaveEvent(event);
+}
+
 void DiagramView::dragEnterEvent(QDragEnterEvent *event)
 {
-    if (event->mimeData()->hasFormat(EntityPalette::mimeType()) || isDocumentFileDrop(event->mimeData()))
+    if (isDocumentFileDrop(event->mimeData()))
         event->acceptProposedAction();
 }
 
 void DiagramView::dragMoveEvent(QDragMoveEvent *event)
 {
-    if (event->mimeData()->hasFormat(EntityPalette::mimeType()) || isDocumentFileDrop(event->mimeData()))
+    if (isDocumentFileDrop(event->mimeData()))
         event->acceptProposedAction();
 }
 
 void DiagramView::dropEvent(QDropEvent *event)
 {
-    if (isDocumentFileDrop(event->mimeData())) {
-        emit fileOpenRequested(event->mimeData()->urls().front().toLocalFile());
-        event->acceptProposedAction();
+    if (!isDocumentFileDrop(event->mimeData()))
         return;
-    }
-    if (!event->mimeData()->hasFormat(EntityPalette::mimeType()))
-        return;
-    bool ok = false;
-    const int value = event->mimeData()->data(EntityPalette::mimeType()).toInt(&ok);
-    const auto kind = static_cast<qds::core::ElementKind>(value);
-    if (!ok || kind == qds::core::ElementKind::Flow || value < static_cast<int>(qds::core::ElementKind::Stock)
-        || value > static_cast<int>(qds::core::ElementKind::Comment))
-        return;
-    DiagramScene *diagram = qobject_cast<DiagramScene *>(scene());
-    if (diagram)
-        diagram->createElementAt(kind, mapToScene(event->pos()));
+    emit fileOpenRequested(event->mimeData()->urls().front().toLocalFile());
     event->acceptProposedAction();
 }
 
