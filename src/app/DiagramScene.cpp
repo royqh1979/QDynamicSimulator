@@ -669,53 +669,70 @@ void DiagramScene::mouseReleaseEvent(QGraphicsSceneMouseEvent *event)
 
 void DiagramScene::contextMenuEvent(QGraphicsSceneContextMenuEvent *event)
 {
-    auto *routed = dynamic_cast<RoutedItem *>(itemAt(event->scenePos(), QTransform()));
-    if (!m_controller || !routed || isRouteTool(m_tool)) {
+    auto *item = dynamic_cast<DiagramItem *>(itemAt(event->scenePos(), QTransform()));
+    if (!m_controller || !item || isRouteTool(m_tool)) {
         QGraphicsScene::contextMenuEvent(event);
         return;
     }
 
     clearSelection();
-    routed->setSelected(true);
+    item->setSelected(true);
+    const EntityId id = item->id();
+    const DocumentElement *element = m_controller->document().find(id);
+    auto *routed = dynamic_cast<RoutedItem *>(item);
     QMenu menu;
-    QMenu *routeMenu = menu.addMenu(QIcon(QStringLiteral(":/icons/route-orthogonal.svg")), tr("Route type"));
-    auto *modes = new QActionGroup(&menu);
-    modes->setExclusive(true);
-    const Route current = m_controller->document().diagram().route(routed->id());
-    const struct {
-        QString text;
-        RouteMode mode;
-        const char *iconName;
-    } definitions[] = {
-        {tr("Straight"), RouteMode::Straight, "straight"},
-        {tr("Orthogonal"), RouteMode::Orthogonal, "orthogonal"},
-        {tr("Bezier"), RouteMode::Bezier, "bezier"}};
-    for (const auto &definition : definitions) {
-        if (routed->type() == FlowItem::Type && definition.mode == RouteMode::Orthogonal)
-            continue;
-        QAction *action = routeMenu->addAction(
-            QIcon(QStringLiteral(":/icons/route-%1.svg").arg(QLatin1String(definition.iconName))), definition.text);
-        action->setCheckable(true);
-        action->setChecked(current.mode == definition.mode);
-        modes->addAction(action);
-        connect(action, &QAction::triggered, this, [this, mode = definition.mode]() {
-            setSelectedRouteMode(mode);
-        });
-    }
-
-    QAction *reset = menu.addAction(QIcon(QStringLiteral(":/icons/route-reset.svg")), tr("Reset automatic route"));
-    connect(reset, &QAction::triggered, this, &DiagramScene::resetSelectedRoute);
-    QAction *locked = menu.addAction(QIcon(QStringLiteral(":/icons/route-lock.svg")), tr("Lock route"));
-    locked->setCheckable(true);
-    locked->setChecked(current.locked);
-    connect(locked, &QAction::toggled, this, [this, id = routed->id()](bool checked) {
-        if (!m_controller)
-            return;
-        Route route = m_controller->document().diagram().route(id);
-        route.locked = checked;
-        m_controller->setRoute(id, route);
+    QAction *formula = menu.addAction(tr("Formula editor..."));
+    formula->setEnabled(dynamic_cast<const ModelElement *>(element) != nullptr);
+    connect(formula, &QAction::triggered, this, [this, id]() {
+        emit formulaEditorRequested(id);
+    });
+    QAction *display = menu.addAction(tr("Display properties..."));
+    display->setEnabled(routed == nullptr);
+    connect(display, &QAction::triggered, this, [this, id]() {
+        emit displayPropertiesRequested(id);
     });
     menu.addSeparator();
+
+    if (routed) {
+        QMenu *routeMenu = menu.addMenu(QIcon(QStringLiteral(":/icons/route-orthogonal.svg")), tr("Route type"));
+        auto *modes = new QActionGroup(&menu);
+        modes->setExclusive(true);
+        const Route current = m_controller->document().diagram().route(id);
+        const struct {
+            QString text;
+            RouteMode mode;
+            const char *iconName;
+        } definitions[] = {
+            {tr("Straight"), RouteMode::Straight, "straight"},
+            {tr("Orthogonal"), RouteMode::Orthogonal, "orthogonal"},
+            {tr("Bezier"), RouteMode::Bezier, "bezier"}};
+        for (const auto &definition : definitions) {
+            if (routed->type() == FlowItem::Type && definition.mode == RouteMode::Orthogonal)
+                continue;
+            QAction *action = routeMenu->addAction(
+                QIcon(QStringLiteral(":/icons/route-%1.svg").arg(QLatin1String(definition.iconName))), definition.text);
+            action->setCheckable(true);
+            action->setChecked(current.mode == definition.mode);
+            modes->addAction(action);
+            connect(action, &QAction::triggered, this, [this, mode = definition.mode]() {
+                setSelectedRouteMode(mode);
+            });
+        }
+
+        QAction *reset = menu.addAction(QIcon(QStringLiteral(":/icons/route-reset.svg")), tr("Reset automatic route"));
+        connect(reset, &QAction::triggered, this, &DiagramScene::resetSelectedRoute);
+        QAction *locked = menu.addAction(QIcon(QStringLiteral(":/icons/route-lock.svg")), tr("Lock route"));
+        locked->setCheckable(true);
+        locked->setChecked(current.locked);
+        connect(locked, &QAction::toggled, this, [this, id](bool checked) {
+            if (!m_controller)
+                return;
+            Route route = m_controller->document().diagram().route(id);
+            route.locked = checked;
+            m_controller->setRoute(id, route);
+        });
+        menu.addSeparator();
+    }
     QAction *remove = menu.addAction(QIcon(QStringLiteral(":/icons/delete.svg")), tr("Delete"));
     connect(remove, &QAction::triggered, this, &DiagramScene::removeSelected);
     menu.exec(event->screenPos());

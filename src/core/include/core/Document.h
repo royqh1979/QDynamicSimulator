@@ -92,6 +92,7 @@ public:
     bool apply(const ElementData &data);
     std::optional<ElementData> capture(EntityId id) const;
 
+    bool canRename(EntityId id, const QString &displayName) const;
     bool rename(EntityId id, const QString &displayName);
     bool setEquation(EntityId id, const QString &equation);
     bool setInitialEquation(EntityId id, const QString &equation);

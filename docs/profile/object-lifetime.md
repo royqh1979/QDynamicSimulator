@@ -6,7 +6,7 @@
 - 命令：`profile-editor 1000` 连续三轮，`profile-simulation 1000` 一轮。
 - 每轮编辑器 profile 新增四类各 100 次生命周期操作：
   - 创建真实 MainWindow、选中带 Flow 的 Stock、处理事件并销毁；
-  - Controller/Scene/PropertyPanel/MiniMapView 按两种顺序交替销毁；
+  - Controller/Scene/FormulaEditorDialog/ModelPanel 按两种顺序交替销毁；
   - 选中 Connector 时替换 Document 并重建投影；
   - 在普通 QGraphicsScene 中删除 RoutedItem 的一个端点并重新计算几何。
 - 结果表绑定覆盖 QVector 值返回及列内 times/values 值语义；仿真 profile 验证标量/数组序列查询和既有数值校验。
@@ -23,7 +23,7 @@
 
 真实窗口场景包含窗口显示、事件处理、QSettings 布局恢复及完整析构，不能把总耗时解释为 QPointer 自身开销。第一轮文档重置还包含较多首次事件处理；后两轮处于同一数量级。结果表绑定约 1 ms/1000 次，未出现逐单元格名称查询或主动深拷贝造成的异常开销。
 
-三轮均返回 0，累计 300 次各类生命周期操作未发生崩溃。五轮动态 Qt Debug 全量 CTest 也均为 18/18，通过 500 次 `propertyPanelDestruction()` 真实窗口迭代；Release 定向及全量中的相同测试另执行 200 次。上述结果只证明覆盖场景未再复现，不把概率性未复现夸大为所有潜在生命周期问题均不存在。
+三轮均返回 0，累计 300 次各类生命周期操作未发生崩溃。五轮动态 Qt Debug 全量 CTest 也均为 18/18，通过 500 次 `modelPanelDestruction()` 真实窗口迭代；Release 定向及全量中的相同测试另执行 200 次。上述结果只证明覆盖场景未再复现，不把概率性未复现夸大为所有潜在生命周期问题均不存在。
 
 ## 仿真值返回 profile
 

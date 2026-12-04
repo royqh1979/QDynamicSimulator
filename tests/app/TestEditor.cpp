@@ -5,8 +5,8 @@
 #include "DocumentController.h"
 #include "EquationEditor.h"
 #include "MainWindow.h"
-#include "MiniMapView.h"
-#include "PropertyPanel.h"
+#include "ElementPropertyDialogs.h"
+#include "ModelPanel.h"
 #include "RecentFiles.h"
 #include "Routing.h"
 #include "SimulationController.h"
@@ -61,6 +61,7 @@
 #include <QTemporaryDir>
 #include <QTimer>
 #include <QToolBar>
+#include <QTreeWidget>
 #include <QTableView>
 #include <QTabWidget>
 #include <QValueAxis>
@@ -170,8 +171,9 @@ private slots:
     void flowAndCommentInlineEditing();
     void namesAllowSpaces();
     void commentContentEditing();
-    void propertyPanelWidget();
-    void propertyPanelDestruction();
+    void formulaEditorDialog();
+    void elementPropertyDialogActions();
+    void modelPanelDestruction();
     void controllerBeforeSceneDestruction();
     void sceneBeforeDependentsDestruction();
     void routedItemEndpointDestruction();
@@ -214,7 +216,7 @@ private slots:
     void spatialIndexAndRouter();
     void equationEditor();
     void clipboardOperations();
-    void recentSearchAndMiniMap();
+    void modelPanelSearchAndSorting();
     void toolbarClickPreviewPlacement();
     void rubberConnectionAndSelection();
     void connectToolTargetsFlow();
@@ -417,6 +419,8 @@ void TestEditor::namesAllowSpaces()
     MainWindow window;
     window.show();
     QVERIFY(QTest::qWaitForWindowExposed(&window));
+    window.activateWindow();
+    QApplication::processEvents();
     auto *controller = window.findChild<DocumentController *>();
     auto *scene = window.findChild<DiagramScene *>();
     const EntityId stock = controller->createVariable(ElementKind::Stock, QPointF());
@@ -437,14 +441,18 @@ void TestEditor::namesAllowSpaces()
     QTest::keyClick(window.windowHandle(), Qt::Key_Return);
     QCOMPARE(controller->document().findByName("birth rate")->id(), stock);
 
-    auto *name = window.findChild<QLineEdit *>("nameEdit");
+    FormulaEditorDialog dialog(controller, stock);
+    auto *name = dialog.findChild<QLineEdit *>("nameEdit");
     QVERIFY(name);
+    dialog.show();
+    QApplication::processEvents();
     name->setText("birth");
     name->setCursorPosition(5);
     name->setFocus();
     QVERIFY(name->hasFocus());
-    QTest::keyClick(window.windowHandle(), ' ');
+    QTest::keyClick(name, ' ');
     QCOMPARE(name->text(), QStringLiteral("birth "));
+    dialog.reject();
 
     view->centerOn(scene->item(stock));
     const QPoint pressed = view->mapFromScene(scene->item(stock)->center());
@@ -473,69 +481,143 @@ void TestEditor::commentContentEditing()
     controller.undoStack().redo();
     QCOMPARE(static_cast<const Comment *>(controller.document().find(id))->content(), QString("After"));
 
-    PropertyPanel panel(&controller, &scene);
-    const EntityId panelComment = controller.createComment(QStringLiteral("\u521D\u59CB\u6CE8\u91CA"), QPointF());
-    scene.item(panelComment)->setSelected(true);
-    auto *edit = panel.findChild<QLineEdit *>(QStringLiteral("commentEdit"));
-    auto *label = panel.findChild<QLabel *>(QStringLiteral("commentLabel"));
+    const EntityId dialogComment = controller.createComment(QStringLiteral("\u521D\u59CB\u6CE8\u91CA"), QPointF());
+    DisplayPropertiesDialog dialog(&controller, dialogComment);
+    auto *edit = dialog.findChild<QLineEdit *>(QStringLiteral("commentEdit"));
+    auto *label = dialog.findChild<QLabel *>(QStringLiteral("contentLabel"));
     QVERIFY(edit && label);
     QCOMPARE(label->text(), QStringLiteral("Content"));
-    QVERIFY(edit->isEnabled());
+    QVERIFY(edit->isVisibleTo(&dialog));
     edit->setText(QStringLiteral("\u4FEE\u6539\u540E\u7684\u6CE8\u91CA"));
-    QTest::keyClick(edit, Qt::Key_Return);
-    QCOMPARE(static_cast<const Comment *>(controller.document().find(panelComment))->content(),
+    dialog.accept();
+    QCOMPARE(static_cast<const Comment *>(controller.document().find(dialogComment))->content(),
              QString("\u4FEE\u6539\u540E\u7684\u6CE8\u91CA"));
-    QCOMPARE(dynamic_cast<ViewObjectItem *>(scene.item(panelComment))->text(), QStringLiteral("\u4FEE\u6539\u540E\u7684\u6CE8\u91CA"));
+    QCOMPARE(dynamic_cast<ViewObjectItem *>(scene.item(dialogComment))->text(), QStringLiteral("\u4FEE\u6539\u540E\u7684\u6CE8\u91CA"));
     controller.undoStack().undo();
-    QCOMPARE(edit->text(), QStringLiteral("\u521D\u59CB\u6CE8\u91CA"));
-    QCOMPARE(dynamic_cast<ViewObjectItem *>(scene.item(panelComment))->text(), QStringLiteral("\u521D\u59CB\u6CE8\u91CA"));
+    QCOMPARE(static_cast<const Comment *>(controller.document().find(dialogComment))->content(),
+             QString("\u521D\u59CB\u6CE8\u91CA"));
+    QCOMPARE(dynamic_cast<ViewObjectItem *>(scene.item(dialogComment))->text(), QStringLiteral("\u521D\u59CB\u6CE8\u91CA"));
 }
 
-void TestEditor::propertyPanelWidget()
+void TestEditor::formulaEditorDialog()
 {
     DocumentController controller;
     DiagramScene scene(&controller);
-    PropertyPanel panel(&controller, &scene);
     const EntityId stock = controller.createVariable(ElementKind::Stock, QPointF());
-    scene.item(stock)->setSelected(true);
-    auto *name = panel.findChild<QLineEdit *>(QStringLiteral("nameEdit"));
-    auto *equation = panel.findChild<EquationEditor *>(QStringLiteral("equationEdit"));
-    auto *unit = panel.findChild<QLineEdit *>(QStringLiteral("unitEdit"));
-    auto *comment = panel.findChild<QLineEdit *>(QStringLiteral("commentEdit"));
+    FormulaEditorDialog dialog(&controller, stock);
+    auto *name = dialog.findChild<QLineEdit *>(QStringLiteral("nameEdit"));
+    auto *equation = dialog.findChild<EquationEditor *>(QStringLiteral("equationEdit"));
+    auto *unit = dialog.findChild<QLineEdit *>(QStringLiteral("unitEdit"));
+    auto *comment = dialog.findChild<QLineEdit *>(QStringLiteral("commentEdit"));
     QVERIFY(name && equation && unit && comment);
     name->setText(QStringLiteral("Population"));
     equation->setText(QStringLiteral("100"));
     unit->setText(QStringLiteral("people"));
     comment->setText(QStringLiteral("Population stock"));
-    QVERIFY(panel.commit());
+    const int commands = controller.undoStack().count();
+    dialog.accept();
+    QCOMPARE(dialog.result(), QDialog::Accepted);
     const auto *model = dynamic_cast<const Stock *>(controller.document().find(stock));
     QVERIFY(model);
     QCOMPARE(model->displayName(), QString("Population"));
     QCOMPARE(model->initialEquation(), QString("100"));
     QCOMPARE(model->unit(), QString("people"));
     QCOMPARE(model->comment(), QString("Population stock"));
-    QCOMPARE(controller.undoStack().count(), 5);
-    controller.undoStack().undo();
-    QCOMPARE(model->comment(), QString());
-    controller.undoStack().undo();
-    QCOMPARE(model->unit(), QString());
-    controller.undoStack().undo();
-    QCOMPARE(model->initialEquation(), QString());
+    QCOMPARE(dynamic_cast<VariableItem *>(scene.item(stock))->name(), QString("Population"));
+    QCOMPARE(controller.undoStack().count(), commands + 1);
     controller.undoStack().undo();
     QCOMPARE(model->displayName(), QString("Stock1"));
+    QCOMPARE(model->initialEquation(), QString());
+    QCOMPARE(model->unit(), QString());
+    QCOMPARE(model->comment(), QString());
     controller.undoStack().redo();
     QCOMPARE(model->displayName(), QString("Population"));
-    controller.undoStack().redo();
     QCOMPARE(model->initialEquation(), QString("100"));
-    controller.undoStack().redo();
     QCOMPARE(model->unit(), QString("people"));
-    controller.undoStack().redo();
     QCOMPARE(model->comment(), QString("Population stock"));
-    scene.clearSelection();
-    QVERIFY(!name->isEnabled() && !equation->isEnabled() && !unit->isEnabled() && !comment->isEnabled());
+
+    const EntityId other = controller.createVariable(ElementKind::Variable, QPointF(200.0, 0.0));
+    FormulaEditorDialog invalid(&controller, other);
+    invalid.findChild<QLineEdit *>(QStringLiteral("nameEdit"))->setText(QStringLiteral("Population"));
+    const int beforeInvalid = controller.undoStack().count();
+    QTimer::singleShot(0, &invalid, []() {
+        if (auto *warning = qobject_cast<QMessageBox *>(QApplication::activeModalWidget()))
+            warning->accept();
+    });
+    invalid.accept();
+    QCOMPARE(invalid.result(), QDialog::Rejected);
+    QCOMPARE(controller.document().find(other)->kind(), ElementKind::Variable);
+    QCOMPARE(static_cast<const ModelElement *>(controller.document().find(other))->displayName(), QString("Variable1"));
+    QCOMPARE(controller.undoStack().count(), beforeInvalid);
+
+    FormulaEditorDialog cancelled(&controller, stock);
+    cancelled.findChild<QLineEdit *>(QStringLiteral("nameEdit"))->setText(QStringLiteral("Cancelled"));
+    cancelled.reject();
+    QCOMPARE(model->displayName(), QString("Population"));
 }
 
-void TestEditor::propertyPanelDestruction()
+void TestEditor::elementPropertyDialogActions()
+{
+    MainWindow window;
+    window.resize(900, 700);
+    window.show();
+    QApplication::processEvents();
+    DocumentController *controller = window.findChild<DocumentController *>();
+    DiagramScene *scene = window.findChild<DiagramScene *>();
+    DiagramView *view = window.findChild<DiagramView *>();
+    QVERIFY(controller && scene && view);
+    const EntityId stock = controller->createVariable(ElementKind::Stock, QPointF());
+    scene->item(stock)->setSelected(true);
+    QAction *formulaAction = window.findChild<QAction *>(QStringLiteral("formulaEditorAction"));
+    QVERIFY(formulaAction && formulaAction->isEnabled());
+    bool formulaShown = false;
+    QTimer::singleShot(0, &window, [&window, &formulaShown]() {
+        auto *dialog = qobject_cast<FormulaEditorDialog *>(QApplication::activeModalWidget());
+        if (!dialog)
+            return;
+        formulaShown = true;
+        dialog->findChild<QLineEdit *>(QStringLiteral("nameEdit"))->setText(QStringLiteral("Population"));
+        dialog->accept();
+    });
+    formulaAction->trigger();
+    QVERIFY(formulaShown);
+    QCOMPARE(static_cast<const ModelElement *>(controller->document().find(stock))->displayName(), QString("Population"));
+
+    bool menuShown = false;
+    bool displayShown = false;
+    QTimer::singleShot(0, &window, [&window, &menuShown]() {
+        auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+        if (!menu)
+            return;
+        menuShown = true;
+        for (QAction *action : menu->actions()) {
+            if (action->text() == QStringLiteral("Display properties...")) {
+                action->trigger();
+                return;
+            }
+        }
+    });
+    QTimer::singleShot(0, &window, [&displayShown]() {
+        auto *dialog = qobject_cast<DisplayPropertiesDialog *>(QApplication::activeModalWidget());
+        if (!dialog)
+            return;
+        displayShown = true;
+        dialog->findChild<QDoubleSpinBox *>(QStringLiteral("xPosition"))->setValue(150.0);
+        dialog->findChild<QFontComboBox *>(QStringLiteral("fontCombo"))->setCurrentFont(QFont(QStringLiteral("Arial")));
+        dialog->findChild<QSpinBox *>(QStringLiteral("fontSize"))->setValue(20);
+        dialog->accept();
+    });
+    QGraphicsSceneContextMenuEvent context(QEvent::GraphicsSceneContextMenu);
+    context.setScenePos(scene->item(stock)->center());
+    const QPoint screen = view->viewport()->mapToGlobal(view->mapFromScene(scene->item(stock)->center()));
+    context.setScreenPos(screen);
+    QApplication::sendEvent(scene, &context);
+    QVERIFY(menuShown && displayShown);
+    QCOMPARE(controller->document().diagram().position(stock), Vec2({150.0, 0.0}));
+    QCOMPARE(controller->document().diagram().fontStyle(stock), (FontStyle {"Arial", 20}));
+}
+
+void TestEditor::modelPanelDestruction()
 {
     for (int iteration = 0; iteration < 100; ++iteration) {
         QPointer<DocumentController> controllerGuard;
@@ -562,11 +644,11 @@ void TestEditor::controllerBeforeSceneDestruction()
 {
     auto *controller = new DocumentController;
     auto *scene = new DiagramScene(controller);
-    auto *panel = new PropertyPanel(controller, scene);
-    auto *miniMap = new MiniMapView(scene);
     const EntityId stock = controller->createVariable(ElementKind::Stock, QPointF());
     const EntityId cloud = controller->createCloud(QPointF(300.0, 0.0));
     controller->createFlow(cloud, stock);
+    auto *dialog = new FormulaEditorDialog(controller, stock);
+    auto *panel = new ModelPanel(controller);
     scene->item(stock)->setSelected(true);
 
     QObject observer;
@@ -579,13 +661,14 @@ void TestEditor::controllerBeforeSceneDestruction()
     QPointer<DiagramScene> sceneGuard = scene;
     delete controller;
     QVERIFY(controllerGuard.isNull());
-    QVERIFY(!panel->commit());
-    QVERIFY(!panel->findChild<QLineEdit *>(QStringLiteral("nameEdit"))->isEnabled());
+    dialog->accept();
+    QCOMPARE(dialog->result(), QDialog::Rejected);
+    QCOMPARE(panel->findChild<QTreeWidget *>(QStringLiteral("modelTree"))->topLevelItemCount(), 0);
 
     delete scene;
     QVERIFY(sceneGuard.isNull());
     QCOMPARE(selectionNotifications, notificationsBeforeDestruction);
-    delete miniMap;
+    delete dialog;
     delete panel;
 }
 
@@ -593,11 +676,11 @@ void TestEditor::sceneBeforeDependentsDestruction()
 {
     auto *controller = new DocumentController;
     auto *scene = new DiagramScene(controller);
-    auto *panel = new PropertyPanel(controller, scene);
-    auto *miniMap = new MiniMapView(scene);
     const EntityId stock = controller->createVariable(ElementKind::Stock, QPointF());
     const EntityId auxiliary = controller->createVariable(ElementKind::Variable, QPointF(240.0, 0.0));
     const EntityId connector = controller->createConnector(stock, auxiliary);
+    auto *dialog = new DisplayPropertiesDialog(controller, stock);
+    auto *panel = new ModelPanel(controller);
     scene->item(connector)->setSelected(true);
 
     QObject observer;
@@ -610,10 +693,13 @@ void TestEditor::sceneBeforeDependentsDestruction()
     delete scene;
     QVERIFY(sceneGuard.isNull());
     QCOMPARE(selectionNotifications, notificationsBeforeDestruction);
-    QVERIFY(!panel->commit());
-    QVERIFY(!panel->findChild<QLineEdit *>(QStringLiteral("nameEdit"))->isEnabled());
+    dialog->findChild<QDoubleSpinBox *>(QStringLiteral("xPosition"))->setValue(100.0);
+    dialog->accept();
+    QCOMPARE(dialog->result(), QDialog::Accepted);
+    QCOMPARE(controller->document().diagram().position(stock), Vec2({100.0, 0.0}));
+    QVERIFY(panel->findChild<QTreeWidget *>(QStringLiteral("modelTree"))->topLevelItemCount() > 0);
 
-    delete miniMap;
+    delete dialog;
     delete panel;
     delete controller;
 }
@@ -658,28 +744,29 @@ void TestEditor::fontStyleUndoRedo()
 {
     DocumentController controller;
     DiagramScene scene(&controller);
-    PropertyPanel panel(&controller, &scene);
     const EntityId stock = controller.createVariable(ElementKind::Stock, QPointF());
     const EntityId comment = controller.createComment(QStringLiteral("Note"), QPointF(200.0, 0.0));
-    scene.item(stock)->setSelected(true);
-    auto *fontCombo = panel.findChild<QFontComboBox *>(QStringLiteral("fontCombo"));
-    auto *fontSize = panel.findChild<QSpinBox *>(QStringLiteral("fontSize"));
-    QVERIFY(fontCombo && fontSize && fontCombo->isEnabled() && fontSize->isEnabled());
-    {
-        const QSignalBlocker fontBlocker(fontCombo);
-        const QSignalBlocker sizeBlocker(fontSize);
-        fontCombo->setCurrentFont(QFont(QStringLiteral("Arial")));
-        fontSize->setValue(18);
-    }
-    QVERIFY(panel.commit());
+    DisplayPropertiesDialog stockDialog(&controller, stock);
+    auto *fontCombo = stockDialog.findChild<QFontComboBox *>(QStringLiteral("fontCombo"));
+    auto *fontSize = stockDialog.findChild<QSpinBox *>(QStringLiteral("fontSize"));
+    QVERIFY(fontCombo && fontSize);
+    fontCombo->setCurrentFont(QFont(QStringLiteral("Arial")));
+    fontSize->setValue(18);
+    stockDialog.findChild<QDoubleSpinBox *>(QStringLiteral("xPosition"))->setValue(120.0);
+    stockDialog.findChild<QDoubleSpinBox *>(QStringLiteral("yPosition"))->setValue(80.0);
+    stockDialog.accept();
     const FontStyle expected {"Arial", 18};
     QCOMPARE(controller.document().diagram().fontStyle(stock), expected);
+    QCOMPARE(controller.document().diagram().position(stock), Vec2({120.0, 80.0}));
     QCOMPARE(scene.item(stock)->labelFont().family(), QStringLiteral("Arial"));
     QCOMPARE(scene.item(stock)->labelFont().pointSize(), 18);
+    QCOMPARE(scene.item(stock)->pos(), QPointF(120.0, 80.0));
     controller.undoStack().undo();
     QCOMPARE(controller.document().diagram().fontStyle(stock), FontStyle {});
+    QCOMPARE(controller.document().diagram().position(stock), Vec2({0.0, 0.0}));
     controller.undoStack().redo();
     QCOMPARE(controller.document().diagram().fontStyle(stock), expected);
+    QCOMPARE(controller.document().diagram().position(stock), Vec2({120.0, 80.0}));
 
     const ClipboardData clipboard = controller.copyElements({stock});
     const QVector<EntityId> pasted = controller.pasteClipboard(clipboard, QPointF(100.0, 100.0));
@@ -688,23 +775,24 @@ void TestEditor::fontStyleUndoRedo()
     QCOMPARE(scene.item(pasted.front())->labelFont().pointSize(), 18);
     controller.undoStack().undo();
 
-    scene.clearSelection();
-    scene.item(comment)->setSelected(true);
-    {
-        const QSignalBlocker fontBlocker(fontCombo);
-        const QSignalBlocker sizeBlocker(fontSize);
-        fontCombo->setCurrentFont(QFont(QStringLiteral("Times New Roman")));
-        fontSize->setValue(16);
-    }
-    QVERIFY(panel.commit());
+    DisplayPropertiesDialog commentDialog(&controller, comment);
+    auto *commentFontCombo = commentDialog.findChild<QFontComboBox *>(QStringLiteral("fontCombo"));
+    auto *commentFontSize = commentDialog.findChild<QSpinBox *>(QStringLiteral("fontSize"));
+    commentFontCombo->setCurrentFont(QFont(QStringLiteral("Times New Roman")));
+    commentFontSize->setValue(16);
+    commentDialog.findChild<QLineEdit *>(QStringLiteral("commentEdit"))->setText(QStringLiteral("Updated"));
+    commentDialog.accept();
     const FontStyle commentFont {"Times New Roman", 16};
     QCOMPARE(controller.document().diagram().fontStyle(comment), commentFont);
+    QCOMPARE(static_cast<const Comment *>(controller.document().find(comment))->content(), QString("Updated"));
     QCOMPARE(scene.item(comment)->labelFont().family(), QStringLiteral("Times New Roman"));
     QCOMPARE(scene.item(comment)->labelFont().pointSize(), 16);
     controller.undoStack().undo();
     QCOMPARE(controller.document().diagram().fontStyle(comment), FontStyle {});
+    QCOMPARE(static_cast<const Comment *>(controller.document().find(comment))->content(), QString("Note"));
     controller.undoStack().redo();
     QCOMPARE(controller.document().diagram().fontStyle(comment), commentFont);
+    QCOMPARE(static_cast<const Comment *>(controller.document().find(comment))->content(), QString("Updated"));
 }
 
 void TestEditor::moveUndoRedo()
@@ -918,7 +1006,7 @@ void TestEditor::replaceDocumentResetsScene()
 {
     DocumentController controller;
     DiagramScene scene(&controller);
-    PropertyPanel panel(&controller, &scene);
+    ModelPanel panel(&controller);
     const EntityId stock = controller.createVariable(ElementKind::Stock, QPointF());
     const EntityId auxiliary = controller.createVariable(ElementKind::Variable, QPointF(240.0, 0.0));
     const EntityId oldConnector = controller.createConnector(stock, auxiliary);
@@ -928,7 +1016,11 @@ void TestEditor::replaceDocumentResetsScene()
     controller.replaceDocument(std::move(replacement));
     QCOMPARE(scene.items().size(), 1);
     QVERIFY(scene.item(id));
-    QVERIFY(!panel.findChild<QLineEdit *>(QStringLiteral("nameEdit"))->isEnabled());
+    const QTreeWidget *modelTree = panel.findChild<QTreeWidget *>(QStringLiteral("modelTree"));
+    int visibleCategories = 0;
+    for (int index = 0; index < modelTree->topLevelItemCount(); ++index)
+        visibleCategories += modelTree->topLevelItem(index)->isHidden() ? 0 : 1;
+    QCOMPARE(visibleCategories, 1);
     QCOMPARE(controller.undoStack().count(), 0);
     QVERIFY(controller.undoStack().isClean());
 
@@ -2442,7 +2534,7 @@ void TestEditor::clipboardOperations()
     QCOMPARE(other.pasteClipboard(flowClipboard, QPointF()).size(), std::size_t(3));
 }
 
-void TestEditor::recentSearchAndMiniMap()
+void TestEditor::modelPanelSearchAndSorting()
 {
     RecentFiles recent;
     for (int index = 0; index < 10; ++index)
@@ -2455,13 +2547,83 @@ void TestEditor::recentSearchAndMiniMap()
 
     DocumentController controller;
     DiagramScene scene(&controller);
-    controller.createVariable(ElementKind::Stock, QPointF());
-    const EntityId population = controller.createVariable(ElementKind::Stock, QPointF(100.0, 100.0));
-    controller.renameElement(population, QStringLiteral("Population"));
-    QCOMPARE(scene.findElements(QStringLiteral("pop")).size(), std::size_t(1));
-    QCOMPARE(scene.findElements(QStringLiteral("pop")).front(), population);
-    MiniMapView miniMap(&scene);
-    QCOMPARE(miniMap.scene(), &scene);
+    const EntityId zeta = controller.createVariable(ElementKind::Stock, QPointF());
+    const EntityId alpha = controller.createVariable(ElementKind::Stock, QPointF(100.0, 100.0));
+    controller.renameElement(zeta, QStringLiteral("Zeta"));
+    controller.renameElement(alpha, QStringLiteral("Alpha"));
+    const EntityId variable = controller.createVariable(ElementKind::Variable, QPointF(200.0, 0.0));
+    const EntityId lookup = controller.createLookup(QPointF(300.0, 0.0));
+    const EntityId data = controller.createVariable(ElementKind::Data, QPointF(400.0, 0.0));
+    const EntityId cloud = controller.createCloud(QPointF(500.0, 0.0));
+    const EntityId flow = controller.createFlow(alpha, cloud);
+    const EntityId arrow = controller.createConnector(variable, alpha);
+    const EntityId comment = controller.createComment(QStringLiteral("Note"), QPointF(600.0, 0.0));
+    QVERIFY(lookup && data && flow && arrow && comment);
+
+    ModelPanel panel(&controller);
+    panel.resize(400, 600);
+    panel.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&panel));
+    QTreeWidget *tree = panel.findChild<QTreeWidget *>(QStringLiteral("modelTree"));
+    QLineEdit *filter = panel.findChild<QLineEdit *>(QStringLiteral("modelFilter"));
+    QVERIFY(tree && filter);
+    QCOMPARE(tree->topLevelItemCount(), 8);
+    QTreeWidgetItem *stocks = nullptr;
+    int stocksRow = -1;
+    for (int index = 0; index < tree->topLevelItemCount(); ++index) {
+        if (tree->topLevelItem(index)->text(0).startsWith(QStringLiteral("Stocks"))) {
+            stocks = tree->topLevelItem(index);
+            stocksRow = index;
+        }
+    }
+    QVERIFY(stocks);
+    QCOMPARE(stocks->childCount(), 2);
+    QCOMPARE(stocks->child(0)->text(0), QString("Alpha"));
+    QCOMPARE(stocks->child(1)->text(0), QString("Zeta"));
+    controller.renameElement(alpha, QStringLiteral("Zulu"));
+    QCOMPARE(stocks->child(0)->text(0), QString("Zeta"));
+    QCOMPARE(stocks->child(1)->text(0), QString("Zulu"));
+    controller.renameElement(alpha, QStringLiteral("Alpha"));
+    QCOMPARE(stocks->child(0)->text(0), QString("Alpha"));
+    QCOMPARE(stocks->child(1)->text(0), QString("Zeta"));
+    controller.removeElements({zeta});
+    QCOMPARE(stocks->childCount(), 1);
+    controller.undoStack().undo();
+    QCOMPARE(stocks->childCount(), 2);
+    QCOMPARE(stocks->child(1)->text(0), QString("Zeta"));
+
+    QVector<EntityId> activated;
+    connect(&panel, &ModelPanel::elementActivated, &panel, [&activated](EntityId id) {
+        activated.push_back(id);
+    });
+    const QModelIndex alphaIndex = tree->model()->index(0, 0, tree->model()->index(stocksRow, 0));
+    QVERIFY(alphaIndex.isValid());
+    QTest::mouseClick(tree->viewport(), Qt::LeftButton, Qt::NoModifier, tree->visualRect(alphaIndex).center());
+    QTest::mouseDClick(tree->viewport(), Qt::LeftButton, Qt::NoModifier, tree->visualRect(alphaIndex).center());
+    QCOMPARE(activated.size(), 1);
+    QCOMPARE(activated.front(), alpha);
+
+    const auto visibleCategories = [&tree]() {
+        QVector<QTreeWidgetItem *> result;
+        for (int index = 0; index < tree->topLevelItemCount(); ++index) {
+            QTreeWidgetItem *item = tree->topLevelItem(index);
+            if (!item->isHidden())
+                result.push_back(item);
+        }
+        return result;
+    };
+    filter->setText(QStringLiteral("alp"));
+    QCOMPARE(visibleCategories().size(), 1);
+    QCOMPARE(visibleCategories().front()->childCount(), 2);
+    QVERIFY(!visibleCategories().front()->child(0)->isHidden());
+    QVERIFY(visibleCategories().front()->child(1)->isHidden());
+    QCOMPARE(visibleCategories().front()->child(0)->text(0), QString("Alpha"));
+    filter->setText(QStringLiteral("note"));
+    QCOMPARE(visibleCategories().size(), 1);
+    QVERIFY(visibleCategories().front()->text(0).startsWith(QStringLiteral("Comments")));
+    filter->clear();
+    QCOMPARE(visibleCategories().size(), 8);
+    QCOMPARE(scene.findElements(QStringLiteral("alp")).front(), alpha);
 }
 
 void TestEditor::toolbarClickPreviewPlacement()
@@ -2475,18 +2637,19 @@ void TestEditor::toolbarClickPreviewPlacement()
     QToolBar *editToolBar = toolWindow.findChild<QToolBar *>(QStringLiteral("editToolBar"));
     QVERIFY(toolScene && editToolBar);
 
-    const DiagramScene::Tool entityTools[] = {
-        DiagramScene::Tool::AddStock, DiagramScene::Tool::AddVariable,
-        DiagramScene::Tool::AddCloud, DiagramScene::Tool::AddComment};
-    const char *entityNames[] = {"Stock", "Variable", "Cloud", "Comment"};
-    for (int index = 0; index < 4; ++index) {
-        QAction *action = editorToolAction(toolWindow, QString::fromLatin1(entityNames[index]));
+    const DiagramScene::Tool toolbarTools[] = {
+        DiagramScene::Tool::AddVariable, DiagramScene::Tool::AddStock,
+        DiagramScene::Tool::AddFlow, DiagramScene::Tool::Connect, DiagramScene::Tool::AddComment};
+    const char *toolbarNames[] = {"Variable", "Stock", "Flow", "Arrow", "Comment"};
+    for (int index = 0; index < 5; ++index) {
+        QAction *action = editorToolAction(toolWindow, QString::fromLatin1(toolbarNames[index]));
         QVERIFY(action);
         QWidget *button = editToolBar->widgetForAction(action);
         QVERIFY(button);
         QTest::mouseClick(button, Qt::LeftButton, Qt::NoModifier, button->rect().center());
-        QCOMPARE(toolScene->tool(), entityTools[index]);
+        QCOMPARE(toolScene->tool(), toolbarTools[index]);
     }
+    QVERIFY(editorToolAction(toolWindow, QStringLiteral("Cloud")) == nullptr);
 
     QAction *selectAction = editorToolAction(toolWindow, QStringLiteral("Select"));
     QAction *flowAction = editorToolAction(toolWindow, QStringLiteral("Flow"));
@@ -2495,9 +2658,18 @@ void TestEditor::toolbarClickPreviewPlacement()
     QVERIFY(selectAction->isCheckable() && flowAction->isCheckable() && arrowAction->isCheckable());
     QVERIFY(selectAction->actionGroup() == flowAction->actionGroup());
     QVERIFY(selectAction->actionGroup() == arrowAction->actionGroup());
+    QStringList actualToolOrder;
+    for (QAction *action : editToolBar->actions()) {
+        if (action->actionGroup() == selectAction->actionGroup())
+            actualToolOrder.push_back(action->text());
+    }
+    QCOMPARE(actualToolOrder, QStringList({"Select", "Variable", "Stock", "Flow", "Arrow", "Comment"}));
 
     const ElementKind entityKinds[] = {
         ElementKind::Stock, ElementKind::Variable, ElementKind::Cloud, ElementKind::Comment};
+    const DiagramScene::Tool entityTools[] = {
+        DiagramScene::Tool::AddStock, DiagramScene::Tool::AddVariable,
+        DiagramScene::Tool::AddCloud, DiagramScene::Tool::AddComment};
     for (int index = 0; index < 4; ++index) {
         DocumentController controller;
         DiagramScene scene(&controller);
@@ -2940,7 +3112,10 @@ void TestEditor::actionIcons()
         QVERIFY(!action->text().isEmpty());
         QVERIFY(action->icon().isNull());
     }
-    QVERIFY(window.findChild<PropertyPanel *>());
+    QVERIFY(window.findChild<ModelPanel *>());
+    QVERIFY(window.findChild<QDockWidget *>(QStringLiteral("modelDock")));
+    QVERIFY(window.findChild<QDockWidget *>(QStringLiteral("propertyDock")) == nullptr);
+    QVERIFY(window.findChild<QDockWidget *>(QStringLiteral("navigationDock")) == nullptr);
     const QList<QToolBar *> toolBars = window.findChildren<QToolBar *>();
     QCOMPARE(toolBars.size(), 3);
     for (QToolBar *toolBar : toolBars) {
@@ -3816,22 +3991,21 @@ void TestEditor::stockInitialValuePresentation()
     controller.renameElement(births, "births");
     controller.renameElement(deaths, "deaths");
     controller.setInitialEquation(stock, "1000");
-    scene.item(stock)->setSelected(true);
-    PropertyPanel panel(&controller, &scene);
-    auto *label = panel.findChild<QLabel *>("equationLabel");
-    auto *equation = panel.findChild<EquationEditor *>("equationEdit");
-    auto *flows = panel.findChild<QLineEdit *>("flowsEdit");
+    FormulaEditorDialog stockDialog(&controller, stock);
+    auto *label = stockDialog.findChild<QLabel *>("equationLabel");
+    auto *equation = stockDialog.findChild<EquationEditor *>("equationEdit");
+    auto *flows = stockDialog.findChild<QLineEdit *>("flowsEdit");
     QVERIFY(label && equation && flows);
     QCOMPARE(label->text(), QStringLiteral("Initial value"));
     QCOMPARE(equation->text(), QStringLiteral("1000"));
-    QVERIFY(flows->isVisibleTo(&panel));
+    QVERIFY(flows->isVisibleTo(&stockDialog));
     QVERIFY(flows->text().contains("births"));
     QVERIFY(flows->text().contains("deaths"));
 
-    scene.clearSelection();
-    scene.item(births)->setSelected(true);
-    QCOMPARE(label->text(), QStringLiteral("Equation"));
-    QVERIFY(!flows->isVisibleTo(&panel));
+    FormulaEditorDialog flowDialog(&controller, births);
+    QCOMPARE(flowDialog.findChild<QLabel *>("equationLabel")->text(), QStringLiteral("Equation"));
+    QVERIFY(!flowDialog.findChild<QLineEdit *>("flowsEdit")->isVisibleTo(&flowDialog));
+    QVERIFY(scene.item(stock));
 }
 
 void TestEditor::recoveryRestoresWorkspace()
@@ -3919,11 +4093,11 @@ void TestEditor::windowLayoutPersistence()
     QVERIFY(QTest::qWaitForWindowExposed(&window));
     window.resize(977, 633);
     window.move(41, 61);
-    auto *propertyDock = window.findChild<QDockWidget *>(QStringLiteral("propertyDock"));
-    auto *navigationDock = window.findChild<QDockWidget *>(QStringLiteral("navigationDock"));
-    QVERIFY(propertyDock && navigationDock);
-    propertyDock->hide();
-    navigationDock->setFloating(true);
+    auto *modelDock = window.findChild<QDockWidget *>(QStringLiteral("modelDock"));
+    auto *issuesDock = window.findChild<QDockWidget *>(QStringLiteral("issuesDock"));
+    QVERIFY(modelDock && issuesDock);
+    modelDock->hide();
+    issuesDock->setFloating(true);
     const QList<QDockWidget *> docks = window.findChildren<QDockWidget *>();
     for (const QDockWidget *dock : docks)
         QVERIFY(!dock->objectName().isEmpty());
@@ -3938,11 +4112,11 @@ void TestEditor::windowLayoutPersistence()
     QCOMPARE(restored.size(), expectedSize);
     QCOMPARE(restored.corner(Qt::BottomLeftCorner), Qt::LeftDockWidgetArea);
     QCOMPARE(restored.corner(Qt::BottomRightCorner), Qt::RightDockWidgetArea);
-    auto *restoredProperties = restored.findChild<QDockWidget *>(QStringLiteral("propertyDock"));
-    auto *restoredNavigation = restored.findChild<QDockWidget *>(QStringLiteral("navigationDock"));
-    QVERIFY(restoredProperties && restoredNavigation);
-    QVERIFY(restoredProperties->isHidden());
-    QVERIFY(restoredNavigation->isFloating());
+    auto *restoredModel = restored.findChild<QDockWidget *>(QStringLiteral("modelDock"));
+    auto *restoredIssues = restored.findChild<QDockWidget *>(QStringLiteral("issuesDock"));
+    QVERIFY(restoredModel && restoredIssues);
+    QVERIFY(restoredModel->isHidden());
+    QVERIFY(restoredIssues->isFloating());
 }
 
 void TestEditor::simplifiedChineseTranslation()

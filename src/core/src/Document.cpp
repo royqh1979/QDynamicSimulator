@@ -728,6 +728,11 @@ bool Document::apply(const ElementData &data)
     return true;
 }
 
+bool Document::canRename(EntityId id, const QString &displayName) const
+{
+    return validRename(id, displayName);
+}
+
 bool Document::validRename(EntityId id, const QString &displayName) const
 {
     if (!dynamic_cast<const ModelElement *>(find(id)))

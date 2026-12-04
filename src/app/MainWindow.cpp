@@ -3,8 +3,8 @@
 #include "DiagramItems.h"
 #include "DiagramView.h"
 #include "DocumentController.h"
-#include "MiniMapView.h"
-#include "PropertyPanel.h"
+#include "ElementPropertyDialogs.h"
+#include "ModelPanel.h"
 #include "SimulationController.h"
 #include "SimulationResultsWidget.h"
 #include "SimulationSettingsDialog.h"
@@ -89,7 +89,7 @@ MainWindow::MainWindow(QWidget *parent)
             openFile(fileName);
     });
     createActions();
-    createPropertyPanel();
+    createDockWidgets();
 
     connect(&m_controller->undoStack(), &QUndoStack::cleanChanged, this, [this](bool clean) {
         setDirty(!clean);
@@ -130,6 +130,8 @@ MainWindow::MainWindow(QWidget *parent)
         setTool(DiagramScene::Tool::Select);
         m_selectAction->setChecked(true);
     });
+    connect(m_scene, &DiagramScene::formulaEditorRequested, this, &MainWindow::editFormula);
+    connect(m_scene, &DiagramScene::displayPropertiesRequested, this, &MainWindow::editDisplayProperties);
 
     QSettings settings;
     const QStringList recent = settings.value(QStringLiteral("recentFiles")).toStringList();
@@ -186,7 +188,6 @@ bool MainWindow::openFile(const QString &fileName)
     m_recentFiles.add(fileName);
     updateRecentFiles();
     QFile::remove(recoveryFileName());
-    m_propertyPanel->refresh();
     applyWorkspace(workspace);
     updateCursorStatus();
     return true;
@@ -333,18 +334,40 @@ void MainWindow::createActions()
     m_selectAction = addToolAction(toolGroup, editMenu, editToolBar, tr("Select"), DiagramScene::Tool::Select, "select");
     m_selectAction->setChecked(true);
     m_selectAction->setShortcut(QKeySequence(Qt::Key_Escape));
+    QAction *variableAction = addToolAction(toolGroup, editMenu, editToolBar, tr("Variable"), DiagramScene::Tool::AddVariable, "variable");
+    variableAction->setShortcut(QKeySequence(Qt::Key_3));
     QAction *stockAction = addToolAction(toolGroup, editMenu, editToolBar, tr("Stock"), DiagramScene::Tool::AddStock, "stock");
     stockAction->setShortcut(QKeySequence(Qt::Key_1));
     QAction *flowAction = addToolAction(toolGroup, editMenu, editToolBar, tr("Flow"), DiagramScene::Tool::AddFlow, "flow");
     flowAction->setShortcut(QKeySequence(Qt::Key_2));
-    QAction *variableAction = addToolAction(toolGroup, editMenu, editToolBar, tr("Variable"), DiagramScene::Tool::AddVariable, "variable");
-    variableAction->setShortcut(QKeySequence(Qt::Key_3));
-    QAction *cloudAction = addToolAction(toolGroup, editMenu, editToolBar, tr("Cloud"), DiagramScene::Tool::AddCloud, "cloud");
-    cloudAction->setShortcut(QKeySequence(Qt::Key_7));
-    QAction *annotationAction = addToolAction(toolGroup, editMenu, editToolBar, tr("Comment"), DiagramScene::Tool::AddComment, "annotation");
-    annotationAction->setShortcut(QKeySequence(Qt::Key_8));
     QAction *connectAction = addToolAction(toolGroup, editMenu, editToolBar, tr("Arrow"), DiagramScene::Tool::Connect, "connect");
     connectAction->setShortcut(QKeySequence(Qt::Key_4));
+    QAction *annotationAction = addToolAction(toolGroup, editMenu, editToolBar, tr("Comment"), DiagramScene::Tool::AddComment, "annotation");
+    annotationAction->setShortcut(QKeySequence(Qt::Key_8));
+
+    QAction *formulaAction = new QAction(tr("Formula editor..."), this);
+    formulaAction->setObjectName(QStringLiteral("formulaEditorAction"));
+    formulaAction->setEnabled(false);
+    editMenu->addAction(formulaAction);
+    QAction *displayAction = new QAction(tr("Display properties..."), this);
+    displayAction->setObjectName(QStringLiteral("displayPropertiesAction"));
+    displayAction->setEnabled(false);
+    editMenu->addAction(displayAction);
+    connect(formulaAction, &QAction::triggered, this, [this]() {
+        if (const qds::core::ModelElement *element = m_scene->selectedModelElement())
+            editFormula(element->id());
+    });
+    connect(displayAction, &QAction::triggered, this, [this]() {
+        const QVector<qds::core::EntityId> selection = m_scene->selectedElementIds();
+        if (selection.size() == 1 && !dynamic_cast<RoutedItem *>(m_scene->item(selection.front())))
+            editDisplayProperties(selection.front());
+    });
+    connect(m_scene, &QGraphicsScene::selectionChanged, this, [this, formulaAction, displayAction]() {
+        const qds::core::ModelElement *element = m_scene->selectedModelElement();
+        formulaAction->setEnabled(element != nullptr);
+        const QVector<qds::core::EntityId> selection = m_scene->selectedElementIds();
+        displayAction->setEnabled(selection.size() == 1 && !dynamic_cast<RoutedItem *>(m_scene->item(selection.front())));
+    });
 
     editToolBar->addSeparator();
     QAction *deleteAction = new QAction(actionIcon("delete"), tr("Delete"), this);
@@ -498,14 +521,20 @@ void MainWindow::createActions()
     routeMenu->addAction(rerouteAll);
 }
 
-void MainWindow::createPropertyPanel()
+void MainWindow::createDockWidgets()
 {
-    QDockWidget *dock = new QDockWidget(tr("Properties"), this);
-    dock->setObjectName(QStringLiteral("propertyDock"));
-    dock->setAllowedAreas(Qt::LeftDockWidgetArea | Qt::RightDockWidgetArea);
-    m_propertyPanel = new PropertyPanel(m_controller, m_scene, dock);
-    dock->setWidget(m_propertyPanel);
-    addDockWidget(Qt::RightDockWidgetArea, dock);
+    QDockWidget *modelDock = new QDockWidget(tr("Model"), this);
+    modelDock->setObjectName(QStringLiteral("modelDock"));
+    ModelPanel *modelPanel = new ModelPanel(m_controller, modelDock);
+    modelDock->setWidget(modelPanel);
+    addDockWidget(Qt::LeftDockWidgetArea, modelDock);
+    connect(modelPanel, &ModelPanel::elementActivated, this, [this](qds::core::EntityId id) {
+        if (DiagramItem *item = m_scene->item(id)) {
+            m_scene->clearSelection();
+            item->setSelected(true);
+            m_view->centerOn(item);
+        }
+    });
 
     QDockWidget *issuesDock = new QDockWidget(tr("Model validation"), this);
     issuesDock->setObjectName(QStringLiteral("issuesDock"));
@@ -521,32 +550,6 @@ void MainWindow::createPropertyPanel()
         }
     });
 
-    QDockWidget *navigationDock = new QDockWidget(tr("Navigation"), this);
-    navigationDock->setObjectName(QStringLiteral("navigationDock"));
-    QWidget *navigation = new QWidget(navigationDock);
-    QVBoxLayout *navigationLayout = new QVBoxLayout(navigation);
-    QLineEdit *searchEdit = new QLineEdit(navigation);
-    searchEdit->setPlaceholderText(tr("Search variable names"));
-    navigationLayout->addWidget(searchEdit);
-    MiniMapView *miniMap = new MiniMapView(m_scene, navigation);
-    navigationLayout->addWidget(miniMap);
-    navigationDock->setWidget(navigation);
-    addDockWidget(Qt::LeftDockWidgetArea, navigationDock);
-    connect(searchEdit, &QLineEdit::textChanged, this, [this](const QString &text) {
-        m_scene->clearSelection();
-        const auto matches = m_scene->findElements(text);
-        bool first = true;
-        for (qds::core::EntityId id : matches) {
-            DiagramItem *item = m_scene->item(id);
-            if (!item)
-                continue;
-            item->setSelected(true);
-            if (first) {
-                m_view->centerOn(item);
-                first = false;
-            }
-        }
-    });
     m_resultsDock = new QDockWidget(tr("Run results"), this);
     m_resultsDock->setObjectName(QStringLiteral("resultsDock"));
     m_results = new SimulationResultsWidget(m_simulation, m_resultsDock);
@@ -573,8 +576,23 @@ void MainWindow::createPropertyPanel()
             m_resultsDock->hide();
         }
     });
-    m_propertyPanel->refresh();
     refreshValidation();
+}
+
+void MainWindow::editFormula(qds::core::EntityId id)
+{
+    if (!dynamic_cast<const qds::core::ModelElement *>(m_controller->document().find(id)))
+        return;
+    FormulaEditorDialog dialog(m_controller, id, this);
+    dialog.exec();
+}
+
+void MainWindow::editDisplayProperties(qds::core::EntityId id)
+{
+    if (!m_controller->document().find(id) || dynamic_cast<RoutedItem *>(m_scene->item(id)))
+        return;
+    DisplayPropertiesDialog dialog(m_controller, id, this);
+    dialog.exec();
 }
 
 void MainWindow::restoreWindowLayout()
@@ -723,7 +741,6 @@ void MainWindow::newFile()
     m_controller->replaceDocument(qds::core::Document());
     setCurrentFile(QString(), nextUntitledTitle());
     setDirty(false);
-    m_propertyPanel->refresh();
 }
 
 void MainWindow::open()
@@ -741,8 +758,6 @@ void MainWindow::open()
 
 bool MainWindow::save()
 {
-    if (!m_propertyPanel->commit())
-        return false;
     return m_fileName.isEmpty() ? saveAs() : saveFile(m_fileName);
 }
 
@@ -762,8 +777,6 @@ bool MainWindow::saveAs()
 
 bool MainWindow::exportXmile()
 {
-    if (!m_propertyPanel->commit())
-        return false;
     QString fileName = QFileDialog::getSaveFileName(
         this,
         tr("Export XMILE model"),
@@ -798,8 +811,6 @@ bool MainWindow::exportPng()
 
 bool MainWindow::exportPng(const QString &fileName)
 {
-    if (!m_propertyPanel->commit())
-        return false;
     if (!m_scene->renderImage().save(fileName, "PNG")) {
         QMessageBox::warning(this, tr("Export failed"), tr("Could not write the PNG image."));
         return false;
@@ -810,8 +821,6 @@ bool MainWindow::exportPng(const QString &fileName)
 
 void MainWindow::copyPng()
 {
-    if (!m_propertyPanel->commit())
-        return;
     const QImage image = m_scene->renderImage(true);
     if (image.isNull()) {
         statusBar()->showMessage(tr("Select one or more elements to copy as PNG"), 5000);

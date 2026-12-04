@@ -69,6 +69,8 @@ void TestDocument::namingNormalization()
     const EntityId stock = document.createVariable(ElementKind::Stock);
     const EntityId cloud = document.createCloud();
     const EntityId flow = document.createFlow(stock, cloud);
+    QVERIFY(!document.canRename(stock, "flow1"));
+    QVERIFY(document.canRename(stock, "\u5E93\u5B58"));
     QVERIFY(!document.rename(stock, "flow1"));
     QVERIFY(document.rename(flow, "\u6D41\u5165 \u901F\u7387"));
     QCOMPARE(document.model().findByName("\u6D41\u5165_\u901F\u7387")->id(), flow);
@@ -79,6 +81,7 @@ void TestDocument::namingNormalization()
     const EntityId auxiliary = document.createVariable(ElementKind::Variable);
     const EntityId second = document.createVariable(ElementKind::Variable);
     QVERIFY(document.rename(auxiliary, "birth rate"));
+    QVERIFY(!document.canRename(second, "birth_rate"));
     QVERIFY(!document.rename(second, "birth_rate"));
     QVERIFY(document.setEquation(auxiliary, "\"\u6D41\u5165 \u901F\u7387\" * 2"));
     QVERIFY(document.rename(flow, "\u6D41\u5165_\u901F\u7387"));

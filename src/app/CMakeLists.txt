@@ -10,16 +10,16 @@ add_library(qds-editor STATIC
     CausesStripWidget.h
     DocumentController.cpp
     DocumentController.h
+    ElementPropertyDialogs.cpp
+    ElementPropertyDialogs.h
+    ModelPanel.cpp
+    ModelPanel.h
     SimulationCauses.cpp
     SimulationCauses.h
     EquationEditor.cpp
     EquationEditor.h
     MainWindow.cpp
     MainWindow.h
-    MiniMapView.cpp
-    MiniMapView.h
-    PropertyPanel.cpp
-    PropertyPanel.h
     RunsCompareModel.cpp
     RunsCompareModel.h
     RecentFiles.cpp

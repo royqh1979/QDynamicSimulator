@@ -10,7 +10,7 @@
 
 概念以 [Vensim、XMILE 与本程序概念对应](vensim-xmile-mapping.md) 为准；原始依据保存在 `docs/references/`。
 
-- 不设置左侧“绘图元素”面板。工具栏和 Edit 菜单提供存量、通用 Variable、云团、注释、Flow 和 Arrow 工具，共用 `DiagramScene::Tool`。常量/数据角色由公式决定，不提供并列元素类型。
+- 不设置左侧“绘图元素”面板。工具栏和 Edit 菜单依次提供 Select、Variable、Stock、Flow、Arrow、Comment；不提供独立 Cloud 按钮，Cloud 仅在创建 Flow 的空白端时自动生成。常量/数据角色由公式决定，不提供并列元素类型。
 - 创建工具激活后，画布在鼠标移动时显示对应正式 Item 的半透明预览，位置使用与最终放置相同的网格吸附。预览由 DiagramScene 临时拥有，禁用选择、移动和鼠标命中，不进入 Document、`m_items`、撤销栈、持久化或内容边界；离开画布时隐藏，重新移动时恢复。
 - 左键点击画布通过现有 DocumentController 命令放置并选中实际元素，随后回到选择状态。Esc、右键、切换工具、文档重置和 Scene 析构取消并清除预览；取消不得修改文档。PNG 导出和复制时临时隐藏预览。
 - Select、Flow 和 Arrow 在同一互斥勾选组中显示当前工具。工具按钮和菜单项使用极简 SVG 图标，顶层主菜单只显示文字，不设置图标。
@@ -120,9 +120,10 @@
 
 ### 3.6 属性与方程编辑
 
-- 属性编辑由独立 `PropertyPanel` Widget 承担，直接依赖 DocumentController/DiagramScene，不依赖 MainWindow；MainWindow 仅负责停靠和保存时调用 commit。名称、方程、单位和说明编辑；选中 Comment 时切换为 Content，正文修改通过 ChangeSet 撤销/重做并同步画布及 XMILE text_box。
-- 双击 Stock 或 Variable 打开画布内联名称编辑器；Flow 只有双击 `labelRect()` 名称区域才重命名，管线和阀门双击不触发名称编辑。Comment 双击打开正文编辑器并通过 `setCommentContent()` 提交，不调用重命名。编辑器放在公共 `labelRect()` 对应的场景位置并适当扩大；使用 2 像素选中色边框、4 像素圆角和内边距，颜色来自 DiagramPalette，字体与对应 Item 一致。Enter 通过 ChangeSet 提交，Esc 或切换工具取消，空名称/重名保留编辑状态且不生成命令。Arrow 双击仍用于增加控制点。名称、方程、单位和说明均纳入 undo/redo，属性面板逐项提交的测试覆盖完整恢复顺序。
-- commit 先读取全部输入值再执行修改，避免首个 ChangeNotification 刷新输入框时覆盖其他待提交字段。
+- 不设置常驻属性面板或导航面板。主窗口左侧改为 Model 面板，以 Stock、Variable、Lookup、Data、Flow、Arrow、Cloud、Comment 固定类别列出全部 Document 元素；各类别只显示非空分组，组内按显示名称排序，无名称对象使用稳定的类型标签并以 EntityId 保证同名次序。面板不拥有或复制可写模型。
+- Model 面板顶部保留元素搜索，过滤名称、Comment 正文及无名称对象的类型标签；双击条目选中并居中对应画布元素。Document 通知后刷新分类、名称和过滤状态，撤销/重做及文档替换保持一致。文本变化只切换现有条目的可见性，不重复创建树节点；Document 刷新通过分类和 EntityId 索引复用节点，仅处理实际增删、改名和排序移动，期间暂停视图刷新。
+- `FormulaEditorDialog` 是模态对话框，负责 ModelElement 的名称、方程/Stock 初值、单位、模型注释和只读 Stock 流入/流出摘要，提供公式补全。`DisplayPropertiesDialog` 负责非路由元素的位置、字体族和字号，Comment 另包含正文。两个入口均位于元素右键菜单和 Edit 菜单；现有双击内联名称/Comment 正文编辑保留。
+- 对话框打开时按 EntityId 读取最新 Document 值，Cancel 不修改文档；OK 先读取并校验全部输入，再用一个 undo 宏提交全部实际变化。空名称、重名和保留名称不关闭公式对话框。显示属性同步更新 Item，位置、字体和 Comment 正文均纳入 undo/redo 及原有持久化。
 - 存量初值及净流入/净流出关系查看。
 - 流量和辅助变量方程编辑。
 - 常量数值和外生数据来源编辑。
@@ -134,7 +135,7 @@
 - 错误定位到对应变量或方程位置。
 - Lookup 表函数数据及图形化编辑。
 - 属性修改立即反映到画布，并纳入撤销/重做。
-- Stock、Variable、Flow 和 Comment 支持逐元素字体族和字号。属性面板提供 Font/Size，DiagramDefinition 保存核心值对象 `FontStyle{family, pointSize}`，空值继承应用默认字体；实际变化通过 ElementData/ChangeSet 撤销、复制和恢复，QDS 以 `font-family`/`font-size` 保存，XMILE 不扩展专有字体语义。内联名称编辑器使用同一字体。
+- Stock、Variable、Flow 和 Comment 支持逐元素字体族和字号。DisplayPropertiesDialog 提供 Font/Size，DiagramDefinition 保存核心值对象 `FontStyle{family, pointSize}`，空值继承应用默认字体；实际变化通过 ElementData/ChangeSet 撤销、复制和恢复，QDS 以 `font-family`/`font-size` 保存，XMILE 不扩展专有字体语义。内联名称编辑器使用同一字体。
 
 ### 3.7 XMILE 与布局保存
 
@@ -305,7 +306,7 @@ XMILE 中需要保存：
 
 ### 阶段 4：完善属性和静态检查
 
-- 扩展属性面板：单位、说明、初值和常量值。
+- 完善公式与显示属性对话框：单位、说明、初值和常量值。
 - 加入方程高亮、补全和括号匹配。
 - 实现名称、语法、未定义变量、代数环和单位检查。
 - 增加 Lookup 数据及图形编辑器。

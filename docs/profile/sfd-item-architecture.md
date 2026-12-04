@@ -283,3 +283,10 @@ CMake 使用 `qt5_create_translation` 更新 TS 并生成 QM，再通过 RCC 内
 ## Flow 非法端点预览校验
 
 运行 `profile-editor 1000`。`flow_endpoint_validation` 在真实 AddFlow 拖动中交替移动到 Variable 非法目标和 Cloud 合法目标，1000 次总耗时 8.536 ms，每次 8.536 μs；逐轮断言 Variable 无高亮、Cloud 仅在合法轮次高亮，且 Document 元素数不变。独立 GUI 回归还覆盖 Variable 起点不产生橡皮线、Stock→Variable 释放不创建对象，以及 Stock→Cloud 正常创建。
+
+
+## Model 面板分类、排序与过滤
+
+运行 `profile-editor 1000`，文档包含 1000 个分类元素及连接。`model_panel_refresh` 在相同 Document 上重复刷新 1000 次，总耗时 1186.95 ms（1186.95 μs/次）；`model_panel_filter` 交替过滤 Stock/Variable 1000 次，总耗时 227.978 ms（227.978 μs/次）。同轮 `creation_preview_move` 为 2.8771 ms/1000 次，undo 命令数为 0。
+
+分类和 EntityId→树项索引复用现有节点；刷新只处理实际增删、移动和改名，过滤只切换可见性。回归覆盖全部八类、名称排序、改名重排、删除/undo 恢复、过滤、双击激活和文档替换。定位过程与两次取消运行记录见 `docs/history/2026-12-04-model-panel-refresh-done.md`。

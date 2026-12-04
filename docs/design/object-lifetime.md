@@ -4,7 +4,7 @@
 
 本文记录 QObject、QGraphicsObject 及结果数据指针的审查结论和当前约束。实现已按本文完成迁移，实施范围与验收步骤见 [UI 对象生命周期重构计划](../history/2026-11-27-qobject-lifetime-done.md)。
 
-范围包括 MainWindow、DocumentController、DiagramScene、PropertyPanel、SimulationController、SimulationResultsWidget、画布图元和结果视图。核心 Document 的 `unique_ptr` 所有权、Worker 的不可变共享数据以及 Qt 父子所有权体系继续保留，不引入 `shared_ptr<QObject>`。SimulationController 是会话对象，由 MainWindow/session 直接拥有，而不是由它所引用的 DocumentController 拥有。
+范围包括 MainWindow、DocumentController、DiagramScene、FormulaEditorDialog、DisplayPropertiesDialog、ModelPanel、SimulationController、SimulationResultsWidget、画布图元和结果视图。核心 Document 的 `unique_ptr` 所有权、Worker 的不可变共享数据以及 Qt 父子所有权体系继续保留，不引入 `shared_ptr<QObject>`。SimulationController 是会话对象，由 MainWindow/session 直接拥有，而不是由它所引用的 DocumentController 拥有。
 
 ## 2. 所有权分类
 
@@ -35,7 +35,7 @@ QGraphicsScene 通过 `addItem()` 拥有 DiagramItem、ControlPointHandle 和临
 
 | 引用 | 当前位置 | 空值行为 |
 | --- | --- | --- |
-| PropertyPanel → DocumentController、DiagramScene | `PropertyPanel::m_controller/m_scene` | 清空并禁用相关编辑状态；提交安全失败，不访问已销毁对象 |
+| FormulaEditorDialog、DisplayPropertiesDialog、ModelPanel → DocumentController | 各自的 `m_controller` | 对话框不提交，模型面板清空；不访问已销毁对象 |
 | SimulationResultsWidget → SimulationController | `SimulationResultsWidget::m_controller` | 清空结果视图，不再读取 Run 或修改 Workbench |
 | DiagramScene → DocumentController | `DiagramScene::m_controller` | 查询返回空结果，编辑操作不执行；不得在回调中继续访问 Document |
 | SimulationController → DocumentController | `SimulationController::m_documentController` | 不启动新 Run；已有结果按无法比较当前修订处理；清除失效的 Workbench 引用 |
@@ -72,7 +72,7 @@ QGraphicsScene 基类清理图元时可能发出 `selectionChanged/changed`。�
 
 DiagramScene 必须在派生类析构入口调用 `blockSignals(true)` 且不恢复，随后结束内联编辑和临时交互、使投影索引失效，再让基类清理图元。不能使用会在派生析构函数末尾自动恢复原状态的局部 QSignalBlocker，否则随后的 QGraphicsScene 基类析构仍会发出通知。Qt 明确保证 `QObject::destroyed` 不能被 blockSignals 阻止，因此这种做法不会破坏 QPointer 失效通知。
 
-该规则由 DiagramScene 自己封装，不能由 MainWindow 枚举 PropertyPanel、MiniMapView 等接收方逐对 disconnect。文档正常重置与对象析构是两种操作：正常重置可以在新 Document 和空 Scene 状态有效时刷新观察者；析构则不得让观察者回调进入半销毁的 Scene。QObject::destroyed 和 QPointer 的失效机制不属于业务刷新通知。
+该规则由 DiagramScene 自己封装，不能由 MainWindow 枚举对话框、ModelPanel 等接收方逐对 disconnect。文档正常重置与对象析构是两种操作：正常重置可以在新 Document 和空 Scene 状态有效时刷新观察者；析构则不得让观察者回调进入半销毁的 Scene。QObject::destroyed 和 QPointer 的失效机制不属于业务刷新通知。
 
 ### 3.3 SimulationController 静默析构
 
@@ -93,12 +93,11 @@ MainWindow 关闭时可以显式 reset 以完成正常会话收尾，但内存�
 
 ## 4. 当前审查结论
 
-- 已确认的随机崩溃是 DocumentController 先销毁，DiagramScene 随后清理图元并发出选择变化，PropertyPanel 再通过失效的 `m_controller` 遍历 Document。
-- PropertyPanel 不是唯一风险点；Scene、SimulationController、SimulationResultsWidget 和 RoutedItem 都存在需要明确处理的长期非拥有引用。
-- `SimulationTableModel::Column::values` 当前依赖 QVector 隐式共享及 Run 替换方式维持数据寿命，虽未确认现时崩溃，但所有权表达脆弱，应纳入本次重构。
-- DiagramView/MiniMapView 没有另存一份 Scene 成员，使用 QGraphicsView 的 Scene 关系；其安全依赖 Scene 析构期通知得到控制。
+- 历史随机崩溃来自旧 PropertyPanel 在 DocumentController 销毁后遍历 Document；当前 FormulaEditorDialog、DisplayPropertiesDialog 和 ModelPanel 只使用 QPointer 保存 Controller，Scene 生命周期由 Scene 自身封闭。
+- Scene、SimulationController、SimulationResultsWidget 和 RoutedItem 的长期非拥有引用仍须逐项保持失效语义。
+- `SimulationTableModel` 的每列直接保存值语义 times/values，不依赖其它 Run 节点的内部地址。
+- DiagramView 使用 QGraphicsView 自身的 Scene 关系，其安全依赖 Scene 析构期通知得到控制。
 - MainWindow、普通子控件、QChart、Causes Strip 子图表及核心 `unique_ptr` 不需要全局改成 QPointer/shared_ptr。
-- 当前 `MainWindow::~MainWindow()` 中针对 PropertyPanel 的两条 disconnect 只是诊断现场，不能作为最终设计；仅断开这两条连接也无法覆盖其它接收方和其它销毁次序。
 
 ## 5. 返回 raw pointer 的接口审计
 

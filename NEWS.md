@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- 调整编辑工具顺序并移除独立 Cloud 按钮；以分类、名称排序和可搜索的 Model 面板替换导航面板，取消常驻属性面板，新增公式编辑器与显示属性对话框，位置、字体、正文和模型设置均支持撤销/重做。
 - RANDOM LOOKUP 支持不可变 Lookup PDF 的归一化面积抽样、分段反演及公共变换/截断协议，覆盖数组和 Euler/RK4。
 - RANDOM 新增 BETA 和 TRIANGULAR，使用 Gamma 比率与解析逆 CDF，支持公共变换、截断和可重复随机流。
 - RANDOM 新增 NORMAL 完整公共参数形式及 BINOMIAL、NEGATIVE BINOMIAL、POISSON，支持参数校验、变换/截断、固定种子和数组。

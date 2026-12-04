@@ -19,7 +19,6 @@ class QTimer;
 class QToolBar;
 class DiagramView;
 class DocumentController;
-class PropertyPanel;
 class SimulationController;
 class SimulationResultsWidget;
 
@@ -53,7 +52,9 @@ private:
     void addViewAction(QMenu *viewMenu, const QString &text, const QKeySequence &shortcut,
         void (DiagramView::*method)(), const char *iconName);
     void addRouteMode(QMenu *routeMenu, const QString &text, qds::core::RouteMode mode, const char *iconName);
-    void createPropertyPanel();
+    void createDockWidgets();
+    void editFormula(qds::core::EntityId id);
+    void editDisplayProperties(qds::core::EntityId id);
     void restoreWindowLayout();
     void saveWindowLayout();
     void newFile();
@@ -95,7 +96,6 @@ private:
     QDockWidget *m_resultsDock = nullptr;
     DiagramScene *m_scene;
     DiagramView *m_view;
-    PropertyPanel *m_propertyPanel = nullptr;
     QListWidget *m_issueList = nullptr;
     QMenu *m_recentMenu = nullptr;
     QAction *m_selectAction = nullptr;

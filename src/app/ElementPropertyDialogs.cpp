@@ -1,0 +1,193 @@
+#include "ElementPropertyDialogs.h"
+
+#include "DocumentController.h"
+#include "EquationEditor.h"
+
+#include <QApplication>
+#include <QDialogButtonBox>
+#include <QDoubleSpinBox>
+#include <QFontComboBox>
+#include <QFormLayout>
+#include <QLabel>
+#include <QLineEdit>
+#include <QMessageBox>
+#include <QSpinBox>
+#include <QVBoxLayout>
+
+using namespace qds::core;
+
+FormulaEditorDialog::FormulaEditorDialog(DocumentController *controller, EntityId id, QWidget *parent)
+    : QDialog(parent)
+    , m_controller(controller)
+    , m_id(id)
+    , m_nameEdit(new QLineEdit(this))
+    , m_equationEdit(new EquationEditor(this))
+    , m_flowsEdit(new QLineEdit(this))
+    , m_unitEdit(new QLineEdit(this))
+    , m_commentEdit(new QLineEdit(this))
+{
+    setObjectName(QStringLiteral("formulaEditorDialog"));
+    m_nameEdit->setObjectName(QStringLiteral("nameEdit"));
+    m_equationEdit->setObjectName(QStringLiteral("equationEdit"));
+    m_flowsEdit->setObjectName(QStringLiteral("flowsEdit"));
+    m_flowsEdit->setReadOnly(true);
+    m_unitEdit->setObjectName(QStringLiteral("unitEdit"));
+    m_commentEdit->setObjectName(QStringLiteral("commentEdit"));
+
+    const ModelElement *model = m_controller ? dynamic_cast<const ModelElement *>(m_controller->document().find(id)) : nullptr;
+    if (model)
+        m_kind = model->kind();
+    setWindowTitle(tr("Formula Editor"));
+    const auto *stock = dynamic_cast<const Stock *>(model);
+    QLabel *equationLabel = new QLabel(stock ? tr("Initial value") : tr("Equation"), this);
+    equationLabel->setObjectName(QStringLiteral("equationLabel"));
+    QLabel *flowsLabel = new QLabel(tr("Connected flows"), this);
+    m_flowsEdit->setVisible(stock != nullptr);
+    flowsLabel->setVisible(stock != nullptr);
+    if (stock) {
+        QStringList inflows;
+        QStringList outflows;
+        for (const ModelElement &entry : m_controller->document().model().elements()) {
+            if (entry.kind() != ElementKind::Flow)
+                continue;
+            const auto &flow = static_cast<const Flow &>(entry);
+            if (flow.endpoints().to == id)
+                inflows.push_back(flow.displayName());
+            if (flow.endpoints().from == id)
+                outflows.push_back(flow.displayName());
+        }
+        m_flowsEdit->setText(tr("In: %1  Out: %2").arg(inflows.join(", "), outflows.join(", ")));
+    }
+    m_nameEdit->setText(model ? model->displayName() : QString());
+    m_equationEdit->setText(stock ? stock->initialEquation() : model ? model->equation() : QString());
+    m_unitEdit->setText(model ? model->unit() : QString());
+    m_commentEdit->setText(model ? model->comment() : QString());
+    QStringList completionWords;
+    if (m_controller) {
+        for (const ModelElement &entry : m_controller->document().model().elements())
+            completionWords.push_back(entry.displayName());
+    }
+    m_equationEdit->setCompletionWords(completionWords);
+
+    QFormLayout *form = new QFormLayout;
+    form->addRow(tr("Name"), m_nameEdit);
+    form->addRow(equationLabel, m_equationEdit);
+    form->addRow(flowsLabel, m_flowsEdit);
+    form->addRow(tr("Unit"), m_unitEdit);
+    form->addRow(tr("Comment"), m_commentEdit);
+    QDialogButtonBox *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
+    connect(buttons, &QDialogButtonBox::accepted, this, &FormulaEditorDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, this, &FormulaEditorDialog::reject);
+    QVBoxLayout *layout = new QVBoxLayout(this);
+    layout->addLayout(form);
+    layout->addWidget(buttons);
+}
+
+void FormulaEditorDialog::accept()
+{
+    if (!m_controller)
+        return;
+    const ModelElement *model = dynamic_cast<const ModelElement *>(m_controller->document().find(m_id));
+    if (!model || model->kind() != m_kind)
+        return;
+    const QString name = m_nameEdit->text();
+    const QString equation = m_equationEdit->text();
+    const QString unit = m_unitEdit->text();
+    const QString comment = m_commentEdit->text();
+    if (!m_controller->document().canRename(m_id, name)) {
+        QMessageBox::warning(this, tr("Invalid name"), tr("The name cannot be empty or duplicate another variable."));
+        return;
+    }
+    m_controller->undoStack().beginMacro(tr("Edit formula"));
+    m_controller->renameElement(m_id, name);
+    if (model->kind() == ElementKind::Stock)
+        m_controller->setInitialEquation(m_id, equation);
+    else
+        m_controller->setEquation(m_id, equation);
+    m_controller->setUnit(m_id, unit);
+    m_controller->setComment(m_id, comment);
+    m_controller->undoStack().endMacro();
+    QDialog::accept();
+}
+
+DisplayPropertiesDialog::DisplayPropertiesDialog(DocumentController *controller, EntityId id, QWidget *parent)
+    : QDialog(parent)
+    , m_controller(controller)
+    , m_id(id)
+    , m_xPosition(new QDoubleSpinBox(this))
+    , m_yPosition(new QDoubleSpinBox(this))
+    , m_fontCombo(new QFontComboBox(this))
+    , m_fontSize(new QSpinBox(this))
+    , m_commentEdit(new QLineEdit(this))
+{
+    setObjectName(QStringLiteral("displayPropertiesDialog"));
+    setWindowTitle(tr("Display Properties"));
+    m_xPosition->setObjectName(QStringLiteral("xPosition"));
+    m_yPosition->setObjectName(QStringLiteral("yPosition"));
+    m_fontCombo->setObjectName(QStringLiteral("fontCombo"));
+    m_fontSize->setObjectName(QStringLiteral("fontSize"));
+    m_commentEdit->setObjectName(QStringLiteral("commentEdit"));
+    for (QDoubleSpinBox *position : {m_xPosition, m_yPosition}) {
+        position->setRange(-1e9, 1e9);
+        position->setDecimals(3);
+    }
+    m_fontSize->setRange(6, 96);
+
+    const DocumentElement *element = m_controller ? m_controller->document().find(id) : nullptr;
+    if (element)
+        m_kind = element->kind();
+    const auto *comment = dynamic_cast<const Comment *>(element);
+    if (m_controller) {
+        const Vec2 position = m_controller->document().diagram().position(id);
+        m_xPosition->setValue(position.x);
+        m_yPosition->setValue(position.y);
+    }
+    QFont font = QApplication::font();
+    if (m_controller) {
+        const FontStyle style = m_controller->document().diagram().fontStyle(id);
+        if (!style.family.isEmpty())
+            font.setFamily(style.family);
+        if (style.pointSize > 0)
+            font.setPointSize(style.pointSize);
+    }
+    m_fontCombo->setCurrentFont(font);
+    m_fontSize->setValue(font.pointSize());
+    m_commentEdit->setText(comment ? comment->content() : QString());
+
+    QFormLayout *form = new QFormLayout;
+    form->addRow(tr("X"), m_xPosition);
+    form->addRow(tr("Y"), m_yPosition);
+    form->addRow(tr("Font"), m_fontCombo);
+    form->addRow(tr("Size"), m_fontSize);
+    QLabel *contentLabel = new QLabel(tr("Content"), this);
+    contentLabel->setObjectName(QStringLiteral("contentLabel"));
+    m_commentEdit->setVisible(comment != nullptr);
+    contentLabel->setVisible(comment != nullptr);
+    form->addRow(contentLabel, m_commentEdit);
+    QDialogButtonBox *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
+    connect(buttons, &QDialogButtonBox::accepted, this, &DisplayPropertiesDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, this, &DisplayPropertiesDialog::reject);
+    QVBoxLayout *layout = new QVBoxLayout(this);
+    layout->addLayout(form);
+    layout->addWidget(buttons);
+}
+
+void DisplayPropertiesDialog::accept()
+{
+    if (!m_controller)
+        return;
+    const DocumentElement *element = m_controller->document().find(m_id);
+    if (!element || element->kind() != m_kind)
+        return;
+    const QPointF position(m_xPosition->value(), m_yPosition->value());
+    QFont font = m_fontCombo->currentFont();
+    font.setPointSize(m_fontSize->value());
+    const QString content = m_commentEdit->text();
+    m_controller->undoStack().beginMacro(tr("Edit display properties"));
+    if (element->kind() == ElementKind::Comment)
+        m_controller->setCommentContent(m_id, content);
+    m_controller->setFontStyle(m_id, font);
+    m_controller->moveElements({{m_id, position}});
+    m_controller->undoStack().endMacro();
+    QDialog::accept();
+}

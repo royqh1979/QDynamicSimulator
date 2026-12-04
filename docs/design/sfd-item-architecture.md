@@ -184,7 +184,7 @@ Stock、Flow、Variable 都可能进入公式，因此全部参与当前模型�
 
 每个语义变量同时保存：
 
-- `displayName`：保留用户输入的大小写、空格和 UTF-8 字符，用于画布、属性面板和 XMILE 保存。
+- `displayName`：保留用户输入的大小写、空格和 UTF-8 字符，用于画布、模型面板、属性对话框和 XMILE 保存。
 - `nameKey`：由 displayName 派生，只用于名称索引、重名判断和方程引用解析；不作为显示文本，也不独立持久化，加载时重新计算。
 - 方程保留用户可读的名称形式，名称解析器将方程标识符转换为 nameKey 后查找同一 ModelElement；改名命令负责同步更新引用，不能只改声明。
 
@@ -675,7 +675,7 @@ ControlPointHandle
 
 控制器与算法：
   DocumentController
-  PropertyPanel（独立属性 Widget，不依赖 MainWindow）
+  ModelPanel / FormulaEditorDialog / DisplayPropertiesDialog（按 EntityId 访问，不拥有 Document）
   DiagramController
   ArrowEditor
   SnapService

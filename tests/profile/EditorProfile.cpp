@@ -5,8 +5,8 @@
 #include "DiagramView.h"
 #include "DocumentController.h"
 #include "MainWindow.h"
-#include "MiniMapView.h"
-#include "PropertyPanel.h"
+#include "ElementPropertyDialogs.h"
+#include "ModelPanel.h"
 #include "SimulationController.h"
 #include "SimulationResultsWidget.h"
 #include "SimulationSettingsDialog.h"
@@ -778,11 +778,18 @@ int main(int argc, char **argv)
         return 10;
     scene.clearSelection();
     scene.item(commentId)->setSelected(true);
-    PropertyPanel propertyPanel(&controller, &scene);
+    ModelPanel modelPanel(&controller);
     timer.restart();
     for (int index = 0; index < 1000; ++index)
-        propertyPanel.refresh();
-    const qint64 propertyPanelNs = timer.nsecsElapsed();
+        modelPanel.refresh();
+    const qint64 modelPanelNs = timer.nsecsElapsed();
+    QLineEdit *modelFilter = modelPanel.findChild<QLineEdit *>(QStringLiteral("modelFilter"));
+    if (!modelFilter)
+        return 74;
+    timer.restart();
+    for (int index = 0; index < 1000; ++index)
+        modelFilter->setText(index % 2 == 0 ? QStringLiteral("Stock") : QStringLiteral("Variable"));
+    const qint64 modelFilterNs = timer.nsecsElapsed();
 
     DocumentController fontController;
     DiagramScene fontScene(&fontController);
@@ -1226,9 +1233,9 @@ int main(int argc, char **argv)
     for (int index = 0; index < lifetimeIterations; ++index) {
         auto *lifetimeController = new DocumentController;
         auto *lifetimeScene = new DiagramScene(lifetimeController);
-        auto *lifetimePanel = new PropertyPanel(lifetimeController, lifetimeScene);
-        auto *lifetimeMiniMap = new MiniMapView(lifetimeScene);
         const EntityId stock = lifetimeController->createVariable(ElementKind::Stock, QPointF());
+        auto *lifetimePanel = new ModelPanel(lifetimeController);
+        auto *lifetimeDialog = new FormulaEditorDialog(lifetimeController, stock);
         lifetimeScene->item(stock)->setSelected(true);
         if (index % 2 == 0) {
             delete lifetimeController;
@@ -1237,7 +1244,7 @@ int main(int argc, char **argv)
             delete lifetimeScene;
             delete lifetimeController;
         }
-        delete lifetimeMiniMap;
+        delete lifetimeDialog;
         delete lifetimePanel;
         ++controllerSceneLifetimeCount;
     }
@@ -1247,7 +1254,7 @@ int main(int argc, char **argv)
     int documentResetLifetimeCount = 0;
     DocumentController resetController;
     DiagramScene resetScene(&resetController);
-    PropertyPanel resetPanel(&resetController, &resetScene);
+    ModelPanel resetPanel(&resetController);
     for (int index = 0; index < lifetimeIterations; ++index) {
         Document replacement;
         const EntityId stock = replacement.createVariable(ElementKind::Stock, {0.0, 0.0});
@@ -1326,7 +1333,8 @@ int main(int argc, char **argv)
                         << "shift_drag,1000," << modifierDragNs / 1e6 << "," << modifierDragNs / 1000.0 / 1000 << "\n"
                         << "blank_flow_create_undo_redo,1000," << blankFlowNs / 1e6 << "," << blankFlowNs / 1000.0 / 1000 << "\n"
                         << "comment_content_edit,1000," << commentEditNs / 1e6 << "," << commentEditNs / 1000.0 / 1000 << "\n"
-                        << "property_panel_refresh,1000," << propertyPanelNs / 1e6 << "," << propertyPanelNs / 1000.0 / 1000 << "\n"
+                        << "model_panel_refresh,1000," << modelPanelNs / 1e6 << "," << modelPanelNs / 1000.0 / 1000 << "\n"
+                        << "model_panel_filter,1000," << modelFilterNs / 1e6 << "," << modelFilterNs / 1000.0 / 1000 << "\n"
                         << "font_style_edit," << fontStyleCount << "," << fontStyleNs / 1e6 << "," << fontStyleNs / 1000.0 / count << "\n"
                         << "workspace_roundtrip," << workspaceCount << "," << workspaceNs / 1e6 << "," << workspaceNs / 1000.0 / workspaceCount << "\n"
                         << "png_render," << pngRenderCount << "," << pngRenderNs / 1e6 << "," << pngRenderNs / 1000.0 / pngRenderCount << "\n"
