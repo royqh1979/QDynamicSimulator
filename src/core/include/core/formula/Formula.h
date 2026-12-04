@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <memory>
+#include <optional>
 #include <QString>
 #include <QVector>
 
@@ -362,7 +363,9 @@ private:
 };
 
 Formula analyzeFormula(QString equation);
+bool isLiteralFormula(const Formula &formula);
 bool isNumericLiteralFormula(const Formula &formula);
+std::optional<double> numericLiteralValue(const Formula &formula);
 std::size_t formulaNodeCount(const FormulaNode *node);
 
 } // namespace qds::core

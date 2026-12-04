@@ -26,6 +26,8 @@ add_library(qds-editor STATIC
     RecentFiles.h
     Routing.cpp
     Routing.h
+    ScalarLiteralSlider.cpp
+    ScalarLiteralSlider.h
     SimulationController.cpp
     SimulationController.h
     SimulationResultsWidget.cpp

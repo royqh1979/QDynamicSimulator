@@ -121,6 +121,8 @@ DiagramScene::~DiagramScene()
 
 void DiagramScene::setTool(Tool tool)
 {
+    if (m_editingLocked && tool != Tool::Select)
+        return;
     finishInlineEdit(false);
     clearCreationPreview();
     m_tool = tool;
@@ -186,7 +188,7 @@ void DiagramScene::clearCreationPreview()
 
 qds::core::EntityId DiagramScene::createElementAt(ElementKind kind, const QPointF &position)
 {
-    if (!m_controller)
+    if (!m_controller || m_editingLocked)
         return 0;
     const QPointF snapped = snapPoint(position);
     clearCreationPreview();
@@ -209,22 +211,42 @@ DiagramScene::Tool DiagramScene::tool() const
     return m_tool;
 }
 
+void DiagramScene::setEditingLocked(bool locked)
+{
+    if (m_editingLocked == locked)
+        return;
+    m_editingLocked = locked;
+    finishInlineEdit(false);
+    cancelRubberLine();
+    cancelEndpointPreview();
+    if (locked)
+        setTool(Tool::Select);
+    for (DiagramItem *item : m_items) {
+        if (!dynamic_cast<RoutedItem *>(item))
+            item->setFlag(QGraphicsItem::ItemIsMovable, !locked);
+    }
+    for (ControlPointHandle *handle : m_controlHandles)
+        handle->setEnabled(!locked);
+    syncControlPoints();
+    emit editingFinished();
+}
+
 void DiagramScene::removeSelected()
 {
-    if (m_controller)
+    if (m_controller && !m_editingLocked)
         m_controller->removeElements(selectedElementIds());
 }
 
 bool DiagramScene::renameSelected(const QString &newName)
 {
     DiagramItem *item = dynamic_cast<DiagramItem *>(selectedItems().value(0));
-    return m_controller && item ? m_controller->renameElement(item->id(), newName) : false;
+    return m_controller && !m_editingLocked && item ? m_controller->renameElement(item->id(), newName) : false;
 }
 
 bool DiagramScene::setSelectedEquation(const QString &equation)
 {
     DiagramItem *item = dynamic_cast<DiagramItem *>(selectedItems().value(0));
-    if (!m_controller || !item)
+    if (!m_controller || m_editingLocked || !item)
         return false;
     const DocumentElement *element = m_controller->document().find(item->id());
     if (element && element->kind() == ElementKind::Stock)
@@ -279,7 +301,7 @@ void DiagramScene::selectAllItems()
 
 void DiagramScene::alignSelected(Qt::Alignment alignment)
 {
-    if (!m_controller)
+    if (!m_controller || m_editingLocked)
         return;
     QVector<DiagramItem *> selected;
     for (QGraphicsItem *item : selectedItems()) {
@@ -323,7 +345,7 @@ void DiagramScene::alignSelected(Qt::Alignment alignment)
 
 void DiagramScene::distributeSelected(bool horizontal)
 {
-    if (!m_controller)
+    if (!m_controller || m_editingLocked)
         return;
     QVector<DiagramItem *> selected;
     for (QGraphicsItem *item : selectedItems()) {
@@ -456,7 +478,7 @@ QPointF DiagramScene::snapPoint(const QPointF &position) const
 
 void DiagramScene::setSelectedRouteMode(RouteMode mode)
 {
-    if (!m_controller)
+    if (!m_controller || m_editingLocked)
         return;
     for (QGraphicsItem *item : selectedItems()) {
         auto *routed = dynamic_cast<RoutedItem *>(item);
@@ -478,7 +500,7 @@ void DiagramScene::setSelectedRouteMode(RouteMode mode)
 
 void DiagramScene::resetSelectedRoute()
 {
-    if (!m_controller)
+    if (!m_controller || m_editingLocked)
         return;
     for (QGraphicsItem *item : selectedItems()) {
         if (auto *routed = dynamic_cast<RoutedItem *>(item)) {
@@ -682,12 +704,12 @@ void DiagramScene::contextMenuEvent(QGraphicsSceneContextMenuEvent *event)
     auto *routed = dynamic_cast<RoutedItem *>(item);
     QMenu menu;
     QAction *formula = menu.addAction(tr("Formula editor..."));
-    formula->setEnabled(dynamic_cast<const ModelElement *>(element) != nullptr);
+    formula->setEnabled(!m_editingLocked && dynamic_cast<const ModelElement *>(element) != nullptr);
     connect(formula, &QAction::triggered, this, [this, id]() {
         emit formulaEditorRequested(id);
     });
     QAction *display = menu.addAction(tr("Display properties..."));
-    display->setEnabled(routed == nullptr);
+    display->setEnabled(!m_editingLocked && routed == nullptr);
     connect(display, &QAction::triggered, this, [this, id]() {
         emit displayPropertiesRequested(id);
     });
@@ -695,6 +717,7 @@ void DiagramScene::contextMenuEvent(QGraphicsSceneContextMenuEvent *event)
 
     if (routed) {
         QMenu *routeMenu = menu.addMenu(QIcon(QStringLiteral(":/icons/route-orthogonal.svg")), tr("Route type"));
+        routeMenu->setEnabled(!m_editingLocked);
         auto *modes = new QActionGroup(&menu);
         modes->setExclusive(true);
         const Route current = m_controller->document().diagram().route(id);
@@ -720,8 +743,10 @@ void DiagramScene::contextMenuEvent(QGraphicsSceneContextMenuEvent *event)
         }
 
         QAction *reset = menu.addAction(QIcon(QStringLiteral(":/icons/route-reset.svg")), tr("Reset automatic route"));
+        reset->setEnabled(!m_editingLocked);
         connect(reset, &QAction::triggered, this, &DiagramScene::resetSelectedRoute);
         QAction *locked = menu.addAction(QIcon(QStringLiteral(":/icons/route-lock.svg")), tr("Lock route"));
+        locked->setEnabled(!m_editingLocked);
         locked->setCheckable(true);
         locked->setChecked(current.locked);
         connect(locked, &QAction::toggled, this, [this, id](bool checked) {
@@ -734,6 +759,7 @@ void DiagramScene::contextMenuEvent(QGraphicsSceneContextMenuEvent *event)
         menu.addSeparator();
     }
     QAction *remove = menu.addAction(QIcon(QStringLiteral(":/icons/delete.svg")), tr("Delete"));
+    remove->setEnabled(!m_editingLocked);
     connect(remove, &QAction::triggered, this, &DiagramScene::removeSelected);
     menu.exec(event->screenPos());
     event->accept();
@@ -742,7 +768,7 @@ void DiagramScene::contextMenuEvent(QGraphicsSceneContextMenuEvent *event)
 void DiagramScene::mouseDoubleClickEvent(QGraphicsSceneMouseEvent *event)
 {
     finishInlineEdit(true);
-    if (!m_controller) {
+    if (!m_controller || m_editingLocked) {
         QGraphicsScene::mouseDoubleClickEvent(event);
         return;
     }
@@ -866,6 +892,8 @@ DiagramItem *DiagramScene::createCanvasItem(EntityId id)
         item = new ViewObjectItem(*static_cast<const ViewElement *>(element), position);
     }
     item->setFontStyle(m_controller->document().diagram().fontStyle(id));
+    if (!dynamic_cast<RoutedItem *>(item))
+        item->setFlag(QGraphicsItem::ItemIsMovable, !m_editingLocked);
     addItem(item);
     m_items.insert(id, item);
     if (!dynamic_cast<RoutedItem *>(item)) {
@@ -936,13 +964,14 @@ void DiagramScene::updateControlHandle(int handleIndex, EntityId id, int pointIn
         connect(handle, &ControlPointHandle::removeRequested, this, &DiagramScene::removeControlPoint);
     }
     m_controlHandles[handleIndex]->assign(id, pointIndex, role, position);
+    m_controlHandles[handleIndex]->setEnabled(!m_editingLocked);
 }
 
 void DiagramScene::syncControlPoints()
 {
     if (m_bulkClear)
         return;
-    RoutedItem *selected = selectedRoutedItem();
+    RoutedItem *selected = m_editingLocked ? nullptr : selectedRoutedItem();
     for (DiagramItem *item : m_items) {
         if (auto *routed = dynamic_cast<RoutedItem *>(item))
             routed->setControlGuidesVisible(routed == selected && !routed->previewing());
@@ -973,7 +1002,7 @@ void DiagramScene::syncControlPoints()
 
 void DiagramScene::previewControlPoint(EntityId id, int index, const QPointF &position)
 {
-    if (!m_controller)
+    if (!m_controller || m_editingLocked)
         return;
     if (index < 0) {
         auto *item = dynamic_cast<RoutedItem *>(m_items.value(id));
@@ -998,7 +1027,7 @@ void DiagramScene::previewControlPoint(EntityId id, int index, const QPointF &po
 
 void DiagramScene::finishControlPoint(EntityId id, int index, const QPointF &position)
 {
-    if (!m_controller)
+    if (!m_controller || m_editingLocked)
         return;
     auto *item = dynamic_cast<RoutedItem *>(m_items.value(id));
     const DocumentElement *element = m_controller->document().find(id);
@@ -1040,7 +1069,7 @@ void DiagramScene::finishControlPoint(EntityId id, int index, const QPointF &pos
 
 void DiagramScene::removeControlPoint(EntityId id, int index)
 {
-    if (!m_controller)
+    if (!m_controller || m_editingLocked)
         return;
     Route route = m_controller->document().diagram().route(id);
     if (index < 0 || index >= static_cast<int>(route.controlPoints.size()))
@@ -1097,7 +1126,7 @@ bool DiagramScene::eventFilter(QObject *watched, QEvent *event)
 
 void DiagramScene::beginInlineEdit(DiagramItem *item)
 {
-    if (!m_controller)
+    if (!m_controller || m_editingLocked)
         return;
     const DocumentElement *element = item ? m_controller->document().find(item->id()) : nullptr;
     const auto *model = dynamic_cast<const ModelElement *>(element);
@@ -1142,7 +1171,7 @@ void DiagramScene::finishInlineEdit(bool commit)
     }
     QGraphicsProxyWidget *proxy = m_inlineEditor;
     auto *editor = qobject_cast<QLineEdit *>(proxy->widget());
-    if (commit && editor && m_controller) {
+    if (commit && editor && m_controller && !m_editingLocked) {
         if (dynamic_cast<const Comment *>(m_controller->document().find(m_inlineEditId))) {
             m_controller->setCommentContent(m_inlineEditId, editor->text());
         } else if (!m_controller->renameElement(m_inlineEditId, editor->text())) {
@@ -1173,6 +1202,8 @@ void DiagramScene::updateAutomaticRoute(RoutedItem *item)
 
 void DiagramScene::rerouteAll()
 {
+    if (m_editingLocked)
+        return;
     for (DiagramItem *item : m_items) {
         if (auto *routed = dynamic_cast<RoutedItem *>(item))
             updateAutomaticRoute(routed);
@@ -1181,7 +1212,7 @@ void DiagramScene::rerouteAll()
 
 void DiagramScene::toggleSelectedRouteLock()
 {
-    if (!m_controller)
+    if (!m_controller || m_editingLocked)
         return;
     for (QGraphicsItem *item : selectedItems()) {
         if (auto *routed = dynamic_cast<RoutedItem *>(item)) {
@@ -1202,7 +1233,7 @@ void DiagramScene::updateSceneRect()
 
 void DiagramScene::finishMove(EntityId id, const QPointF &position, Qt::KeyboardModifiers modifiers)
 {
-    if (!m_controller)
+    if (!m_controller || m_editingLocked)
         return;
     const QList<QGraphicsItem *> selection = selectedItems();
     if (modifiers & Qt::ControlModifier) {

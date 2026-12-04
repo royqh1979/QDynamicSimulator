@@ -117,9 +117,9 @@ SimulationCompileResult
 └─ diagnostics
 
 SimulationPlan                    自持有展开执行模型的不可变执行描述
-├─ settings / simulationRevision
+├─ settings / compilationRevision
 ├─ ExpandedModel：展开变量、原始 AST 克隆、Dimension 和 LookupDefinition
-├─ constantLiteralVariables：源 Document 中用户原始数字字面量 Variable 的 EntityId 集合
+├─ literalVariables / scalarLiteralVariables：源 Document 普通 Variable 的 Literal 及其无维度标量子集
 ├─ compiledFormulas：模型/Stock 初值/逐元素绑定 AST
 ├─ initializationOrder / evaluationOrder：变量 StateSlot
 ├─ initializationTasks / evaluationTasks：变量求值与 Delay 输入采样固定任务
@@ -148,7 +148,7 @@ SimulationRun                     一次运行的完整不可变记录
 - 对外结果查询统一使用 nameKey：`series(nameKey)`、`arraySeries(nameKey)` 和 `causes(nameKey)`。EntityId 版本及 `RunVariableInfo::id()` 私有化，仅由 SimulationRun 完成运行副本内部映射；SimulationRunner 作为 friend 标记执行边界，不向应用层 Controller 开放 friend。
 - Qt 容器利用写时复制，值拷贝不主动复制数值矩阵；Worker 和跨视图仍共享不可变对象。
 - Plan 和 Run 不进入 Document，也不进入编辑器 ChangeSet。
-- Document 修改后 Plan 必须重新编译；UI 不得让旧 Plan 静默作用于新模型。
+- Document 的非字面量修改必须使旧 Plan 失效；纯数字字面量按 5.2 作为 Run 输入复用 Plan，UI 不得让旧 Plan 静默作用于新结构。
 - 首批运行采用同步调用，Plan 和 Runner 的生命周期由同一调用栈保证。异步 Worker 以共享 const Request 持有完整 Plan，不需要 Document 或 raw reference 随线程存活。
 - Run 完成后不可变，可由 UI 以共享 const 对象读取；运行历史不属于 QDS 模型文件，后续多 Run 持久化另行设计。
 
@@ -164,7 +164,23 @@ SimulationRun                     一次运行的完整不可变记录
 - Plan 为全部可输出模型变量分配固定 StateSlot，保留 `QHash<EntityId,StateSlot>` 仅用于编译绑定和外部身份边界；初始化/运行期顺序、BoundReferenceNode、Stock/Flow 和显式积分 owner 都保存 slot。每个 Run 的当前 DT、下一 DT、RK4 阶段及 NetRateResult 使用同布局连续 Value 容器，读写不再按 EntityId 查询。Release 依赖私有 Plan 的拓扑和失败即停止保证先写后读；Debug 以 initialized + Q_ASSERT 检查该内部不变量。
 - SimulationRun 的标量/数组历史及变量元数据使用与 Plan 相同的 slot 下标，采样直接写入 `histories[slot]`，不另做 EntityId 历史表查询。StateSlot 不进入持久化、跨 Run 身份或公开结果接口；公开查询仍使用 nameKey，并在访问边界定位 slot。
 - EvaluationContext 拥有 ValueArena 和 ExecutionStack，二者随单次 run() 复用，不写回 Plan、不跨 Run/Worker。ValueArena 只保存固定全局阶段区，按 Plan 变量数一次分配。ExecutionStack 只保存内置函数的直接 Value 参数并管理 entrySP，不再保存宏 Frame、ValueSlot 或输出别名；容量溢出明确报错。每次 evaluate 只更新 time、实际 DT、stateBase 和当前 target，每个变量仍清空并重设 scope。绑定 AST 不再需要运行期宏 reader 或名称引用 reader。
-- ArrayValue 以共享 ArrayData 堆句柄在 ExecutionStack、变量状态和 Run 采样间传递；求值参数只读，新结果独立分配，非 const 可变访问在句柄不唯一时克隆。发布到 Run 后不再写入，SimulationRunRequest、SimulationRun 和 Document/Formula 的其它所有权不变；每次模型运行仍重新编译，不使用需要手工失效的全局缓存。
+- ArrayValue 以共享 ArrayData 堆句柄在 ExecutionStack、变量状态和 Run 采样间传递；求值参数只读，新结果独立分配，非 const 可变访问在句柄不唯一时克隆。发布到 Run 后不再写入，SimulationRunRequest、SimulationRun 和 Document/Formula 的其它所有权不变；每次 Run 仍建立独立状态，结构缓存仅在 5.2 的明确键不变时共享，不使用无失效规则的全局可变缓存。
+
+### 5.2 可编辑字面量与 Plan 复用
+
+Lock 本身不改变编译语义；只要结构缓存键不变，字面量编辑在 Lock 前后都可复用 Plan。实现不是让旧 Plan 作用于新模型，而是把纯数字字面量从不可变执行结构中分离为每次 Run 的输入：
+
+- 本方案只覆盖不带维度的普通标量 Variable，其整个公式是一个可选正负号包裹的数字节点；Data、Stock、数组、宏内部变量和特殊模型设置均不进入该通道。统一模型查询为 `Document::isScalarLiteralVariable()`；它不同于通用 Literal 分类，也不包含 Slider 等视图概念。原始变量在展开时保留所在 Document 副本的 EntityId，Plan 内直接复用现有 EntityId→StateSlot 绑定，不需要另建宏来源映射。XML 副本会重新分配 ID，因此 Controller 建立值表时按编译结构不变的 nameKey 读取源 Document 当前值，再写入 Plan 自己的 ID；不得把源 ID 与副本 ID 混用。可编辑字面量不得在优化期折叠成无法更新的固定 AST 值，也不得为了复用 Plan 而新增编译期求值。非字面量公式、结构、名称、端点和数组布局继续固定在 Plan 中。
+- `SimulationRunRequest` 持有 `shared_ptr<const SimulationPlan>` 和本次 Run 的不可变字面量值表；每次 Run 使用新值表和新状态，不能原地修改共享 Plan。Worker 仍不读取 Document。
+- Runner 在任何初始化或求值任务之前，将本次字面量值直接填入 ValueArena Slot；Plan 不为这些字面量生成 CompiledFormula、DAG 节点或初始化/求值任务。输出顺序、Slot、名称/单位和结果元数据仍保留，原始公式文本继续由 Document 保存。这样不存在旧 AST 覆盖新值的问题，也不需要用拓扑任务包装常量写入。字面量当前值和模型修订一并进入 Run 元数据，`scalarLiteralValue(nameKey)` 只读查询历史值，历史 Run 不随当前编辑改变。未显式传值的同步 Runner 从 Plan 保留的源 Literal AST 建立本次值表，只读取数字及正负号，不求值一般表达式；Controller/Worker 总是显式传值。
+
+`INITIAL(X)` 与直接字面量不是同一机制：`INITIAL` 可以在初始时刻对任意表达式求值，并按调用点/数组元素缓存供运行期读取，仍有 CachedValue 状态、初始化依赖和执行任务；直接字面量只是 Run 前已知输入，不需要执行公式或缓存调用点。即使 `INITIAL(1)` 的数值也恒为 1，也不能据此把一般 `INITIAL(X)` 当成字面量删除。
+- DocumentController 分别维护结果修订和编译修订。纯字面量数值变化只使旧结果过期，不增加编译修订；其它现有仿真语义变化继续增加两者。Document reset、设置变化、结构/名称/端点变化和外部数据输入变化使缓存失效。
+- 多次 Run 共享 Plan 只减少编译，不共享积分状态、随机流、取消标记、运行历史或 Worker 代次。
+
+### 5.3 验收边界
+
+同一结构至少验证：修改标量字面量后第二次 Run 不调用完整编译且使用新值；Stock 初值、Euler/RK4 和取消/重置保持正确；非字面量编辑仍重新编译；旧 Run 的值和元数据不变。性能对照同时记录完整编译调用次数和 Run 耗时，不能只以 Lock 状态推断命中缓存。
 
 ## 6. 编译与执行顺序
 
@@ -312,7 +328,7 @@ Runner 的 ExecutionStatus 区分 NotStarted、Running、Completed、Cancelled �
 - 实际步数、保存点数、状态数和结果校验和；
 - 可选峰值内存及结果内存估算。
 
-优化前必须保留正确性校验和与同场景基线。不得通过减少保存点、跳过公式或把失败运行计入吞吐量改善数据。
+优化前必须保留正确性校验和与同场景基线。不得通过减少保存点、跳过公式或把失败运行计入吞吐量改善数据。标量 Literal 的完整编译次数、复用耗时和 Lock/Slider 更新场景见 [Literal 与 Plan 复用 Profile](../profile/literal-plan-reuse.md)。
 
 ## 12. 分阶段实施
 

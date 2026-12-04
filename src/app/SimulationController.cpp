@@ -17,10 +17,11 @@ using namespace qds::core;
 class SimulationRunRequest
 {
 public:
-    SimulationRunRequest(SimulationPlan plan, QString runName,
-        quint64 modelRevision, QVector<RunVariableInfo> variables,
+    SimulationRunRequest(std::shared_ptr<const SimulationPlan> plan, SimulationLiteralValues literalValues,
+        QString runName, quint64 modelRevision, QVector<RunVariableInfo> variables,
         QHash<EntityId, QVector<EntityId>> causes)
         : plan(std::move(plan))
+        , literalValues(std::move(literalValues))
         , runName(std::move(runName))
         , modelRevision(modelRevision)
         , variables(std::move(variables))
@@ -28,7 +29,8 @@ public:
     {
     }
 
-    SimulationPlan plan;
+    std::shared_ptr<const SimulationPlan> plan;
+    SimulationLiteralValues literalValues;
     QString runName;
     quint64 modelRevision = 0;
     QVector<RunVariableInfo> variables;
@@ -36,6 +38,44 @@ public:
 };
 
 namespace {
+
+SimulationLiteralValues currentScalarLiteralValues(const Document &document, const SimulationPlan &plan)
+{
+    SimulationLiteralValues values;
+    for (const EntityId planId : plan.outputOrder()) {
+        if (!plan.isScalarLiteralVariable(planId))
+            continue;
+        const ExpandedVariable *expanded = plan.model().find(planId);
+        const ModelElement *source = expanded ? document.findByName(expanded->nameKey()) : nullptr;
+        if (!source || !document.isScalarLiteralVariable(source->id()))
+            continue;
+        const std::optional<double> value = numericLiteralValue(source->formula());
+        if (value)
+            values.insert(planId, *value);
+    }
+    return values;
+}
+
+QVector<RunVariableInfo> planVariables(const SimulationPlan &plan)
+{
+    QVector<RunVariableInfo> variables;
+    for (const EntityId id : plan.outputOrder()) {
+        const ExpandedVariable *element = plan.model().find(id);
+        if (element) {
+            variables.push_back(RunVariableInfo(id, element->displayName(), element->nameKey(), element->unit(),
+                element->kind(), plan.isLiteralVariable(id)));
+        }
+    }
+    return variables;
+}
+
+QHash<EntityId, QVector<EntityId>> planCauses(const SimulationPlan &plan)
+{
+    QHash<EntityId, QVector<EntityId>> causes;
+    for (const EntityId id : plan.outputOrder())
+        causes.insert(id, directSimulationCauses(plan.model(), plan, id));
+    return causes;
+}
 
 class SimulationWorker : public QObject
 {
@@ -52,7 +92,7 @@ public:
 
     void execute()
     {
-        const SimulationRun result = SimulationRunner(m_request->plan).run([this]() {
+        const SimulationRun result = SimulationRunner(*m_request->plan, m_request->literalValues).run([this]() {
             return m_cancelRequested->load();
         });
         emit finished(std::make_shared<const SimulationRun>(result), m_generation);
@@ -132,42 +172,45 @@ bool SimulationController::start(const QString &runName, bool overwrite, const Q
 
     setStatus(SimulationSessionStatus::Compiling);
     m_lastRunName = name;
-    QString error;
-    const QByteArray xml = qds::io::DocumentFile::toXml(m_documentController->document(), {}, &error);
-    Document copied;
-    qds::io::Workspace ignoredWorkspace;
-    if (xml.isEmpty()
-        || !qds::io::DocumentFile::fromXml(xml, copied, ignoredWorkspace, &error)) {
-        setStatus(SimulationSessionStatus::Failed);
-        emit errorOccurred(error);
-        return false;
-    }
-    auto model = std::make_shared<const Document>(std::move(copied));
-    qds::io::ExternalDataLoadContext externalContext;
-    externalContext.baseDirectory = externalDataBaseDirectory;
-    SimulationCompileResult compiled = qds::io::compileSimulationWithExternalData(*model, externalContext,
-        m_documentController->simulationRevision());
-    if (compiled.cancelled) {
-        setStatus(SimulationSessionStatus::Cancelled);
-        return false;
-    }
-    if (!compiled.plan) {
-        setStatus(SimulationSessionStatus::Failed);
-        emit compilationFailed(compiled.issues);
-        return false;
+    const quint64 compilationRevision = m_documentController->compilationRevision();
+    if (!m_cachedPlan || m_cachedCompilationRevision != compilationRevision) {
+        m_cachedPlan.reset();
+        m_cachedVariables.clear();
+        m_cachedCauses.clear();
+        QString error;
+        const QByteArray xml = qds::io::DocumentFile::toXml(m_documentController->document(), {}, &error);
+        Document copied;
+        qds::io::Workspace ignoredWorkspace;
+        if (xml.isEmpty()
+            || !qds::io::DocumentFile::fromXml(xml, copied, ignoredWorkspace, &error)) {
+            setStatus(SimulationSessionStatus::Failed);
+            emit errorOccurred(error);
+            return false;
+        }
+        auto model = std::make_shared<const Document>(std::move(copied));
+        qds::io::ExternalDataLoadContext externalContext;
+        externalContext.baseDirectory = externalDataBaseDirectory;
+        ++m_compilationCount;
+        SimulationCompileResult compiled = qds::io::compileSimulationWithExternalData(*model, externalContext,
+            compilationRevision);
+        if (compiled.cancelled) {
+            setStatus(SimulationSessionStatus::Cancelled);
+            return false;
+        }
+        if (!compiled.plan) {
+            setStatus(SimulationSessionStatus::Failed);
+            emit compilationFailed(compiled.issues);
+            return false;
+        }
+        m_cachedVariables = planVariables(*compiled.plan);
+        m_cachedCauses = planCauses(*compiled.plan);
+        m_cachedPlan = std::make_shared<const SimulationPlan>(std::move(*compiled.plan));
+        m_cachedCompilationRevision = compilationRevision;
     }
 
-    QVector<RunVariableInfo> variables;
-    QHash<EntityId, QVector<EntityId>> causes;
-    for (EntityId id : compiled.plan->outputOrder()) {
-        const ExpandedVariable *element = compiled.plan->model().find(id);
-        if (element)
-            variables.push_back(RunVariableInfo(id, element->displayName(), element->nameKey(), element->unit(), element->kind(),
-                compiled.plan->isConstantLiteralVariable(id)));
-        causes.insert(id, directSimulationCauses(compiled.plan->model(), *compiled.plan, id));
-    }
-    m_activeRequest = std::make_shared<SimulationRunRequest>(std::move(*compiled.plan), name,
-        m_documentController->simulationRevision(), std::move(variables), std::move(causes));
+    m_activeRequest = std::make_shared<SimulationRunRequest>(m_cachedPlan,
+        currentScalarLiteralValues(m_documentController->document(), *m_cachedPlan), name,
+        m_documentController->simulationRevision(), m_cachedVariables, m_cachedCauses);
     m_cancelRequested = std::make_shared<std::atomic_bool>(false);
     const quint64 generation = ++m_generation;
 
@@ -211,6 +254,11 @@ void SimulationController::reset()
             thread->wait();
     }
     m_activeRequest.reset();
+    m_cachedPlan.reset();
+    m_cachedVariables.clear();
+    m_cachedCauses.clear();
+    m_cachedCompilationRevision = 0;
+    m_compilationCount = 0;
     m_cancelRequested.reset();
     m_lastRun.reset();
     m_lastRunName.clear();

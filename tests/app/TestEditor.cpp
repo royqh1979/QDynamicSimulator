@@ -9,6 +9,7 @@
 #include "ModelPanel.h"
 #include "RecentFiles.h"
 #include "Routing.h"
+#include "ScalarLiteralSlider.h"
 #include "SimulationController.h"
 #include "CausesStripWidget.h"
 #include "RunsCompareModel.h"
@@ -56,6 +57,7 @@
 #include <QScrollBar>
 #include <QSettings>
 #include <QSignalBlocker>
+#include <QSlider>
 #include <QSpinBox>
 #include <QStandardPaths>
 #include <QTemporaryDir>
@@ -232,6 +234,8 @@ private slots:
     void pngExportAndClipboard();
     void workspaceRestore();
     void simulationControls();
+    void lockAndScalarLiteralSlider();
+    void lockDuringSimulation();
     void resultsDock();
     void causesStripGraph();
     void runsCompare();
@@ -3567,6 +3571,148 @@ void TestEditor::simulationControls()
     QVERIFY(scene);
     emit issues->itemDoubleClicked(stockIssue);
     QVERIFY(scene->item(invalidStock)->isSelected());
+}
+
+void TestEditor::lockAndScalarLiteralSlider()
+{
+    MainWindow window;
+    auto *controller = window.findChild<DocumentController *>();
+    auto *scene = window.findChild<DiagramScene *>();
+    auto *lockAction = window.findChild<QAction *>(QStringLiteral("lockAction"));
+    QVERIFY(controller && scene && lockAction);
+    const EntityId literal = controller->createVariable(ElementKind::Variable, QPointF());
+    controller->renameElement(literal, "rate");
+    controller->setEquation(literal, "2");
+    const EntityId array = controller->createVariable(ElementKind::Variable, QPointF(200.0, 0.0));
+    controller->setEquation(array, "1, 2");
+    const EntityId setting = controller->createVariable(ElementKind::Variable, QPointF(400.0, 0.0));
+    controller->renameElement(setting, "NOISE SEED");
+    controller->setEquation(setting, "7");
+    scene->item(literal)->setSelected(true);
+
+    lockAction->trigger();
+    QVERIFY(lockAction->isChecked());
+    QVERIFY(scene->editingLocked());
+    QVERIFY(!(scene->item(literal)->flags() & QGraphicsItem::ItemIsMovable));
+    QVERIFY(!window.findChild<QAction *>(QStringLiteral("newAction"))->isEnabled());
+    QVERIFY(!window.findChild<QAction *>(QStringLiteral("simulationSettingsAction"))->isEnabled());
+    QVERIFY(!window.findChild<QAction *>(QStringLiteral("formulaEditorAction"))->isEnabled());
+    QVERIFY(!window.findChild<QAction *>(QStringLiteral("displayPropertiesAction"))->isEnabled());
+    QVERIFY(!window.findChild<QAction *>(QStringLiteral("undoAction"))->isEnabled());
+    const int commandCount = controller->undoStack().count();
+    QCOMPARE(scene->createElementAt(ElementKind::Variable, QPointF(600.0, 0.0)), EntityId(0));
+    scene->removeSelected();
+    QVERIFY(controller->document().find(literal));
+    QVERIFY(!scene->renameSelected("changed"));
+    QVERIFY(!scene->setSelectedEquation("9"));
+    QCOMPARE(controller->undoStack().count(), commandCount);
+
+    auto *variables = window.findChild<QComboBox *>(QStringLiteral("scalarLiteralVariable"));
+    auto *slider = window.findChild<QSlider *>(QStringLiteral("scalarLiteralSlider"));
+    auto *value = window.findChild<QDoubleSpinBox *>(QStringLiteral("scalarLiteralValue"));
+    auto *minimum = window.findChild<QDoubleSpinBox *>(QStringLiteral("scalarLiteralMinimum"));
+    auto *maximum = window.findChild<QDoubleSpinBox *>(QStringLiteral("scalarLiteralMaximum"));
+    auto *step = window.findChild<QDoubleSpinBox *>(QStringLiteral("scalarLiteralStep"));
+    QVERIFY(variables && slider && value && minimum && maximum && step);
+    QCOMPARE(variables->count(), 1);
+    QCOMPARE(variables->currentData().toULongLong(), static_cast<qulonglong>(literal));
+    QVERIFY(slider->isEnabled() && value->isEnabled());
+    const quint64 compilationRevision = controller->compilationRevision();
+    value->setValue(4.0);
+    QCOMPARE(controller->document().findByName("rate")->equation(), QStringLiteral("4"));
+    minimum->setValue(0.0);
+    maximum->setValue(10.0);
+    step->setValue(0.5);
+    const int beforeDrag = controller->undoStack().count();
+    emit slider->sliderPressed();
+    slider->setValue(7000);
+    slider->setValue(8000);
+    emit slider->sliderReleased();
+    QCOMPARE(controller->document().findByName("rate")->equation(), QStringLiteral("8"));
+    QCOMPARE(controller->undoStack().count(), beforeDrag + 1);
+    QCOMPARE(controller->compilationRevision(), compilationRevision);
+    QVERIFY(scene->editingLocked());
+
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const QString path = directory.filePath(QStringLiteral("locked.qds"));
+    QVERIFY(window.saveFile(path));
+    Document restored;
+    qds::io::Workspace workspace;
+    QString error;
+    QVERIFY2(qds::io::DocumentFile::open(path, restored, workspace, &error), qPrintable(error));
+    QCOMPARE(restored.findByName("rate")->equation(), QStringLiteral("8"));
+
+    lockAction->trigger();
+    QVERIFY(!scene->editingLocked());
+    QVERIFY(scene->item(literal)->flags() & QGraphicsItem::ItemIsMovable);
+    QAction *undoAction = window.findChild<QAction *>(QStringLiteral("undoAction"));
+    QVERIFY(undoAction && undoAction->isEnabled());
+    undoAction->trigger();
+    QCOMPARE(controller->document().findByName("rate")->equation(), QStringLiteral("4"));
+    lockAction->trigger();
+    window.findChild<QAction *>(QStringLiteral("graphAction"))->trigger();
+    QVERIFY(scene->editingLocked());
+    for (int index = 0; index < 10; ++index)
+        lockAction->trigger();
+    QVERIFY(scene->editingLocked());
+    lockAction->trigger();
+    QVERIFY(!scene->editingLocked());
+}
+
+void TestEditor::lockDuringSimulation()
+{
+    MainWindow window;
+    auto *controller = window.findChild<DocumentController *>();
+    auto *simulation = window.findChild<SimulationController *>();
+    auto *scene = window.findChild<DiagramScene *>();
+    auto *lockAction = window.findChild<QAction *>(QStringLiteral("lockAction"));
+    QVERIFY(controller && simulation && scene && lockAction);
+    const EntityId rate = controller->createVariable(ElementKind::Variable, QPointF());
+    controller->renameElement(rate, "rate");
+    controller->setEquation(rate, "3");
+    const EntityId output = controller->createVariable(ElementKind::Variable, QPointF(200.0, 0.0));
+    controller->renameElement(output, "output");
+    controller->setEquation(output, "rate * 2");
+    QVERIFY(controller->setSimulationSettings({0.0, 10000000.0, 1.0, 1.0}));
+    auto *runName = window.findChild<QComboBox *>(QStringLiteral("runNameCombo"));
+    runName->setCurrentText(QStringLiteral("long"));
+    window.findChild<QAction *>(QStringLiteral("runAction"))->trigger();
+    QTRY_VERIFY(simulation->isBusy());
+    QTest::qWait(20);
+    QVERIFY(scene->editingLocked());
+    QVERIFY(lockAction->isChecked());
+    QVERIFY(!lockAction->isEnabled());
+    lockAction->setChecked(false);
+    QVERIFY(lockAction->isChecked());
+
+    auto *maximum = window.findChild<QDoubleSpinBox *>(QStringLiteral("scalarLiteralMaximum"));
+    auto *value = window.findChild<QDoubleSpinBox *>(QStringLiteral("scalarLiteralValue"));
+    QVERIFY(maximum && value && value->isEnabled());
+    maximum->setValue(10.0);
+    value->setValue(8.0);
+    QCOMPARE(controller->document().findByName("rate")->equation(), QStringLiteral("8"));
+    window.findChild<QAction *>(QStringLiteral("cancelAction"))->trigger();
+    QTRY_COMPARE(simulation->status(), SimulationSessionStatus::Cancelled);
+    QTRY_VERIFY(!simulation->isBusy());
+    QVERIFY(scene->editingLocked());
+    QVERIFY(lockAction->isEnabled());
+    QVERIFY(simulation->lastRun());
+    const QVector<double> activeValues = simulation->lastRun()->series("output");
+    QVERIFY(!activeValues.isEmpty());
+    for (const double sample : activeValues)
+        QCOMPARE(sample, 6.0);
+
+    QVERIFY(controller->setSimulationSettings({0.0, 2.0, 1.0, 1.0}));
+    runName->setCurrentText(QStringLiteral("next"));
+    window.findChild<QAction *>(QStringLiteral("runAction"))->trigger();
+    QTRY_COMPARE(simulation->status(), SimulationSessionStatus::Completed);
+    QTRY_VERIFY(!simulation->isBusy());
+    QCOMPARE(simulation->lastRun()->series("output"), (QVector<double> {16.0, 16.0, 16.0}));
+    QCOMPARE(activeValues, QVector<double>(activeValues.size(), 6.0));
+    QVERIFY(scene->editingLocked());
+    lockAction->trigger();
+    QVERIFY(!scene->editingLocked());
 }
 
 void TestEditor::resultsDock()

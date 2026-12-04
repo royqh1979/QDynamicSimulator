@@ -5,6 +5,7 @@
 #include "DocumentController.h"
 #include "ElementPropertyDialogs.h"
 #include "ModelPanel.h"
+#include "ScalarLiteralSlider.h"
 #include "SimulationController.h"
 #include "SimulationResultsWidget.h"
 #include "SimulationSettingsDialog.h"
@@ -94,6 +95,12 @@ MainWindow::MainWindow(QWidget *parent)
     connect(&m_controller->undoStack(), &QUndoStack::cleanChanged, this, [this](bool clean) {
         setDirty(!clean);
     });
+    connect(&m_controller->undoStack(), &QUndoStack::canUndoChanged, this, [this](bool) {
+        updateEditingControls();
+    });
+    connect(&m_controller->undoStack(), &QUndoStack::canRedoChanged, this, [this](bool) {
+        updateEditingControls();
+    });
     connect(m_controller, &DocumentController::documentChanged, this, &MainWindow::refreshValidation);
     connect(m_simulation, &SimulationController::statusChanged, this,
         [this](SimulationSessionStatus status) {
@@ -109,7 +116,9 @@ MainWindow::MainWindow(QWidget *parent)
             }
             statusBar()->showMessage(text, 5000);
         });
-    connect(m_simulation, &SimulationController::busyChanged, this, [this](bool) {
+    connect(m_simulation, &SimulationController::busyChanged, this, [this](bool busy) {
+        if (busy)
+            setEditingLocked(true);
         updateSimulationControls();
     });
     connect(m_simulation, &SimulationController::runTerminated, this,
@@ -165,6 +174,10 @@ MainWindow::MainWindow(QWidget *parent)
 
 MainWindow::~MainWindow()
 {
+    if (m_controller) {
+        disconnect(&m_controller->undoStack(), nullptr, this, nullptr);
+        disconnect(m_controller, nullptr, this, nullptr);
+    }
     if (m_simulation) {
         disconnect(m_simulation, nullptr, this, nullptr);
         m_simulation->reset();
@@ -173,6 +186,8 @@ MainWindow::~MainWindow()
 
 bool MainWindow::openFile(const QString &fileName)
 {
+    if (m_editingLocked)
+        return false;
     qds::core::Document document;
     qds::io::Workspace workspace;
     QString error;
@@ -208,13 +223,13 @@ void MainWindow::closeEvent(QCloseEvent *event)
 
 void MainWindow::dragEnterEvent(QDragEnterEvent *event)
 {
-    if (isDocumentFileDrop(event->mimeData()))
+    if (!m_editingLocked && isDocumentFileDrop(event->mimeData()))
         event->acceptProposedAction();
 }
 
 void MainWindow::dropEvent(QDropEvent *event)
 {
-    if (!isDocumentFileDrop(event->mimeData()))
+    if (m_editingLocked || !isDocumentFileDrop(event->mimeData()))
         return;
     if (maybeSave())
         openFile(event->mimeData()->urls().front().toLocalFile());
@@ -229,6 +244,8 @@ QAction *MainWindow::addToolAction(QActionGroup *toolGroup, QMenu *editMenu, QTo
     toolGroup->addAction(action);
     editMenu->addAction(action);
     editToolBar->addAction(action);
+    if (tool != DiagramScene::Tool::Select)
+        m_creationToolActions.push_back(action);
     connect(action, &QAction::triggered, this, [this, tool]() {
         setTool(tool);
     });
@@ -242,6 +259,7 @@ void MainWindow::addAlignAction(QMenu *editMenu, const QString &text, Qt::Alignm
         m_scene->alignSelected(alignment);
     });
     editMenu->addAction(action);
+    m_editingActions.push_back(action);
 }
 
 void MainWindow::addViewAction(QMenu *viewMenu, const QString &text, const QKeySequence &shortcut,
@@ -260,6 +278,7 @@ void MainWindow::addRouteMode(QMenu *routeMenu, const QString &text, qds::core::
         m_scene->setSelectedRouteMode(mode);
     });
     routeMenu->addAction(action);
+    m_editingActions.push_back(action);
 }
 
 void MainWindow::createActions()
@@ -274,12 +293,14 @@ void MainWindow::createActions()
     connect(newAction, &QAction::triggered, this, &MainWindow::newFile);
     fileMenu->addAction(newAction);
     fileToolBar->addAction(newAction);
+    m_editingActions.push_back(newAction);
 
     QAction *openAction = new QAction(actionIcon("open"), tr("&Open..."), this);
     openAction->setShortcut(QKeySequence::Open);
     connect(openAction, &QAction::triggered, this, &MainWindow::open);
     fileMenu->addAction(openAction);
     fileToolBar->addAction(openAction);
+    m_editingActions.push_back(openAction);
     m_recentMenu = fileMenu->addMenu(actionIcon("open"), tr("Recent files"));
 
     QAction *saveAction = new QAction(actionIcon("save"), tr("&Save"), this);
@@ -318,9 +339,11 @@ void MainWindow::createActions()
     QToolBar *editToolBar = addToolBar(tr("Edit"));
     editToolBar->setObjectName(QStringLiteral("editToolBar"));
     QAction *undoAction = m_controller->undoStack().createUndoAction(this, tr("&Undo"));
+    undoAction->setObjectName(QStringLiteral("undoAction"));
     undoAction->setIcon(actionIcon("undo"));
     undoAction->setShortcut(QKeySequence::Undo);
     QAction *redoAction = m_controller->undoStack().createRedoAction(this, tr("&Redo"));
+    redoAction->setObjectName(QStringLiteral("redoAction"));
     redoAction->setIcon(actionIcon("redo"));
     redoAction->setShortcut(QKeySequence::Redo);
     editMenu->addAction(undoAction);
@@ -328,6 +351,8 @@ void MainWindow::createActions()
     editMenu->addSeparator();
     editToolBar->addAction(undoAction);
     editToolBar->addAction(redoAction);
+    m_undoAction = undoAction;
+    m_redoAction = redoAction;
     editToolBar->addSeparator();
     QActionGroup *toolGroup = new QActionGroup(this);
 
@@ -349,10 +374,12 @@ void MainWindow::createActions()
     formulaAction->setObjectName(QStringLiteral("formulaEditorAction"));
     formulaAction->setEnabled(false);
     editMenu->addAction(formulaAction);
+    m_editingActions.push_back(formulaAction);
     QAction *displayAction = new QAction(tr("Display properties..."), this);
     displayAction->setObjectName(QStringLiteral("displayPropertiesAction"));
     displayAction->setEnabled(false);
     editMenu->addAction(displayAction);
+    m_editingActions.push_back(displayAction);
     connect(formulaAction, &QAction::triggered, this, [this]() {
         if (const qds::core::ModelElement *element = m_scene->selectedModelElement())
             editFormula(element->id());
@@ -364,9 +391,10 @@ void MainWindow::createActions()
     });
     connect(m_scene, &QGraphicsScene::selectionChanged, this, [this, formulaAction, displayAction]() {
         const qds::core::ModelElement *element = m_scene->selectedModelElement();
-        formulaAction->setEnabled(element != nullptr);
+        formulaAction->setEnabled(!m_editingLocked && element != nullptr);
         const QVector<qds::core::EntityId> selection = m_scene->selectedElementIds();
-        displayAction->setEnabled(selection.size() == 1 && !dynamic_cast<RoutedItem *>(m_scene->item(selection.front())));
+        displayAction->setEnabled(!m_editingLocked && selection.size() == 1
+            && !dynamic_cast<RoutedItem *>(m_scene->item(selection.front())));
     });
 
     editToolBar->addSeparator();
@@ -376,6 +404,7 @@ void MainWindow::createActions()
     editMenu->addSeparator();
     editMenu->addAction(deleteAction);
     editToolBar->addAction(deleteAction);
+    m_editingActions.push_back(deleteAction);
 
     QAction *selectAllAction = new QAction(actionIcon("select-all"), tr("Select all"), this);
     selectAllAction->setShortcut(QKeySequence::SelectAll);
@@ -408,10 +437,12 @@ void MainWindow::createActions()
         m_scene->removeSelected();
     });
     editMenu->addAction(cutAction);
+    m_editingActions.push_back(cutAction);
     QAction *pasteAction = new QAction(actionIcon("paste"), tr("Paste"), this);
     pasteAction->setShortcut(QKeySequence::Paste);
     connect(pasteAction, &QAction::triggered, this, pasteSelection);
     editMenu->addAction(pasteAction);
+    m_editingActions.push_back(pasteAction);
     QAction *duplicateAction = new QAction(actionIcon("duplicate"), tr("Duplicate"), this);
     duplicateAction->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_D));
     connect(duplicateAction, &QAction::triggered, this, [this, copySelection, pasteSelection]() {
@@ -419,6 +450,7 @@ void MainWindow::createActions()
         pasteSelection();
     });
     editMenu->addAction(duplicateAction);
+    m_editingActions.push_back(duplicateAction);
 
     addAlignAction(editMenu, tr("Align left"), Qt::AlignLeft, "align-left");
     addAlignAction(editMenu, tr("Align horizontal centers"), Qt::AlignHCenter, "align-hcenter");
@@ -432,11 +464,13 @@ void MainWindow::createActions()
         m_scene->distributeSelected(true);
     });
     editMenu->addAction(distributeHorizontal);
+    m_editingActions.push_back(distributeHorizontal);
     QAction *distributeVertical = new QAction(actionIcon("distribute-vertical"), tr("Distribute vertically"), this);
     connect(distributeVertical, &QAction::triggered, this, [this]() {
         m_scene->distributeSelected(false);
     });
     editMenu->addAction(distributeVertical);
+    m_editingActions.push_back(distributeVertical);
 
     QMenu *simulationMenu = menuBar()->addMenu(tr("&Simulation"));
     QToolBar *simulationToolBar = addToolBar(tr("Simulation"));
@@ -478,7 +512,12 @@ void MainWindow::createActions()
     });
     m_simulationSettingsAction = new QAction(actionIcon("simulation-settings"), tr("Simulation settings"), this);
     m_simulationSettingsAction->setObjectName(QStringLiteral("simulationSettingsAction"));
-    for (QAction *action : {m_runAction, m_cancelAction, graphAction, causesStripAction, runsCompareAction, tableAction, m_simulationSettingsAction}) {
+    m_lockAction = new QAction(actionIcon("route-lock"), tr("Lock model"), this);
+    m_lockAction->setObjectName(QStringLiteral("lockAction"));
+    m_lockAction->setCheckable(true);
+    connect(m_lockAction, &QAction::toggled, this, &MainWindow::setEditingLocked);
+    for (QAction *action : {m_runAction, m_cancelAction, graphAction, causesStripAction, runsCompareAction, tableAction,
+             m_simulationSettingsAction, m_lockAction}) {
         simulationMenu->addAction(action);
         simulationToolBar->addAction(action);
     }
@@ -513,12 +552,15 @@ void MainWindow::createActions()
     QAction *resetRoute = new QAction(actionIcon("route-reset"), tr("Reset automatic route"), this);
     connect(resetRoute, &QAction::triggered, m_scene, &DiagramScene::resetSelectedRoute);
     routeMenu->addAction(resetRoute);
+    m_editingActions.push_back(resetRoute);
     QAction *toggleLock = new QAction(actionIcon("route-lock"), tr("Lock/unlock route"), this);
     connect(toggleLock, &QAction::triggered, m_scene, &DiagramScene::toggleSelectedRouteLock);
     routeMenu->addAction(toggleLock);
+    m_editingActions.push_back(toggleLock);
     QAction *rerouteAll = new QAction(actionIcon("route-reroute"), tr("Reroute all"), this);
     connect(rerouteAll, &QAction::triggered, m_scene, &DiagramScene::rerouteAll);
     routeMenu->addAction(rerouteAll);
+    m_editingActions.push_back(rerouteAll);
 }
 
 void MainWindow::createDockWidgets()
@@ -535,6 +577,11 @@ void MainWindow::createDockWidgets()
             m_view->centerOn(item);
         }
     });
+
+    QDockWidget *constantsDock = new QDockWidget(tr("Constants"), this);
+    constantsDock->setObjectName(QStringLiteral("constantsDock"));
+    constantsDock->setWidget(new ScalarLiteralSlider(m_controller, constantsDock));
+    addDockWidget(Qt::RightDockWidgetArea, constantsDock);
 
     QDockWidget *issuesDock = new QDockWidget(tr("Model validation"), this);
     issuesDock->setObjectName(QStringLiteral("issuesDock"));
@@ -581,6 +628,8 @@ void MainWindow::createDockWidgets()
 
 void MainWindow::editFormula(qds::core::EntityId id)
 {
+    if (m_editingLocked)
+        return;
     if (!dynamic_cast<const qds::core::ModelElement *>(m_controller->document().find(id)))
         return;
     FormulaEditorDialog dialog(m_controller, id, this);
@@ -589,6 +638,8 @@ void MainWindow::editFormula(qds::core::EntityId id)
 
 void MainWindow::editDisplayProperties(qds::core::EntityId id)
 {
+    if (m_editingLocked)
+        return;
     if (!m_controller->document().find(id) || dynamic_cast<RoutedItem *>(m_scene->item(id)))
         return;
     DisplayPropertiesDialog dialog(m_controller, id, this);
@@ -683,6 +734,8 @@ void MainWindow::showSimulationResults(SimulationResultView view)
 
 void MainWindow::openSimulationSettings()
 {
+    if (m_editingLocked)
+        return;
     SimulationSettingsDialog dialog(m_controller->document().simulationSettings(), this);
     if (dialog.exec() == QDialog::Accepted)
         m_controller->setSimulationSettings(dialog.settings());
@@ -695,6 +748,47 @@ void MainWindow::updateSimulationControls()
         m_runAction->setEnabled(!busy);
     if (m_cancelAction)
         m_cancelAction->setEnabled(busy);
+    updateEditingControls();
+}
+
+void MainWindow::setEditingLocked(bool locked)
+{
+    if (!locked && m_simulation->isBusy()) {
+        updateEditingControls();
+        return;
+    }
+    m_editingLocked = locked;
+    m_scene->setEditingLocked(locked);
+    updateEditingControls();
+}
+
+void MainWindow::updateEditingControls()
+{
+    for (QAction *action : m_editingActions)
+        action->setEnabled(!m_editingLocked);
+    for (QAction *action : m_creationToolActions)
+        action->setEnabled(!m_editingLocked);
+    if (m_undoAction)
+        m_undoAction->setEnabled(!m_editingLocked && m_controller->undoStack().canUndo());
+    if (m_redoAction)
+        m_redoAction->setEnabled(!m_editingLocked && m_controller->undoStack().canRedo());
+    if (m_simulationSettingsAction)
+        m_simulationSettingsAction->setEnabled(!m_editingLocked);
+    if (m_recentMenu)
+        m_recentMenu->setEnabled(!m_editingLocked && !m_recentFiles.files().isEmpty());
+    if (QAction *formula = findChild<QAction *>(QStringLiteral("formulaEditorAction")))
+        formula->setEnabled(!m_editingLocked && m_scene->selectedModelElement() != nullptr);
+    const QVector<qds::core::EntityId> selection = m_scene->selectedElementIds();
+    if (QAction *display = findChild<QAction *>(QStringLiteral("displayPropertiesAction"))) {
+        display->setEnabled(!m_editingLocked && selection.size() == 1
+            && !dynamic_cast<RoutedItem *>(m_scene->item(selection.front())));
+    }
+    if (m_lockAction) {
+        const QSignalBlocker blocker(m_lockAction);
+        m_lockAction->setChecked(m_editingLocked);
+        m_lockAction->setText(m_editingLocked ? tr("Unlock model") : tr("Lock model"));
+        m_lockAction->setEnabled(!m_simulation->isBusy());
+    }
 }
 
 void MainWindow::updateRunNameChoices()
@@ -736,6 +830,8 @@ void MainWindow::showCompilationIssues(const QVector<qds::core::ModelIssue> &iss
 
 void MainWindow::newFile()
 {
+    if (m_editingLocked)
+        return;
     if (!maybeSave())
         return;
     m_controller->replaceDocument(qds::core::Document());
@@ -883,6 +979,8 @@ void MainWindow::setDirty(bool dirty)
 
 void MainWindow::setTool(DiagramScene::Tool tool)
 {
+    if (m_editingLocked && tool != DiagramScene::Tool::Select)
+        return;
     m_scene->setTool(tool);
     m_view->setDragMode(tool == DiagramScene::Tool::Select ? QGraphicsView::RubberBandDrag : QGraphicsView::NoDrag);
     switch (tool) {
@@ -924,7 +1022,7 @@ void MainWindow::updateRecentFiles()
         });
         m_recentMenu->addAction(action);
     }
-    m_recentMenu->setEnabled(!m_recentFiles.files().isEmpty());
+    m_recentMenu->setEnabled(!m_editingLocked && !m_recentFiles.files().isEmpty());
     QSettings settings;
     settings.setValue(QStringLiteral("recentFiles"), m_recentFiles.files());
 }
@@ -948,6 +1046,8 @@ void MainWindow::autoSave()
 
 void MainWindow::offerRecovery()
 {
+    if (m_editingLocked)
+        return;
     const QString path = recoveryFileName();
     if (!QFile::exists(path))
         return;

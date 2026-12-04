@@ -202,7 +202,7 @@ private:
             m_dependencies[owner].insert(model->id());
             return true;
         }
-        if (model->kind() == ElementKind::Variable && m_document.isConstantLiteralVariable(model->id()))
+        if (model->kind() == ElementKind::Variable && m_document.isLiteralVariable(model->id()))
             return true;
         addIssue(owner, "Data equations can only reference Data and numeric constants: " + model->displayName(),
             "invalid-data-reference", reference.span());
@@ -307,7 +307,7 @@ private:
         if (found != m_constants.constEnd())
             return *found;
         const auto *element = dynamic_cast<const ModelElement *>(m_document.find(id));
-        if (!element || !m_document.isConstantLiteralVariable(id))
+        if (!element || !m_document.isLiteralVariable(id))
             return std::nullopt;
         const EvaluationContext context;
         const EvaluationResult value = evaluateFormula(element->formula().root(), context);

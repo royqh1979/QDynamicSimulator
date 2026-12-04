@@ -46,7 +46,7 @@ void RunsCompareModel::setRuns(const QVector<SimulationRun> &loadedRuns)
         QMap<QString, QString> units;
         for (const SimulationRun *run : {&older, &newer}) {
             for (const RunVariableInfo &variable : run->variables()) {
-                if (!variable.isConstant())
+                if (!variable.isLiteral())
                     continue;
                 displayNames.insert(variable.nameKey(), variable.displayName());
                 units.insert(variable.nameKey(), variable.unit());

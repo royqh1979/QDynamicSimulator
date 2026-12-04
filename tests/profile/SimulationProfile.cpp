@@ -520,6 +520,61 @@ int main(int argc, char **argv)
                << QString::number(elapsedNs / double(count * evaluations), 'f', 3) << ','
                << QString::number(checksum / count, 'g', 17) << '\n';
     }
+    Document literalDocument;
+    const EntityId literalInitial = literalDocument.createVariable(ElementKind::Variable);
+    const EntityId literalRate = literalDocument.createVariable(ElementKind::Variable);
+    const EntityId literalStock = literalDocument.createVariable(ElementKind::Stock);
+    const EntityId literalCloud = literalDocument.createCloud();
+    const EntityId literalFlow = literalDocument.createFlow(literalCloud, literalStock);
+    literalDocument.rename(literalInitial, "start_value");
+    literalDocument.rename(literalRate, "rate");
+    literalDocument.rename(literalStock, "stock");
+    literalDocument.setEquation(literalInitial, "2");
+    literalDocument.setEquation(literalRate, "3");
+    literalDocument.setInitialEquation(literalStock, "start_value");
+    literalDocument.setEquation(literalFlow, "rate");
+    literalDocument.setSimulationSettings({0.0, 2.0, 1.0, 1.0});
+    timer.restart();
+    int literalFullCount = 0;
+    double literalFullChecksum = 0.0;
+    for (int index = 0; index < count; ++index) {
+        literalDocument.setEquation(literalRate, QString::number(3 + index % 2));
+        const QByteArray xml = qds::io::DocumentFile::toXml(literalDocument, {}, &error);
+        Document copied;
+        qds::io::Workspace copiedWorkspace;
+        const SimulationCompileResult literalCompiled = xml.isEmpty() ? SimulationCompileResult {}
+            : (qds::io::DocumentFile::fromXml(xml, copied, copiedWorkspace, &error)
+                ? compileSimulation(copied) : SimulationCompileResult {});
+        if (!literalCompiled.plan) {
+            for (const ModelIssue &issue : literalCompiled.issues)
+                QTextStream(stderr) << issue.code << ':' << issue.message << '\n';
+            return 38;
+        }
+        const SimulationRun run = SimulationRunner(*literalCompiled.plan).run();
+        if (run.status() != SimulationRunStatus::Completed)
+            return 39;
+        literalFullChecksum += run.series("stock").back();
+        ++literalFullCount;
+    }
+    const qint64 literalFullNs = timer.nsecsElapsed();
+    const SimulationCompileResult literalReusedPlan = compileSimulation(literalDocument);
+    if (!literalReusedPlan.plan)
+        return 40;
+    timer.restart();
+    int literalReuseCount = 0;
+    double literalReuseChecksum = 0.0;
+    for (int index = 0; index < count; ++index) {
+        const SimulationLiteralValues values {{literalInitial, 2.0}, {literalRate, 3.0 + index % 2}};
+        const SimulationRun run = SimulationRunner(*literalReusedPlan.plan, values).run();
+        if (run.status() != SimulationRunStatus::Completed)
+            return 41;
+        literalReuseChecksum += run.series("stock").back();
+        ++literalReuseCount;
+    }
+    const qint64 literalReuseNs = timer.nsecsElapsed();
+    if (literalFullChecksum != literalReuseChecksum)
+        return 42;
+
     output << "operation,count,total_ms,per_operation_us\n";
     output << "settings_validate," << validationCount << ',' << validationNs / 1.0e6 << ','
            << validationNs / 1000.0 / validationCount << "\n";
@@ -582,5 +637,13 @@ int main(int argc, char **argv)
            << randomRunNs / 1000.0 / (randomRunCount * steps * 5) << "\n";
     output << "simulation_random_checksum," << randomChecksum << ",\n";
     output << "simulation_random_checksum_per_run," << randomExpected << ",\n";
+    output << "simulation_literal_full_cycle," << literalFullCount << ',' << literalFullNs / 1.0e6 << ','
+           << literalFullNs / 1000.0 / literalFullCount << "\n";
+    output << "simulation_literal_full_compilations," << literalFullCount << ",\n";
+    output << "simulation_literal_full_checksum," << literalFullChecksum << ",\n";
+    output << "simulation_literal_reused_cycle," << literalReuseCount << ',' << literalReuseNs / 1.0e6 << ','
+           << literalReuseNs / 1000.0 / literalReuseCount << "\n";
+    output << "simulation_literal_reused_compilations,1,\n";
+    output << "simulation_literal_reused_checksum," << literalReuseChecksum << ",\n";
     return 0;
 }

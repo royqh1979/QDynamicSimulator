@@ -177,7 +177,7 @@ void SimulationResultsWidget::refreshWorkbench()
     QSet<QString> seenNames;
     for (const SimulationRun &candidate : m_controller->runs()) {
         for (const RunVariableInfo &variable : candidate.variables()) {
-            if (!variable.isConstant() && !seenNames.contains(variable.nameKey())) {
+            if (!variable.isLiteral() && !seenNames.contains(variable.nameKey())) {
                 seenNames.insert(variable.nameKey());
                 availableVariables.push_back(variable);
             }

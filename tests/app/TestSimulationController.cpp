@@ -18,6 +18,7 @@
 #include <QtTest>
 
 #include <algorithm>
+#include <limits>
 #include <utility>
 
 using namespace qds::core;
@@ -59,6 +60,7 @@ private slots:
     void settingsDialog();
     void settingsUndoRedo();
     void namedRunsAndOverwrite();
+    void scalarLiteralPlanReuse();
     void revisionsAndReset();
     void compilationFailure();
     void externalData();
@@ -110,16 +112,20 @@ void TestSimulationController::settingsUndoRedo()
     QVERIFY(document.setSimulationSettings(custom));
     QCOMPARE(document.document().simulationSettings(), custom);
     QCOMPARE(document.simulationRevision(), quint64(1));
+    QCOMPARE(document.compilationRevision(), quint64(1));
     document.undoStack().undo();
     QCOMPARE(document.document().simulationSettings(), original);
     QCOMPARE(document.simulationRevision(), quint64(2));
+    QCOMPARE(document.compilationRevision(), quint64(2));
     document.undoStack().redo();
     QCOMPARE(document.document().simulationSettings(), custom);
     QCOMPARE(document.simulationRevision(), quint64(3));
+    QCOMPARE(document.compilationRevision(), quint64(3));
     const int commands = document.undoStack().count();
     QVERIFY(!document.setSimulationSettings({0.0, 1.0, 0.0, 0.0}));
     QCOMPARE(document.document().simulationSettings(), custom);
     QCOMPARE(document.simulationRevision(), quint64(3));
+    QCOMPARE(document.compilationRevision(), quint64(3));
     QCOMPARE(document.undoStack().count(), commands);
 }
 
@@ -167,6 +173,73 @@ void TestSimulationController::namedRunsAndOverwrite()
     QVERIFY(controller.isRunLoaded(replaced->id()));
     QVERIFY(!equilibrium.series("stock").isEmpty());
     QCOMPARE(equilibrium.series("stock"), (QVector<double> {0.0, 1.0, 2.0}));
+}
+
+void TestSimulationController::scalarLiteralPlanReuse()
+{
+    Document model;
+    const EntityId initial = model.createVariable(ElementKind::Variable);
+    const EntityId rate = model.createVariable(ElementKind::Variable);
+    const EntityId stock = model.createVariable(ElementKind::Stock);
+    const EntityId cloud = model.createCloud();
+    const EntityId flow = model.createFlow(cloud, stock);
+    model.rename(initial, "start_value");
+    model.rename(rate, "rate");
+    model.rename(stock, "stock");
+    model.setEquation(initial, "2");
+    model.setEquation(rate, "3");
+    model.setInitialEquation(stock, "start_value");
+    model.setEquation(flow, "rate");
+    model.setSimulationSettings({0.0, 2.0, 1.0, 1.0});
+    DocumentController document;
+    document.replaceDocument(std::move(model));
+    const quint64 originalCompilationRevision = document.compilationRevision();
+    const quint64 originalSimulationRevision = document.simulationRevision();
+    SimulationController controller(&document);
+
+    QVERIFY(controller.start("first"));
+    waitCompleted(controller);
+    QCOMPARE(controller.compilationCount(), quint64(1));
+    const SimulationRun original = controller.runs().front();
+    QCOMPARE(original.series("stock"), (QVector<double> {2.0, 5.0, 8.0}));
+    QVERIFY(controller.start("repeat"));
+    waitCompleted(controller);
+    QCOMPARE(controller.compilationCount(), quint64(1));
+
+    QVERIFY(document.setScalarLiteralValue(initial, 3.0));
+    QVERIFY(document.setScalarLiteralValue(rate, 4.0));
+    QCOMPARE(document.compilationRevision(), originalCompilationRevision);
+    QCOMPARE(document.simulationRevision(), originalSimulationRevision + 2);
+    QVERIFY(controller.isOutdated(original));
+    QVERIFY(!document.setScalarLiteralValue(stock, 10.0));
+    QVERIFY(!document.setScalarLiteralValue(rate, std::numeric_limits<double>::infinity()));
+    QVERIFY(controller.start("changed"));
+    waitCompleted(controller);
+    QCOMPARE(controller.compilationCount(), quint64(1));
+    const SimulationRun changed = controller.runs().front();
+    QCOMPARE(changed.series("stock"), (QVector<double> {3.0, 7.0, 11.0}));
+    QCOMPARE(changed.scalarLiteralValue("rate").value_or(0.0), 4.0);
+    QCOMPARE(original.series("stock"), (QVector<double> {2.0, 5.0, 8.0}));
+    QCOMPARE(original.scalarLiteralValue("rate").value_or(0.0), 3.0);
+    document.undoStack().undo();
+    QCOMPARE(document.compilationRevision(), originalCompilationRevision);
+    QCOMPARE(document.document().findByName("rate")->equation(), QStringLiteral("3"));
+    document.undoStack().redo();
+    QCOMPARE(document.compilationRevision(), originalCompilationRevision);
+    QCOMPARE(document.document().findByName("rate")->equation(), QStringLiteral("4"));
+
+    document.setEquation(flow, "rate * 2");
+    QCOMPARE(document.compilationRevision(), originalCompilationRevision + 1);
+    QVERIFY(controller.start("structural"));
+    waitCompleted(controller);
+    QCOMPARE(controller.compilationCount(), quint64(2));
+    QCOMPARE(controller.lastRun()->series("stock"), (QVector<double> {3.0, 11.0, 19.0}));
+    document.undoStack().undo();
+    QCOMPARE(document.compilationRevision(), originalCompilationRevision + 2);
+    QVERIFY(controller.start("undone"));
+    waitCompleted(controller);
+    QCOMPARE(controller.compilationCount(), quint64(3));
+    QCOMPARE(controller.lastRun()->series("stock"), changed.series("stock"));
 }
 
 void TestSimulationController::revisionsAndReset()

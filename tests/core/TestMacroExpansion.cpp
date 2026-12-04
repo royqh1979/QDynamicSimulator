@@ -356,19 +356,19 @@ void TestMacroExpansion::constantMetadataUsesOnlySourceLiterals()
     const SimulationCompileResult compiled = compileSimulation(document);
     QVERIFY2(compiled.plan, compiled.issues.isEmpty() ? "Compilation failed"
         : qPrintable(compiled.issues.front().message));
-    QVERIFY(compiled.plan->isConstantLiteralVariable(literal));
+    QVERIFY(compiled.plan->isLiteralVariable(literal));
     for (const EntityId id : {expression, reference, main, macroOutput})
-        QVERIFY(!compiled.plan->isConstantLiteralVariable(id));
+        QVERIFY(!compiled.plan->isLiteralVariable(id));
     for (const ExpandedVariable &variable : compiled.plan->model().variables()) {
         if (!document.find(variable.id()))
-            QVERIFY(!compiled.plan->isConstantLiteralVariable(variable.id()));
+            QVERIFY(!compiled.plan->isLiteralVariable(variable.id()));
     }
 
     const SimulationRun run = SimulationRunner(*compiled.plan).run();
     QCOMPARE(run.status(), SimulationRunStatus::Completed);
     for (const RunVariableInfo &variable : run.variables()) {
         const bool expected = variable.nameKey() == QStringLiteral("literal");
-        QCOMPARE(variable.isConstant(), expected);
+        QCOMPARE(variable.isLiteral(), expected);
     }
 }
 
