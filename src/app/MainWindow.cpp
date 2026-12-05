@@ -572,16 +572,6 @@ void MainWindow::createActions()
     m_editingActions.push_back(rerouteAll);
 }
 
-void MainWindow::addLockContextAction(QMenu &menu)
-{
-    QAction *action = menu.addAction(actionIcon("route-lock"), m_editingLocked ? tr("Unlock model") : tr("Lock model"));
-    action->setObjectName(QStringLiteral("lockContextAction"));
-    action->setCheckable(true);
-    action->setChecked(m_editingLocked);
-    action->setEnabled(!m_simulation->isBusy());
-    connect(action, &QAction::toggled, this, &MainWindow::setEditingLocked);
-}
-
 void MainWindow::createDockWidgets()
 {
     QDockWidget *modelDock = new QDockWidget(tr("Model"), this);
@@ -658,14 +648,6 @@ void MainWindow::createDockWidgets()
             m_resultsDock->hide();
         }
     });
-    for (QDockWidget *dock : findChildren<QDockWidget *>()) {
-        dock->setContextMenuPolicy(Qt::CustomContextMenu);
-        connect(dock, &QWidget::customContextMenuRequested, this, [this, dock](const QPoint &position) {
-            QMenu menu(dock);
-            addLockContextAction(menu);
-            menu.exec(dock->mapToGlobal(position));
-        });
-    }
     refreshValidation();
 }
 

@@ -11,6 +11,7 @@ target_compile_definitions(test-app PRIVATE
     QDS_MOVE_UNDO_QDS_PATH="${CMAKE_SOURCE_DIR}/tests/data/move-undo.qds"
     QDS_ZH_CN_TS_PATH="${CMAKE_SOURCE_DIR}/translations/qds_zh_CN.ts"
     QDS_TEACUP_MDL_PATH="${CMAKE_SOURCE_DIR}/3rdparty/test-models/samples/teacup/teacup.mdl"
+    QDS_WFINV_MDL_PATH="${CMAKE_SOURCE_DIR}/tests/data/wfinv.mdl"
 )
 qds_configure_test_target(test-app)
 qds_add_suite_test(editor-commands test-app TestEditor)

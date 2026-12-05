@@ -255,7 +255,7 @@ QGraphicsObject
 - RoutedItem 通过统一 `updateLayout()` 声明旧/新几何失效；端点预览状态虽然不修改 Route，也必须在写入 `m_previewEndpoint/m_previewPosition` **之前**调用 `prepareGeometryChange()`，再更新状态并调用 `update()`，禁止先改状态再由 updateLayout 查询旧轮廓。boundingRect 必须联合 `geometryPath().boundingRect()` 与 `controlPointRect()`，并覆盖阀门、文字和辅助线，确保远离曲线实际控制点的手柄也纳入失效区域。创建连接与端点拖动使用不同预览对象，取消、重连和文档重置时按各自生命周期清理，避免残影。
 - 根据文档变化刷新显示缓存。
 
-子类只实现真正不同的外形、端口和交互。VariableItem 对普通 Variable 使用默认无边框矩形，Stock 保留矩形边框，不再提供椭圆或 Constant/Data 专用外观；普通 Variable 的半宽从默认 45 起按当前字体完整名称自动扩展，选中时使用 1px 细虚线边框，与 Stock 的实线选择区分。
+子类只实现真正不同的外形、端口和交互。VariableItem 对普通 Variable 使用默认无边框矩形，Stock 保留矩形边框，不再提供椭圆或 Constant/Data 专用外观；普通 Variable 按当前字体完整名称和文本高度各增加 4px 内边距，不再保留固定最小半宽或额外高度，选中时使用 1px 细虚线边框，与 Stock 的实线选择区分。Item 的 shape、labelRect、连接边界和包围矩形统一从同一 bodyRect 派生。
 
 不采用“DiagramItem 包含一个 QGraphicsItem 属性”的适配方式，因为这仍需转发场景坐标、选择、事件、绘制、所有权和变换，没有实际收益。
 
@@ -285,7 +285,7 @@ Connector 的端点合法性由 Document 聚合层统一校验，create、restor
 
 画布连接工具与端点句柄共用 `connectionEndpointAt()` 命中规则：按场景叠放顺序选择普通实体或 FlowItem，排除 ArrowItem 和控制句柄；普通实体拖动仍使用独立的 `nodeAt()`，不因 Flow 可连接而改变 RoutedItem 的选择/框选行为。命中只产生候选 EntityId，具体组合仍交由 Document 校验，Cloud、Comment→Comment、重复连接等非法操作不会创建命令。橡皮线和路径布局都以端点的 `center()` 为参考，因此 Flow 作为源或目标时使用阀门中心而不是 Item 的 `pos()`。
 
-连接创建和端点重连拖动期间，Scene 用独立 `m_endpointTarget` 跟踪当前命中项。DiagramItem 的 endpoint-target 状态与 `isSelected()` 无关：选中保持蓝色实线，命中提示使用橙色虚线，Flow 的管线和阀门采用同一提示。未选中的 Flow 与其它实体共用 `EntityOutlineColor`，不再使用接近选中蓝的独立默认色，因此蓝色只表达选中或编辑状态。Cloud 的权威 `cloudOutline()` 统一按 0.4 缩放，绘制、命中、边界交点和 `boundingRect()` 均由缩放后的路径派生，不保留旧尺寸命中区域。命中变化只调用 Item `update()`，不修改选择集合或 Document；移到空白、切换目标、释放、右键/工具切换取消及文档重置时清除。`DiagramPalette.h` 集中保存选中、命中、实体、路径、文字、句柄和画布颜色常量，后续引入参数化主题时只替换这一入口，不在各绘制函数散布颜色字面值。
+连接创建和端点重连拖动期间，Scene 用独立 `m_endpointTarget` 跟踪当前命中项。DiagramItem 的 endpoint-target 状态与 `isSelected()` 无关：选中保持蓝色（普通 Variable 为细虚线，其它实体按各自实线样式），命中提示使用橙色虚线，Flow 的管线和阀门采用同一提示。未选中的 Flow 与其它实体共用 `EntityOutlineColor`，不再使用接近选中蓝的独立默认色，因此蓝色只表达选中或编辑状态。Cloud 的权威 `cloudOutline()` 统一按 0.4 缩放，绘制、命中、边界交点和 `boundingRect()` 均由缩放后的路径派生，不保留旧尺寸命中区域。命中变化只调用 Item `update()`，不修改选择集合或 Document；移到空白、切换目标、释放、右键/工具切换取消及文档重置时清除。`DiagramPalette.h` 集中保存选中、命中、实体、路径、文字、句柄和画布颜色常量，后续引入参数化主题时只替换这一入口，不在各绘制函数散布颜色字面值。
 
 ### 4.2.1 Flow 实体与路径
 
@@ -460,22 +460,25 @@ DiagramScene 按 ChangeNotification 增量更新 Item
 
 核心不直接调用 Qt 信号或依赖 Qt UI，Qt 侧 DocumentController 在修改成功后发出变化通知：
 
+ChangeNotification 当前接口如下：
+
 ```cpp
 struct ChangeNotification {
-    std::vector<EntityId> added;
-    std::vector<EntityId> updated;
-    std::vector<EntityId> removed;
+    QVector<EntityId> added;
+    QVector<EntityId> updated;
+    QVector<EntityId> diagramUpdated;
+    QVector<EntityId> removed;
     bool documentReset = false;
 };
 ```
 
-上述字段只表示通知的逻辑内容。正式接口在发布前允许受控组装，发布后只提供 const 访问，不允许 Scene 或其它接收方修改通知。
+上述字段只表示通知的逻辑内容。正式接口在发布前允许受控组装，发布后只提供 const 访问，不允许 Scene 或其它接收方修改通知。`updated` 保留已有对象任意模型或显示属性变化的完整语义；`diagramUpdated` 是它的子集，由 Controller 根据 ChangeRecord 的 before/after 统一分类。只有 `kind`、`displayName`、`content`、`flowEndpoints`、`from/to`、`position`、`route`、`font` 的变化进入画布子集；公式、单位、SimulationRange 和 Data 等纯模型变化不得触发 Item 刷新。后续新增画布投影时必须先扩展这一权威分类，不能由 Scene 自行猜测。
 
 `DiagramScene::apply(ChangeNotification)` 不再按对象类别使用平行通道：
 
 1. 按 removed 中由 Document 计算的依赖顺序删除图元：先控制句柄和 RoutedItem，后端点图元；每项只通过统一 Scene 索引查找。
 2. added 先按“非路由对象→Flow→Connector”排序，再调用 Document::find(id) 创建图元；不能依赖 unordered_map 或通知原始顺序，因为 Flow 端点图元必须先存在，Connector 又可能以 Flow 为端点。
-3. 对 updated 调用 Document::find(id) 并刷新已有图元。
+3. 对 diagramUpdated 调用 Document::find(id) 并刷新已有图元；没有 added/removed/diagramUpdated 的纯模型更新直接返回，不刷新障碍、路径、控制句柄或 Slider 代理。
 4. 按依赖顺序刷新受影响端口和路径：先更新直接连接移动对象的 Flow，再更新直接连接移动对象或这些 Flow 的 Arrow，最后同步控制句柄。不能只刷新直接连接移动对象的 Arrow，否则 Stock→Flow→Arrow 链上的 Arrow 会使用旧阀门中心。
 
 打开文件或整体替换模型时使用 `documentReset` 并完整重建 Scene；普通编辑不做全场景重建。

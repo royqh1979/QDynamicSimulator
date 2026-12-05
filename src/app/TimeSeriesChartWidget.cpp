@@ -2,8 +2,8 @@
 
 #include <core/MissingValue.h>
 #include <QChart>
+#include <QGraphicsLayout>
 #include <QLineSeries>
-#include <QLegendMarker>
 #include <QMouseEvent>
 #include <QValueAxis>
 #include <QWheelEvent>
@@ -22,6 +22,9 @@ TimeSeriesChartWidget::TimeSeriesChartWidget(QWidget *parent)
     setChart(m_chart);
     setRenderHint(QPainter::Antialiasing);
     setRubberBand(QChartView::NoRubberBand);
+    m_chart->setMargins(QMargins(2, 2, 2, 2));
+    m_chart->layout()->setContentsMargins(0, 0, 0, 0);
+    m_chart->legend()->setVisible(false);
     setRuns({}, {});
 }
 
@@ -33,7 +36,7 @@ void TimeSeriesChartWidget::setRuns(const QVector<SimulationRun> &runs, const QS
         m_chart->removeAxis(axis);
         delete axis;
     }
-    m_chart->legend()->setVisible(true);
+    m_chart->legend()->setVisible(false);
     m_hasRange = false;
     m_chart->setTitle(nameKey.isEmpty() ? tr("No variable selected") : nameKey);
 
@@ -78,13 +81,9 @@ void TimeSeriesChartWidget::setRuns(const QVector<SimulationRun> &runs, const QS
             continue;
         auto *series = new QLineSeries(m_chart);
         series->setName(run.name());
+        series->setProperty("runId", QVariant::fromValue<qulonglong>(run.id()));
         series->append(points);
         m_chart->addSeries(series);
-        for (QLegendMarker *marker : m_chart->legend()->markers(series)) {
-            connect(marker, &QLegendMarker::clicked, series, [series]() {
-                series->setVisible(!series->isVisible());
-            });
-        }
     }
 
     if (!hasSamples) {

@@ -14,6 +14,7 @@ class DocumentController;
 class QGraphicsLineItem;
 class QGraphicsProxyWidget;
 class QImage;
+class QMenu;
 class ScalarLiteralSlider;
 
 class DiagramScene : public QGraphicsScene
@@ -107,6 +108,7 @@ private:
     void createCreationPreview();
     void updateCreationPreview(const QPointF &position);
     void clearCreationPreview();
+    void addEditingLockAction(QMenu &menu);
     void syncLiteralEditor();
 
     QPointer<DocumentController> m_controller;

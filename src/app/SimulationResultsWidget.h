@@ -33,6 +33,7 @@ public:
 private:
     void refreshRuns();
     void refreshWorkbench();
+    void refreshRunColors();
     void refreshCauses(const QVector<SimulationRun> &loadedRuns, const QString &rootNameKey);
     std::optional<SimulationRun> currentRun() const;
 
@@ -42,6 +43,7 @@ private:
     QListWidget *m_datasetsList;
     QLabel *m_runStatusLabel;
     SimulationTableModel *m_tableModel;
+    QLabel *m_tableTitle;
     TimeSeriesChartWidget *m_chart;
     CausesStripWidget *m_causesStrip;
     RunsCompareModel *m_runsCompareModel;
