@@ -16,8 +16,8 @@ ConstantsTable::ConstantsTable(DocumentController *controller, QWidget *parent)
     setObjectName(QStringLiteral("constantsTable"));
     setColumnCount(2);
     setHorizontalHeaderLabels({tr("Name"), tr("Value")});
-    horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
-    horizontalHeader()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
+    horizontalHeader()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
+    horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
     verticalHeader()->hide();
     setSelectionBehavior(QAbstractItemView::SelectRows);
     setSelectionMode(QAbstractItemView::SingleSelection);

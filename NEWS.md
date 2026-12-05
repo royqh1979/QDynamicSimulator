@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Variable 随完整名称自动加宽，选中时使用细虚线边框；画布 Slider 手柄加宽并与对应元素水平居中，Constants 表格名称列按内容、数值列自动伸展。
 - Constants Dock 改为名称/当前值表格；Lock 时画布选中 Scalar Literal 下方显示 Slider，公式编辑器新增 Simulation range 页维护 min/max/step，范围支持撤销、QDS 和 MDL 往返。
 - Variable 图标改为 `[V]`、Stock 图标改为矩形内 `S`；普通 Variable 使用默认无边框矩形，Flow 名称区域支持直接点选。常量与范围数值不再显示无意义尾随零。
 - 修复重启后运行结果 Dock 被隐藏的问题；关闭时先保存布局再清空仿真会话，启动时恢复用户保存的可见状态和右侧停靠位置，无保存布局时仍默认隐藏。

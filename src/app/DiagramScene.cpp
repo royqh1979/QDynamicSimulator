@@ -254,7 +254,7 @@ void DiagramScene::syncLiteralEditor()
         addItem(m_literalEditor);
     }
     m_literalSlider->selectVariable(item->id());
-    m_literalEditor->setPos(item->pos() + QPointF(-70.0, 40.0));
+    m_literalEditor->setPos(item->pos() - QPointF(m_literalEditor->size().width() / 2.0, -40.0));
     m_literalEditor->show();
 }
 

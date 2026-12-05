@@ -39,6 +39,8 @@ ScalarLiteralSlider::ScalarLiteralSlider(DocumentController *controller, QWidget
     m_maximum->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
     m_value->setAlignment(Qt::AlignCenter);
     m_slider->setRange(0, 10000);
+    m_slider->setStyleSheet(QStringLiteral(
+        "QSlider::groove:horizontal { height: 4px; } QSlider::handle:horizontal { width: 24px; }"));
 
     auto *values = new QHBoxLayout;
     values->addWidget(m_minimum);

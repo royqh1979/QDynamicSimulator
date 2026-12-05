@@ -255,7 +255,7 @@ QGraphicsObject
 - RoutedItem 通过统一 `updateLayout()` 声明旧/新几何失效；端点预览状态虽然不修改 Route，也必须在写入 `m_previewEndpoint/m_previewPosition` **之前**调用 `prepareGeometryChange()`，再更新状态并调用 `update()`，禁止先改状态再由 updateLayout 查询旧轮廓。boundingRect 必须联合 `geometryPath().boundingRect()` 与 `controlPointRect()`，并覆盖阀门、文字和辅助线，确保远离曲线实际控制点的手柄也纳入失效区域。创建连接与端点拖动使用不同预览对象，取消、重连和文档重置时按各自生命周期清理，避免残影。
 - 根据文档变化刷新显示缓存。
 
-子类只实现真正不同的外形、端口和交互。VariableItem 对普通 Variable 使用默认无边框矩形，Stock 保留矩形边框，不再提供椭圆或 Constant/Data 专用外观；选中时以选择色描边提供反馈。
+子类只实现真正不同的外形、端口和交互。VariableItem 对普通 Variable 使用默认无边框矩形，Stock 保留矩形边框，不再提供椭圆或 Constant/Data 专用外观；普通 Variable 的半宽从默认 45 起按当前字体完整名称自动扩展，选中时使用 1px 细虚线边框，与 Stock 的实线选择区分。
 
 不采用“DiagramItem 包含一个 QGraphicsItem 属性”的适配方式，因为这仍需转发场景坐标、选择、事件、绘制、所有权和变换，没有实际收益。
 

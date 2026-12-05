@@ -1070,7 +1070,7 @@
         <translation type="vanished">步长</translation>
     </message>
     <message>
-        <location filename="../src/app/ScalarLiteralSlider.cpp" line="125"/>
+        <location filename="../src/app/ScalarLiteralSlider.cpp" line="127"/>
         <source>Adjust scalar literal</source>
         <translation>调整标量字面量</translation>
     </message>

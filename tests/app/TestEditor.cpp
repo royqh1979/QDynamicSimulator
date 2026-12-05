@@ -41,6 +41,7 @@
 #include <QGraphicsLineItem>
 #include <QGraphicsProxyWidget>
 #include <QGraphicsSceneContextMenuEvent>
+#include <QHeaderView>
 #include <QGraphicsSceneMouseEvent>
 #include <QImageReader>
 #include <QLabel>
@@ -97,14 +98,20 @@ public:
     }
 };
 
-QWidget *literalEditorWidget(QGraphicsScene &scene)
+QGraphicsProxyWidget *literalEditorProxy(QGraphicsScene &scene)
 {
     for (QGraphicsItem *item : scene.items()) {
         auto *proxy = qgraphicsitem_cast<QGraphicsProxyWidget *>(item);
         if (proxy && proxy->widget() && proxy->widget()->objectName() == QStringLiteral("scalarLiteralSliderWidget"))
-            return proxy->widget();
+            return proxy;
     }
     return nullptr;
+}
+
+QWidget *literalEditorWidget(QGraphicsScene &scene)
+{
+    QGraphicsProxyWidget *proxy = literalEditorProxy(scene);
+    return proxy ? proxy->widget() : nullptr;
 }
 
 DiagramItem *creationPreviewItem(QGraphicsScene &scene)
@@ -1341,16 +1348,39 @@ void TestEditor::variableRectangleAndFlowLabelHit()
     auto *variableItem = dynamic_cast<VariableItem *>(scene.item(variable));
     auto *flowItem = dynamic_cast<FlowItem *>(scene.item(flow));
     QVERIFY(variableItem && flowItem);
+    const double expectedHalfWidth = std::max(45.0,
+        QFontMetricsF(variableItem->labelFont()).horizontalAdvance(QStringLiteral("Variable1")) / 2.0 + 10.0);
     QPainterPath rectangle;
-    rectangle.addRect(QRectF(-45.0, -25.0, 90.0, 50.0));
-    QCOMPARE(variableItem->shape(), rectangle);
-    QCOMPARE(variableItem->boundaryPointToward(QPointF(100.0, 0.0)), QPointF(45.0, 0.0));
+    rectangle.addRect(QRectF(-expectedHalfWidth, -25.0, expectedHalfWidth * 2.0, 50.0));
+    QVERIFY2(variableItem->shape().boundingRect() == rectangle.boundingRect(),
+        qPrintable(QString::number(variableItem->shape().boundingRect().width())));
+    QCOMPARE(variableItem->boundaryPointToward(QPointF(100.0, 0.0)), QPointF(expectedHalfWidth, 0.0));
     const QPointF labelCenter = flowItem->labelRect().center();
     QVERIFY(flowItem->shape().contains(labelCenter));
+    controller.renameElement(variable, "A much longer variable name");
+    QVERIFY(variableItem->shape().boundingRect().width() > 90.0);
+    QCOMPARE(variableItem->boundaryPointToward(QPointF(100.0, 0.0)).x(),
+        variableItem->shape().boundingRect().width() / 2.0);
+    variableItem->setSelected(true);
     DiagramView view(&scene);
     view.resize(800, 600);
     view.show();
     QVERIFY(QTest::qWaitForWindowExposed(&view));
+    view.centerOn(variableItem);
+    const QRect border = view.mapFromScene(variableItem->shape().boundingRect()).boundingRect();
+    QApplication::processEvents();
+    const QImage selectedImage = viewportImage(view);
+    int transitions = 0;
+    for (int y = border.top() - 1; y <= border.top() + 1; ++y) {
+        bool previous = false;
+        for (int x = border.left(); x <= border.right(); ++x) {
+            const bool selected = selectedImage.pixelColor(x, y) != diagram_palette::CanvasBackgroundColor;
+            transitions += selected != previous ? 1 : 0;
+            previous = selected;
+        }
+    }
+    QVERIFY(transitions > 2);
+    scene.clearSelection();
     QTest::mouseClick(view.viewport(), Qt::LeftButton, Qt::NoModifier, view.mapFromScene(labelCenter));
     QVERIFY(flowItem->isSelected());
 }
@@ -2269,7 +2299,15 @@ void TestEditor::endpointTargetHighlight()
     QTest::qWait(20);
     const QImage selected = view.grab().toImage();
     QCOMPARE(itemColorCount(selected, view, firstItem, diagram_palette::EndpointTargetColor), 0);
-    QVERIFY(itemColorCount(selected, view, firstItem, diagram_palette::SelectionColor) > 0);
+    const QRect border = view.mapFromScene(firstItem->shape().boundingRect()).boundingRect();
+    int selectionTintCount = 0;
+    for (int y = border.top() - 1; y <= border.top() + 1; ++y) {
+        for (int x = border.left(); x <= border.right(); ++x) {
+            const QColor color = selected.pixelColor(x, y);
+            selectionTintCount += color.blue() > color.red() && color.green() > color.red() ? 1 : 0;
+        }
+    }
+    QVERIFY(selectionTintCount > 0);
 }
 
 void TestEditor::flowEndpointPreviewValidation()
@@ -3787,6 +3825,12 @@ void TestEditor::lockAndScalarLiteralSlider()
     QCOMPARE(variables->rowCount(), 1);
     QCOMPARE(variables->currentItem()->data(Qt::UserRole).toULongLong(), static_cast<qulonglong>(literal));
     QVERIFY(slider->isEnabled());
+    QVERIFY(slider->styleSheet().contains(QStringLiteral("width: 24px")));
+    QGraphicsProxyWidget *literalProxy = literalEditorProxy(*scene);
+    QVERIFY(literalProxy);
+    QCOMPARE(literalProxy->pos().x() + literalProxy->size().width() / 2.0, scene->item(literal)->pos().x());
+    QCOMPARE(variables->horizontalHeader()->sectionResizeMode(0), QHeaderView::ResizeToContents);
+    QCOMPARE(variables->horizontalHeader()->sectionResizeMode(1), QHeaderView::Stretch);
     const quint64 compilationRevision = controller->compilationRevision();
     value->setValue(4.0);
     QCOMPARE(controller->document().findByName("rate")->equation(), QStringLiteral("4"));
