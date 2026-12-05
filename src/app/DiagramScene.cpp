@@ -239,7 +239,9 @@ void DiagramScene::setEditingLocked(bool locked)
 void DiagramScene::syncLiteralEditor()
 {
     auto *item = dynamic_cast<VariableItem *>(selectedItems().value(0));
-    const bool show = m_editingLocked && item && m_controller
+    const ModelElement *element = item && m_controller
+        ? dynamic_cast<const ModelElement *>(m_controller->document().find(item->id())) : nullptr;
+    const bool show = m_editingLocked && element && element->simulationRange()
         && m_controller->document().isScalarLiteralVariable(item->id());
     if (!show) {
         if (m_literalEditor)
@@ -254,7 +256,8 @@ void DiagramScene::syncLiteralEditor()
         addItem(m_literalEditor);
     }
     m_literalSlider->selectVariable(item->id());
-    m_literalEditor->setPos(item->pos() - QPointF(m_literalEditor->size().width() / 2.0, -40.0));
+    m_literalEditor->setPos(item->pos() + QPointF(-m_literalEditor->size().width() / 2.0,
+        item->shape().boundingRect().bottom() + 4.0));
     m_literalEditor->show();
 }
 
@@ -721,11 +724,28 @@ void DiagramScene::mouseReleaseEvent(QGraphicsSceneMouseEvent *event)
     }
 }
 
+void DiagramScene::addEditingLockAction(QMenu &menu)
+{
+    QAction *action = menu.addAction(QIcon(QStringLiteral(":/icons/route-lock.svg")),
+        m_editingLocked ? tr("Unlock model") : tr("Lock model"));
+    action->setObjectName(QStringLiteral("lockContextAction"));
+    action->setCheckable(true);
+    action->setChecked(m_editingLocked);
+    connect(action, &QAction::toggled, this, &DiagramScene::editingLockRequested);
+}
+
 void DiagramScene::contextMenuEvent(QGraphicsSceneContextMenuEvent *event)
 {
     auto *item = dynamic_cast<DiagramItem *>(itemAt(event->scenePos(), QTransform()));
-    if (!m_controller || !item || isRouteTool(m_tool)) {
+    if (!m_controller || (item && isRouteTool(m_tool))) {
         QGraphicsScene::contextMenuEvent(event);
+        return;
+    }
+    if (!item) {
+        QMenu menu;
+        addEditingLockAction(menu);
+        menu.exec(event->screenPos());
+        event->accept();
         return;
     }
 
@@ -795,12 +815,7 @@ void DiagramScene::contextMenuEvent(QGraphicsSceneContextMenuEvent *event)
     remove->setEnabled(!m_editingLocked);
     connect(remove, &QAction::triggered, this, &DiagramScene::removeSelected);
     menu.addSeparator();
-    QAction *editLock = menu.addAction(QIcon(QStringLiteral(":/icons/route-lock.svg")),
-        m_editingLocked ? tr("Unlock model") : tr("Lock model"));
-    editLock->setObjectName(QStringLiteral("lockContextAction"));
-    editLock->setCheckable(true);
-    editLock->setChecked(m_editingLocked);
-    connect(editLock, &QAction::toggled, this, &DiagramScene::editingLockRequested);
+    addEditingLockAction(menu);
     menu.exec(event->screenPos());
     event->accept();
 }
@@ -870,6 +885,8 @@ void DiagramScene::applyChangeNotification(const ChangeNotification &notificatio
         syncLiteralEditor();
         return;
     }
+    if (notification.added.isEmpty() && notification.removed.isEmpty() && notification.diagramUpdated.isEmpty())
+        return;
 
     for (EntityId id : notification.removed) {
         if (id == m_inlineEditId)
@@ -879,7 +896,7 @@ void DiagramScene::applyChangeNotification(const ChangeNotification &notificatio
         delete item;
     }
     createCanvasItems(notification.added);
-    for (EntityId id : notification.updated) {
+    for (EntityId id : notification.diagramUpdated) {
         DiagramItem *item = m_items.value(id);
         const DocumentElement *element = m_controller->document().find(id);
         if (!item || !element)
@@ -907,7 +924,6 @@ void DiagramScene::applyChangeNotification(const ChangeNotification &notificatio
     }
     syncControlPoints();
     updateSceneRect();
-    syncLiteralEditor();
 }
 
 DiagramItem *DiagramScene::createCanvasItem(EntityId id)

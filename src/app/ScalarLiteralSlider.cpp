@@ -75,9 +75,13 @@ void ScalarLiteralSlider::selectVariable(EntityId id)
 
 void ScalarLiteralSlider::refresh(const ChangeNotification &notification)
 {
-    if (notification.documentReset)
+    if (notification.documentReset) {
         m_id = 0;
-    loadVariable();
+        loadVariable();
+        return;
+    }
+    if (notification.updated.contains(m_id) || notification.removed.contains(m_id))
+        loadVariable();
 }
 
 void ScalarLiteralSlider::loadVariable()
@@ -86,12 +90,11 @@ void ScalarLiteralSlider::loadVariable()
         ? dynamic_cast<const ModelElement *>(m_controller->document().find(m_id)) : nullptr;
     const std::optional<double> literal = element && m_controller->document().isScalarLiteralVariable(m_id)
         ? numericLiteralValue(element->formula()) : std::nullopt;
-    if (!literal) {
+    if (!literal || !element->simulationRange()) {
         hide();
         return;
     }
-    const double span = std::max(1.0, std::abs(*literal));
-    m_range = element->simulationRange().value_or(SimulationRange {*literal - span, *literal + span, span / 100.0});
+    m_range = *element->simulationRange();
     m_minimum->setText(displayNumber(m_range.minimum));
     m_maximum->setText(displayNumber(m_range.maximum));
     m_value->setText(displayNumber(*literal));
@@ -114,6 +117,8 @@ void ScalarLiteralSlider::sliderChanged(int position)
 
 void ScalarLiteralSlider::updateSlider(double value)
 {
+    if (m_slider->isSliderDown())
+        return;
     const double fraction = m_range.maximum > m_range.minimum
         ? (value - m_range.minimum) / (m_range.maximum - m_range.minimum) : 0.0;
     const QSignalBlocker blocker(m_slider);

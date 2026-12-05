@@ -15,7 +15,8 @@ CausesStripWidget::CausesStripWidget(QWidget *parent)
     m_scrollArea->setObjectName(QStringLiteral("causesStripScrollArea"));
     m_scrollArea->setWidgetResizable(true);
     m_scrollArea->setWidget(m_container);
-    m_layout->setContentsMargins(4, 4, 4, 4);
+    m_layout->setContentsMargins(2, 2, 2, 2);
+    m_layout->setSpacing(2);
     auto *layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->addWidget(m_scrollArea);

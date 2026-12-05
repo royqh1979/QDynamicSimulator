@@ -63,7 +63,7 @@ public:
     void refresh(const qds::core::ModelElement &variable, const QPointF &position);
 
 private:
-    double halfWidth() const;
+    QRectF bodyRect() const;
 
     qds::core::EntityId m_id;
     QString m_name;

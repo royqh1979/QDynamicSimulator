@@ -54,7 +54,6 @@ private:
         void (DiagramView::*method)(), const char *iconName);
     void addRouteMode(QMenu *routeMenu, const QString &text, qds::core::RouteMode mode, const char *iconName);
     void createDockWidgets();
-    void addLockContextAction(QMenu &menu);
     void editFormula(qds::core::EntityId id);
     void editDisplayProperties(qds::core::EntityId id);
     void restoreWindowLayout();

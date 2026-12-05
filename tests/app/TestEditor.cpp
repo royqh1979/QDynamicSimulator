@@ -48,7 +48,6 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QLineSeries>
-#include <QLegendMarker>
 #include <QMenu>
 #include <QMenuBar>
 #include <QMessageBox>
@@ -65,6 +64,8 @@
 #include <QSlider>
 #include <QSpinBox>
 #include <QStandardPaths>
+#include <QStyle>
+#include <QStyleOption>
 #include <QTemporaryDir>
 #include <QTimer>
 #include <QToolBar>
@@ -112,6 +113,21 @@ QWidget *literalEditorWidget(QGraphicsScene &scene)
 {
     QGraphicsProxyWidget *proxy = literalEditorProxy(scene);
     return proxy ? proxy->widget() : nullptr;
+}
+
+QRect sliderHandleRect(QSlider *slider)
+{
+    QStyleOptionSlider option;
+    option.initFrom(slider);
+    option.minimum = slider->minimum();
+    option.maximum = slider->maximum();
+    option.orientation = slider->orientation();
+    option.singleStep = slider->singleStep();
+    option.pageStep = slider->pageStep();
+    option.sliderPosition = slider->sliderPosition();
+    option.sliderValue = slider->value();
+    option.subControls = QStyle::SC_SliderGroove | QStyle::SC_SliderHandle;
+    return slider->style()->subControlRect(QStyle::CC_Slider, &option, QStyle::SC_SliderHandle, slider);
 }
 
 DiagramItem *creationPreviewItem(QGraphicsScene &scene)
@@ -191,6 +207,7 @@ private slots:
     void createUndoRedo();
     void dataVariableProjection();
     void renameAndEquationUndo();
+    void diagramChangeNotifications();
     void inlineRenameUndoRedo();
     void flowAndCommentInlineEditing();
     void namesAllowSpaces();
@@ -259,6 +276,7 @@ private slots:
     void workspaceRestore();
     void simulationControls();
     void lockAndScalarLiteralSlider();
+    void wfinvLiteralSliderDrag();
     void lockDuringSimulation();
     void stockDiagnosticPresentation();
     void resultsDock();
@@ -324,6 +342,65 @@ void TestEditor::renameAndEquationUndo()
     controller.undoStack().redo();
     QCOMPARE(dynamic_cast<const Stock *>(controller.document().find(id))->initialEquation(), QString("100"));
     QVERIFY(!controller.renameElement(id, QString()));
+}
+
+void TestEditor::diagramChangeNotifications()
+{
+    DocumentController controller;
+    DiagramScene scene(&controller);
+    const EntityId variable = controller.createVariable(ElementKind::Variable, QPointF());
+    controller.setEquation(variable, "2");
+    const EntityId firstStock = controller.createVariable(ElementKind::Stock, QPointF(200.0, 0.0));
+    const EntityId secondStock = controller.createVariable(ElementKind::Stock, QPointF(400.0, 0.0));
+    const EntityId cloud = controller.createCloud(QPointF(0.0, 200.0));
+    const EntityId flow = controller.createFlow(firstStock, cloud);
+    const EntityId connector = controller.createConnector(variable, firstStock);
+    const EntityId comment = controller.createComment("before", QPointF(0.0, 400.0));
+    ChangeNotification last;
+    connect(&controller, &DocumentController::documentChanged, this, [&last](const ChangeNotification &notification) {
+        last = notification;
+    });
+    QSignalSpy sceneChanged(&scene, &QGraphicsScene::changed);
+
+    controller.setEquation(variable, "3");
+    QCOMPARE(last.updated, QVector<EntityId> {variable});
+    QVERIFY(last.diagramUpdated.isEmpty());
+    QCOMPARE(sceneChanged.count(), 0);
+    controller.undoStack().undo();
+    QCOMPARE(last.updated, QVector<EntityId> {variable});
+    QVERIFY(last.diagramUpdated.isEmpty());
+    controller.undoStack().redo();
+    QCOMPARE(last.updated, QVector<EntityId> {variable});
+    QVERIFY(last.diagramUpdated.isEmpty());
+
+    QVERIFY(controller.setSimulationRange(variable, SimulationRange {0.0, 10.0, 1.0}));
+    QCOMPARE(last.updated, QVector<EntityId> {variable});
+    QVERIFY(last.diagramUpdated.isEmpty());
+    controller.renameElement(variable, "renamed");
+    QCOMPARE(last.updated, QVector<EntityId> {variable});
+    QCOMPARE(last.diagramUpdated, QVector<EntityId> {variable});
+    QCOMPARE(dynamic_cast<VariableItem *>(scene.item(variable))->name(), QStringLiteral("renamed"));
+    controller.undoStack().undo();
+    QCOMPARE(last.diagramUpdated, QVector<EntityId> {variable});
+    controller.undoStack().redo();
+    QCOMPARE(last.diagramUpdated, QVector<EntityId> {variable});
+
+    controller.moveElements({{variable, QPointF(20.0, 30.0)}});
+    QCOMPARE(last.diagramUpdated, QVector<EntityId> {variable});
+    QFont font;
+    font.setPointSize(16);
+    controller.setFontStyle(variable, font);
+    QCOMPARE(last.diagramUpdated, QVector<EntityId> {variable});
+    controller.setCommentContent(comment, "after");
+    QCOMPARE(last.diagramUpdated, QVector<EntityId> {comment});
+    QVERIFY(controller.reconnectFlow(flow, secondStock, cloud));
+    QCOMPARE(last.diagramUpdated, QVector<EntityId> {flow});
+    QVERIFY(controller.reconnectConnector(connector, variable, secondStock));
+    QCOMPARE(last.diagramUpdated, QVector<EntityId> {connector});
+    Route route = controller.document().diagram().route(connector);
+    route.locked = !route.locked;
+    controller.setRoute(connector, route);
+    QCOMPARE(last.diagramUpdated, QVector<EntityId> {connector});
 }
 
 void TestEditor::inlineRenameUndoRedo()
@@ -603,6 +680,9 @@ void TestEditor::formulaEditorDialog()
     DocumentController literalController;
     const EntityId literal = literalController.createVariable(ElementKind::Variable, QPointF());
     literalController.setEquation(literal, "2");
+    FormulaEditorDialog cancelledRange(&literalController, literal);
+    cancelledRange.reject();
+    QVERIFY(!static_cast<const ModelElement *>(literalController.document().find(literal))->simulationRange());
     FormulaEditorDialog rangeDialog(&literalController, literal);
     auto *tabs = rangeDialog.findChild<QTabWidget *>(QStringLiteral("formulaTabs"));
     auto *minimum = rangeDialog.findChild<NumericSpinBox *>(QStringLiteral("rangeMinimum"));
@@ -611,6 +691,9 @@ void TestEditor::formulaEditorDialog()
     QVERIFY(tabs && minimum && maximum && step);
     QCOMPARE(tabs->count(), 2);
     QCOMPARE(tabs->tabText(1), QStringLiteral("Simulation range"));
+    QCOMPARE(minimum->text(), QStringLiteral("0"));
+    QCOMPARE(maximum->text(), QStringLiteral("4"));
+    QCOMPARE(step->text(), QStringLiteral("0.02"));
     minimum->setValue(0.0);
     maximum->setValue(10.0);
     step->setValue(0.5);
@@ -1348,10 +1431,11 @@ void TestEditor::variableRectangleAndFlowLabelHit()
     auto *variableItem = dynamic_cast<VariableItem *>(scene.item(variable));
     auto *flowItem = dynamic_cast<FlowItem *>(scene.item(flow));
     QVERIFY(variableItem && flowItem);
-    const double expectedHalfWidth = std::max(45.0,
-        QFontMetricsF(variableItem->labelFont()).horizontalAdvance(QStringLiteral("Variable1")) / 2.0 + 10.0);
+    const QFontMetricsF metrics(variableItem->labelFont());
+    const double expectedHalfWidth = metrics.horizontalAdvance(QStringLiteral("Variable1")) / 2.0 + 4.0;
+    const double expectedHalfHeight = metrics.height() / 2.0 + 4.0;
     QPainterPath rectangle;
-    rectangle.addRect(QRectF(-expectedHalfWidth, -25.0, expectedHalfWidth * 2.0, 50.0));
+    rectangle.addRect(QRectF(-expectedHalfWidth, -expectedHalfHeight, expectedHalfWidth * 2.0, expectedHalfHeight * 2.0));
     QVERIFY2(variableItem->shape().boundingRect() == rectangle.boundingRect(),
         qPrintable(QString::number(variableItem->shape().boundingRect().width())));
     QCOMPARE(variableItem->boundaryPointToward(QPointF(100.0, 0.0)), QPointF(expectedHalfWidth, 0.0));
@@ -3780,6 +3864,8 @@ void TestEditor::simulationControls()
 void TestEditor::lockAndScalarLiteralSlider()
 {
     MainWindow window;
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
     auto *controller = window.findChild<DocumentController *>();
     auto *scene = window.findChild<DiagramScene *>();
     auto *lockAction = window.findChild<QAction *>(QStringLiteral("lockAction"));
@@ -3787,6 +3873,8 @@ void TestEditor::lockAndScalarLiteralSlider()
     const EntityId literal = controller->createVariable(ElementKind::Variable, QPointF());
     controller->renameElement(literal, "rate");
     controller->setEquation(literal, "2");
+    FormulaEditorDialog literalRange(controller, literal);
+    literalRange.accept();
     const EntityId array = controller->createVariable(ElementKind::Variable, QPointF(200.0, 0.0));
     controller->setEquation(array, "1, 2");
     const EntityId setting = controller->createVariable(ElementKind::Variable, QPointF(400.0, 0.0));
@@ -3829,6 +3917,8 @@ void TestEditor::lockAndScalarLiteralSlider()
     QGraphicsProxyWidget *literalProxy = literalEditorProxy(*scene);
     QVERIFY(literalProxy);
     QCOMPARE(literalProxy->pos().x() + literalProxy->size().width() / 2.0, scene->item(literal)->pos().x());
+    QCOMPARE(literalProxy->pos().y(), scene->item(literal)->pos().y()
+        + scene->item(literal)->shape().boundingRect().bottom() + 4.0);
     QCOMPARE(variables->horizontalHeader()->sectionResizeMode(0), QHeaderView::ResizeToContents);
     QCOMPARE(variables->horizontalHeader()->sectionResizeMode(1), QHeaderView::Stretch);
     const quint64 compilationRevision = controller->compilationRevision();
@@ -3839,11 +3929,24 @@ void TestEditor::lockAndScalarLiteralSlider()
     QCOMPARE(maximum->text(), QStringLiteral("10"));
     QCOMPARE(value->text(), QStringLiteral("4"));
     const int beforeDrag = controller->undoStack().count();
-    emit slider->sliderPressed();
-    slider->setValue(7000);
-    slider->setValue(8000);
-    emit slider->sliderReleased();
-    QCOMPARE(controller->document().findByName("rate")->equation(), QStringLiteral("8"));
+    const QRect handleBefore = sliderHandleRect(slider);
+    const QPoint pressPosition = handleBefore.center();
+    QMouseEvent press(QEvent::MouseButtonPress, pressPosition, slider->mapToGlobal(pressPosition),
+        Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+    QApplication::sendEvent(slider, &press);
+    QVERIFY(slider->isSliderDown());
+    const QPoint movePosition(slider->width() - 2, pressPosition.y());
+    QMouseEvent move(QEvent::MouseMove, movePosition, slider->mapToGlobal(movePosition),
+        Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+    QApplication::sendEvent(slider, &move);
+    QVERIFY(slider->value() > 4000);
+    const QRect handleAfter = sliderHandleRect(slider);
+    QVERIFY(handleAfter.center().x() > handleBefore.center().x());
+    QMouseEvent release(QEvent::MouseButtonRelease, movePosition, slider->mapToGlobal(movePosition),
+        Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+    QApplication::sendEvent(slider, &release);
+    QVERIFY(!slider->isSliderDown());
+    QCOMPARE(controller->document().findByName("rate")->equation(), QStringLiteral("10"));
     QCOMPARE(controller->undoStack().count(), beforeDrag + 1);
     QCOMPARE(controller->compilationRevision(), compilationRevision);
     QVERIFY(scene->editingLocked());
@@ -3856,7 +3959,7 @@ void TestEditor::lockAndScalarLiteralSlider()
     qds::io::Workspace workspace;
     QString error;
     QVERIFY2(qds::io::DocumentFile::open(path, restored, workspace, &error), qPrintable(error));
-    QCOMPARE(restored.findByName("rate")->equation(), QStringLiteral("8"));
+    QCOMPARE(restored.findByName("rate")->equation(), QStringLiteral("10"));
     QVERIFY(restored.findByName("rate")->simulationRange());
     QCOMPARE(*restored.findByName("rate")->simulationRange(), (SimulationRange {0.0, 10.0, 0.5}));
 
@@ -3878,6 +3981,7 @@ void TestEditor::lockAndScalarLiteralSlider()
 
     QDockWidget *modelDock = window.findChild<QDockWidget *>(QStringLiteral("modelDock"));
     QVERIFY(modelDock);
+    QVERIFY(modelDock->contextMenuPolicy() != Qt::CustomContextMenu);
     QTimer::singleShot(50, &window, []() {
         auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
         if (!menu)
@@ -3887,7 +3991,10 @@ void TestEditor::lockAndScalarLiteralSlider()
         if (lock)
             lock->trigger();
     });
-    emit modelDock->customContextMenuRequested(QPoint(5, 5));
+    QGraphicsSceneContextMenuEvent blankContext(QEvent::GraphicsSceneContextMenu);
+    blankContext.setScenePos(QPointF(2000.0, 2000.0));
+    blankContext.setScreenPos(QPoint(100, 100));
+    QApplication::sendEvent(scene, &blankContext);
     QVERIFY(scene->editingLocked());
     QVERIFY(lockAction->isChecked());
 
@@ -3909,6 +4016,67 @@ void TestEditor::lockAndScalarLiteralSlider()
     QApplication::sendEvent(scene, &context);
     QVERIFY(!scene->editingLocked());
     QVERIFY(!lockAction->isChecked());
+}
+
+void TestEditor::wfinvLiteralSliderDrag()
+{
+    MainWindow window;
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    QVERIFY(window.openFile(QStringLiteral(QDS_WFINV_MDL_PATH)));
+    auto *controller = window.findChild<DocumentController *>();
+    auto *simulation = window.findChild<SimulationController *>();
+    auto *scene = window.findChild<DiagramScene *>();
+    QVERIFY(controller && simulation && scene);
+    const ModelElement *productivity = controller->document().findByName("productivity");
+    QVERIFY(productivity);
+    scene->item(productivity->id())->setSelected(true);
+    QAction *lockAction = window.findChild<QAction *>(QStringLiteral("lockAction"));
+    QVERIFY(lockAction);
+    lockAction->trigger();
+    QVERIFY(scene->editingLocked());
+    QVERIFY(!literalEditorWidget(*scene));
+    lockAction->trigger();
+    FormulaEditorDialog rangeDialog(controller, productivity->id());
+    rangeDialog.accept();
+    QVERIFY(productivity->simulationRange());
+    QCOMPARE(*productivity->simulationRange(), (SimulationRange {0.0, 2.0, 0.01}));
+    QVERIFY(simulation->start(QStringLiteral("base")));
+    QTRY_COMPARE(simulation->status(), SimulationSessionStatus::Completed);
+    QTRY_VERIFY(!simulation->isBusy());
+    QVERIFY(scene->editingLocked());
+    scene->item(productivity->id())->setSelected(true);
+    QWidget *sliderWidget = literalEditorWidget(*scene);
+    QSlider *slider = sliderWidget ? sliderWidget->findChild<QSlider *>(QStringLiteral("scalarLiteralSlider")) : nullptr;
+    QLabel *minimum = sliderWidget ? sliderWidget->findChild<QLabel *>(QStringLiteral("scalarLiteralMinimum")) : nullptr;
+    QLabel *maximum = sliderWidget ? sliderWidget->findChild<QLabel *>(QStringLiteral("scalarLiteralMaximum")) : nullptr;
+    QLabel *value = sliderWidget ? sliderWidget->findChild<QLabel *>(QStringLiteral("scalarLiteralValue")) : nullptr;
+    QVERIFY(slider && minimum && maximum && value);
+    QCOMPARE(minimum->text(), QStringLiteral("0"));
+    QCOMPARE(maximum->text(), QStringLiteral("2"));
+    const quint64 compilationRevision = controller->compilationRevision();
+    const int commandCount = controller->undoStack().count();
+    const QRect handleBefore = sliderHandleRect(slider);
+    const QPoint pressPosition = handleBefore.center();
+    QMouseEvent press(QEvent::MouseButtonPress, pressPosition, slider->mapToGlobal(pressPosition),
+        Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+    QApplication::sendEvent(slider, &press);
+    QVERIFY(slider->isSliderDown());
+    const QPoint movePosition(slider->width() - 2, pressPosition.y());
+    QMouseEvent move(QEvent::MouseMove, movePosition, slider->mapToGlobal(movePosition),
+        Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+    QApplication::sendEvent(slider, &move);
+    const QRect handleAfter = sliderHandleRect(slider);
+    QVERIFY(handleAfter.center().x() > handleBefore.center().x());
+    QCOMPARE(minimum->text(), QStringLiteral("0"));
+    QCOMPARE(maximum->text(), QStringLiteral("2"));
+    QMouseEvent release(QEvent::MouseButtonRelease, movePosition, slider->mapToGlobal(movePosition),
+        Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+    QApplication::sendEvent(slider, &release);
+    QCOMPARE(controller->document().findByName("productivity")->equation(), QStringLiteral("2"));
+    QCOMPARE(value->text(), QStringLiteral("2"));
+    QCOMPARE(controller->undoStack().count(), commandCount + 1);
+    QCOMPARE(controller->compilationRevision(), compilationRevision);
 }
 
 void TestEditor::lockDuringSimulation()
@@ -4044,12 +4212,17 @@ void TestEditor::resultsDock()
     auto *runs = window.findChild<QComboBox *>(QStringLiteral("resultsRunCombo"));
     auto *datasets = window.findChild<QListWidget *>(QStringLiteral("datasetsList"));
     auto *table = window.findChild<QTableView *>(QStringLiteral("resultsTable"));
+    auto *tableTitle = window.findChild<QLabel *>(QStringLiteral("resultsTableTitle"));
     auto *status = window.findChild<QLabel *>(QStringLiteral("runStatusLabel"));
     auto *model = qobject_cast<SimulationTableModel *>(table->model());
     auto *chart = window.findChild<TimeSeriesChartWidget *>();
     auto *tabs = window.findChild<QTabWidget *>();
-    QVERIFY(variables && runs && datasets && table && status && model && chart && tabs);
+    QVERIFY(variables && runs && datasets && table && tableTitle && status && model && chart && tabs);
     QCOMPARE(tabs->currentWidget(), chart);
+    QVERIFY(table->verticalHeader()->isHidden());
+    QCOMPARE(tableTitle->text(), QStringLiteral("Population"));
+    QCOMPARE(chart->chart()->margins(), QMargins(2, 2, 2, 2));
+    QVERIFY(!chart->chart()->legend()->isVisible());
     QCOMPARE(variables->currentData().toString(), QStringLiteral("population"));
     QCOMPARE(variables->findData(QStringLiteral("constant")), -1);
     QVERIFY(variables->findData(QStringLiteral("birth_rate")) < variables->findData(QStringLiteral("population")));
@@ -4066,6 +4239,9 @@ void TestEditor::resultsDock()
     QTRY_VERIFY(table->viewport()->rect().intersects(table->visualRect(last)));
     QCOMPARE(table->verticalScrollBar()->value(), table->verticalScrollBar()->maximum());
     QCOMPARE(chart->chart()->series().size(), 1);
+    auto *initialSeries = qobject_cast<QtCharts::QLineSeries *>(chart->chart()->series().front());
+    QVERIFY(initialSeries);
+    QCOMPARE(datasets->item(0)->icon().pixmap(12, 12).toImage().pixelColor(6, 6), initialSeries->pen().color());
     window.findChild<QAction *>(QStringLiteral("graphAction"))->trigger();
     QCOMPARE(tabs->currentWidget(), chart);
     window.findChild<QAction *>(QStringLiteral("tableAction"))->trigger();
@@ -4104,6 +4280,7 @@ void TestEditor::resultsDock()
     window.findChild<QAction *>(QStringLiteral("graphAction"))->trigger();
     QCOMPARE(variables->currentData().toString(), QStringLiteral("birth_rate"));
     QCOMPARE(model->headerData(1, Qt::Horizontal).toString(), QStringLiteral("equilib"));
+    QCOMPARE(tableTitle->text(), QStringLiteral("birth rate"));
     QCOMPARE(model->data(model->index(model->rowCount() - 1, 1)).toString(), QStringLiteral("125"));
     QCOMPARE(chart->chart()->series().size(), 1);
     QCOMPARE(chart->chart()->series().front()->name(), QStringLiteral("equilib"));
@@ -4149,12 +4326,10 @@ void TestEditor::resultsDock()
     QVERIFY(!model->data(model->index(1, 2)).isValid());
     QCOMPARE(chart->chart()->series().size(), 2);
     auto *firstSeries = qobject_cast<QtCharts::QLineSeries *>(chart->chart()->series().front());
-    const auto markers = chart->chart()->legend()->markers(firstSeries);
-    QVERIFY(!markers.isEmpty());
-    QMetaObject::invokeMethod(markers.front(), "clicked");
-    QVERIFY(!firstSeries->isVisible());
-    QMetaObject::invokeMethod(markers.front(), "clicked");
-    QVERIFY(firstSeries->isVisible());
+    auto *secondSeries = qobject_cast<QtCharts::QLineSeries *>(chart->chart()->series().back());
+    QVERIFY(firstSeries && secondSeries);
+    QCOMPARE(datasets->item(0)->icon().pixmap(12, 12).toImage().pixelColor(6, 6), firstSeries->pen().color());
+    QCOMPARE(datasets->item(1)->icon().pixmap(12, 12).toImage().pixelColor(6, 6), secondSeries->pen().color());
     controller->renameElement(stock, QStringLiteral("Rabbit Population"));
     simulation->setWorkbenchVariableName(QStringLiteral("population"));
     datasets->item(1)->setCheckState(Qt::Unchecked);
@@ -4234,6 +4409,8 @@ void TestEditor::causesStripGraph()
     for (int index = 0; index < charts.size(); ++index) {
         QCOMPARE(charts[index]->chart()->title(), expectedTitles[index]);
         QCOMPARE(charts[index]->chart()->series().size(), 1);
+        QCOMPARE(charts[index]->chart()->margins(), QMargins(2, 2, 2, 2));
+        QVERIFY(!charts[index]->chart()->legend()->isVisible());
     }
 
     const EntityId migrationRate = controller->createVariable(ElementKind::Variable, QPointF(0.0, 450.0));

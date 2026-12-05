@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- 运行结果数据表隐藏行号并增加当前变量标题；图表与 Causes Strip 收紧边距，移除逐图图例，改在 Datasets 的 Run 前显示对应折线色块。
+- 空白画布右键菜单支持 Lock/Unlock，移除 Dock 的重复 Lock 菜单；普通 Variable 图形收紧为文本尺寸加少量内边距，Slider 间距缩小，并修复 Slider 拖动时手柄及默认 Range 不同步的问题；无 Range 的 Literal 由公式编辑器确认生成 Range 后才显示 Slider。
+- ChangeNotification 新增 diagramUpdated 子集，纯公式、单位和范围等模型修改不再触发无关的画布 Item、路径和 Slider 代理刷新。
 - Variable 随完整名称自动加宽，选中时使用细虚线边框；画布 Slider 手柄加宽并与对应元素水平居中，Constants 表格名称列按内容、数值列自动伸展。
 - Constants Dock 改为名称/当前值表格；Lock 时画布选中 Scalar Literal 下方显示 Slider，公式编辑器新增 Simulation range 页维护 min/max/step，范围支持撤销、QDS 和 MDL 往返。
 - Variable 图标改为 `[V]`、Stock 图标改为矩形内 `S`；普通 Variable 使用默认无边框矩形，Flow 名称区域支持直接点选。常量与范围数值不再显示无意义尾随零。

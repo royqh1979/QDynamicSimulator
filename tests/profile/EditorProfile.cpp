@@ -1230,6 +1230,11 @@ int main(int argc, char **argv)
     lockAction->trigger();
     sliderController->setSimulationRange(sliderRate, SimulationRange {0.0, 10.0, 0.5});
     const quint64 literalCompilationRevision = sliderController->compilationRevision();
+    int literalDiagramUpdateCount = 0;
+    QObject::connect(sliderController, &DocumentController::documentChanged, sliderController,
+        [&literalDiagramUpdateCount](const ChangeNotification &notification) {
+            literalDiagramUpdateCount += notification.diagramUpdated.size();
+        });
     timer.restart();
     int literalUpdateCount = 0;
     for (int index = 0; index < 1000; ++index) {
@@ -1473,6 +1478,7 @@ int main(int argc, char **argv)
                         << literalUpdateNs / 1000.0 / literalUpdateCount << "\n"
                         << "scalar_literal_range_edits," << literalRangeCount << "," << literalRangeNs / 1e6 << ","
                         << literalRangeNs / 1000.0 / literalRangeCount << "\n"
+                        << "scalar_literal_diagram_updates," << literalDiagramUpdateCount << ",,\n"
                         << "scalar_literal_compilation_revisions,0,,\n"
                         << "editing_lock_toggles," << lockToggleCount << "," << lockToggleNs / 1e6 << ","
                         << lockToggleNs / 1000.0 / lockToggleCount << "\n"
@@ -1512,7 +1518,8 @@ int main(int argc, char **argv)
         && !dependentArrows.empty() && dependentEndpointChecksum != 0.0
         && sessionCount == count && sessionSamples == count * 2 && tableRowCount == count * 2
         && resultsRefreshCount == count && showCurrentCount == count && settingsDialogCount == count
-        && literalUpdateCount == 1000 && literalRangeCount == 1000 && sliderScene && sliderScene->editingLocked()
+        && literalUpdateCount == 1000 && literalRangeCount == 1000 && literalDiagramUpdateCount == 0
+        && sliderScene && sliderScene->editingLocked()
         && diagnosticCount == 1000 && modelSelectionCount == 1000
         && windowLifetimeCount == lifetimeIterations && controllerSceneLifetimeCount == lifetimeIterations
         && documentResetLifetimeCount == lifetimeIterations && endpointLifetimeCount == lifetimeIterations

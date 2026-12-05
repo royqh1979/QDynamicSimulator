@@ -274,33 +274,40 @@ int VariableItem::type() const
     return Type;
 }
 
-double VariableItem::halfWidth() const
+namespace {
+
+QSizeF variableBodySize(qds::core::ElementKind kind, const QString &name, const QFont &font)
 {
-    return m_kind == qds::core::ElementKind::Stock ? 60.0
-        : std::max(45.0, QFontMetricsF(labelFont()).horizontalAdvance(m_name) / 2.0 + 10.0);
+    if (kind == qds::core::ElementKind::Stock)
+        return QSizeF(120.0, 50.0);
+    const QFontMetricsF metrics(font);
+    return QSizeF(metrics.horizontalAdvance(name) + 8.0, metrics.height() + 8.0);
+}
+
+} // namespace
+
+QRectF VariableItem::bodyRect() const
+{
+    const QSizeF size = variableBodySize(m_kind, m_name, labelFont());
+    return QRectF(-size.width() / 2.0, -size.height() / 2.0, size.width(), size.height());
 }
 
 QRectF VariableItem::boundingRect() const
 {
-    const double width = std::max(65.0, halfWidth() + 5.0);
-    return QRectF(-width, -32.0, width * 2.0, 72.0);
+    return bodyRect().adjusted(-5.0, -7.0, 5.0, 15.0);
 }
 
 QPainterPath VariableItem::shape() const
 {
     QPainterPath path;
-    if (m_kind == qds::core::ElementKind::Stock)
-        path.addRect(QRectF(-60.0, -25.0, 120.0, 50.0));
-    else
-        path.addRect(QRectF(-halfWidth(), -25.0, halfWidth() * 2.0, 50.0));
+    path.addRect(bodyRect());
     return path;
 }
 
 QRectF VariableItem::labelRect() const
 {
-    if (m_kind == qds::core::ElementKind::Stock)
-        return QRectF(-60.0, -25.0, 120.0, 50.0).adjusted(5.0, 0.0, -5.0, 0.0);
-    return QRectF(-halfWidth(), -25.0, halfWidth() * 2.0, 50.0).adjusted(5.0, 0.0, -5.0, 0.0);
+    return bodyRect().adjusted(m_kind == qds::core::ElementKind::Stock ? 5.0 : 4.0, 0.0,
+        m_kind == qds::core::ElementKind::Stock ? -5.0 : -4.0, 0.0);
 }
 
 void VariableItem::paint(QPainter *painter, const QStyleOptionGraphicsItem *, QWidget *)
@@ -312,7 +319,7 @@ void VariableItem::paint(QPainter *painter, const QStyleOptionGraphicsItem *, QW
 
     const QRectF textRect = labelRect();
     if (m_kind == qds::core::ElementKind::Stock)
-        painter->drawRect(QRectF(-60.0, -25.0, 120.0, 50.0));
+        painter->drawRect(bodyRect());
     else {
         QPen border = isSelected() || isEndpointTargetHighlighted()
             ? outlinePen(diagram_palette::EntityOutlineColor, 1.4, 2.0) : QPen(Qt::NoPen);
@@ -322,7 +329,7 @@ void VariableItem::paint(QPainter *painter, const QStyleOptionGraphicsItem *, QW
             border.setCosmetic(true);
         }
         painter->setPen(border);
-        painter->drawRect(QRectF(-halfWidth(), -25.0, halfWidth() * 2.0, 50.0));
+        painter->drawRect(bodyRect());
     }
 
     painter->setPen(diagram_palette::EntityTextColor);
@@ -336,20 +343,19 @@ QPointF VariableItem::boundaryPointToward(const QPointF &target) const
     if (delta.isNull())
         return pos();
 
-    const double width = this->halfWidth();
-    constexpr double halfHeight = 25.0;
-    const double xScale = std::abs(delta.x()) > 1e-12 ? width / std::abs(delta.x()) : 1e12;
-    const double yScale = std::abs(delta.y()) > 1e-12 ? halfHeight / std::abs(delta.y()) : 1e12;
+    const QRectF body = bodyRect();
+    const double xScale = std::abs(delta.x()) > 1e-12 ? body.width() / 2.0 / std::abs(delta.x()) : 1e12;
+    const double yScale = std::abs(delta.y()) > 1e-12 ? body.height() / 2.0 / std::abs(delta.y()) : 1e12;
     return center() + delta * std::min(xScale, yScale);
 }
 
 void VariableItem::refresh(const qds::core::ModelElement &variable, const QPointF &position)
 {
-    const double previousWidth = halfWidth();
+    const QSizeF nextSize = variableBodySize(variable.kind(), variable.displayName(), labelFont());
+    if (nextSize != bodyRect().size())
+        prepareGeometryChange();
     m_name = (variable.displayName());
     m_kind = variable.kind();
-    if (previousWidth != halfWidth())
-        prepareGeometryChange();
     if (pos() != position)
         setPos(position);
     update();

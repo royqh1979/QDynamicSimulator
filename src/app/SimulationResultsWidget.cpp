@@ -5,11 +5,15 @@
 #include "SimulationTableModel.h"
 #include "TimeSeriesChartWidget.h"
 
+#include <QChart>
 #include <QComboBox>
 #include <QHBoxLayout>
 #include <QHeaderView>
+#include <QIcon>
 #include <QLabel>
+#include <QLineSeries>
 #include <QListWidget>
+#include <QPixmap>
 #include <QSignalBlocker>
 #include <QSplitter>
 #include <QTableView>
@@ -28,6 +32,7 @@ SimulationResultsWidget::SimulationResultsWidget(SimulationController *controlle
     , m_datasetsList(new QListWidget(this))
     , m_runStatusLabel(new QLabel(this))
     , m_tableModel(new SimulationTableModel(this))
+    , m_tableTitle(new QLabel(this))
     , m_chart(new TimeSeriesChartWidget(this))
     , m_causesStrip(new CausesStripWidget(this))
     , m_runsCompareModel(new RunsCompareModel(this))
@@ -38,6 +43,8 @@ SimulationResultsWidget::SimulationResultsWidget(SimulationController *controlle
     m_runCombo->setObjectName(QStringLiteral("resultsRunCombo"));
     m_datasetsList->setObjectName(QStringLiteral("datasetsList"));
     m_runStatusLabel->setObjectName(QStringLiteral("runStatusLabel"));
+    m_tableTitle->setObjectName(QStringLiteral("resultsTableTitle"));
+    m_tableTitle->setAlignment(Qt::AlignCenter);
 
     auto *layout = new QVBoxLayout(this);
     auto *controls = new QHBoxLayout;
@@ -50,14 +57,21 @@ SimulationResultsWidget::SimulationResultsWidget(SimulationController *controlle
 
     auto *splitter = new QSplitter(Qt::Horizontal, this);
     splitter->addWidget(m_datasetsList);
-    auto *table = new QTableView(m_tabs);
+    auto *tablePage = new QWidget(m_tabs);
+    auto *tableLayout = new QVBoxLayout(tablePage);
+    tableLayout->setContentsMargins(0, 0, 0, 0);
+    tableLayout->setSpacing(0);
+    tableLayout->addWidget(m_tableTitle);
+    auto *table = new QTableView(tablePage);
     table->setObjectName(QStringLiteral("resultsTable"));
     table->setModel(m_tableModel);
     table->setSelectionBehavior(QAbstractItemView::SelectItems);
     table->setAlternatingRowColors(true);
+    table->verticalHeader()->hide();
     table->horizontalHeader()->setStretchLastSection(true);
+    tableLayout->addWidget(table);
     m_tabs->addTab(m_chart, tr("Chart"));
-    m_tabs->addTab(table, tr("Data"));
+    m_tabs->addTab(tablePage, tr("Data"));
     m_tabs->addTab(m_causesStrip, tr("Causes"));
     m_runsCompareTable->setObjectName(QStringLiteral("runsCompareTable"));
     m_runsCompareTable->setModel(m_runsCompareModel);
@@ -165,6 +179,7 @@ void SimulationResultsWidget::refreshWorkbench()
     m_variableCombo->clear();
     if (!run) {
         m_tableModel->clear();
+        m_tableTitle->setText(tr("No variable selected"));
         m_chart->setRuns({}, {});
         m_causesStrip->setRuns({}, {}, {});
         m_runsCompareModel->clear();
@@ -200,6 +215,7 @@ void SimulationResultsWidget::refreshWorkbench()
     if (selectedIndex < 0 && m_controller->workbenchNameKey().isEmpty() && m_variableCombo->count() > 0)
         selectedIndex = 0;
     m_variableCombo->setCurrentIndex(selectedIndex);
+    m_tableTitle->setText(selectedIndex >= 0 ? m_variableCombo->currentText() : tr("No variable selected"));
     const QString nameKey = selectedIndex >= 0
         ? m_variableCombo->currentData().toString()
         : m_controller->workbenchNameKey();
@@ -218,9 +234,33 @@ void SimulationResultsWidget::refreshWorkbench()
         .arg(run->name()).arg(run->times().size())
         .arg(m_controller->isOutdated(*run) ? tr(", older model") : QString()));
     m_chart->setRuns(loadedRuns, nameKey);
+    refreshRunColors();
     refreshCauses(loadedRuns, nameKey);
     m_runsCompareModel->setRuns(loadedRuns);
     m_refreshing = false;
+}
+
+void SimulationResultsWidget::refreshRunColors()
+{
+    const QList<QtCharts::QAbstractSeries *> seriesList = m_chart->chart()->series();
+    for (int row = 0; row < m_datasetsList->count(); ++row) {
+        QListWidgetItem *item = m_datasetsList->item(row);
+        QColor color;
+        for (QtCharts::QAbstractSeries *series : seriesList) {
+            if (series->property("runId").toULongLong() != item->data(Qt::UserRole).toULongLong())
+                continue;
+            if (auto *line = qobject_cast<QtCharts::QLineSeries *>(series))
+                color = line->pen().color();
+            break;
+        }
+        if (!color.isValid()) {
+            item->setIcon(QIcon());
+            continue;
+        }
+        QPixmap swatch(12, 12);
+        swatch.fill(color);
+        item->setIcon(QIcon(swatch));
+    }
 }
 
 void SimulationResultsWidget::refreshCauses(const QVector<SimulationRun> &loadedRuns, const QString &rootNameKey)

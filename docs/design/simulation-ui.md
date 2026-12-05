@@ -2,7 +2,7 @@
 
 ## 1. 范围与当前基础
 
-状态：运行会话、SimulationSettingsDialog、Run Name/Enter、Run/Cancel、设置撤销和诊断定位已实现；Run results Dock 已覆盖 Workbench Variable、最新优先 Datasets、加载状态、单变量表格、历史名称和过期提示。Qt Charts 折线图支持多 Run 叠加、图例显隐、缩放、平移和完整范围复位；Causes Strip 已实现根变量与一级原因的分组曲线、历史原因并集和共享时间轴；Runs Compare 已实现前两个已加载 Run 的数值 Constant 对比。多变量可见性、最近样本提示与结果导出尚未开始。
+状态：运行会话、SimulationSettingsDialog、Run Name/Enter、Run/Cancel、设置撤销和诊断定位已实现；Run results Dock 已覆盖 Workbench Variable、最新优先 Datasets、加载状态、单变量表格、历史名称和过期提示。Qt Charts 折线图支持多 Run 叠加、Datasets Run 色块、缩放、平移和完整范围复位；Causes Strip 已实现根变量与一级原因的分组曲线、历史原因并集和共享时间轴；Runs Compare 已实现前两个已加载 Run 的数值 Constant 对比。多变量可见性、最近样本提示与结果导出尚未开始。
 
 当前 Core 已提供 SimulationSettings、SimulationPlan、同步 SimulationRunner 和不可变 SimulationRun。本设计覆盖建模到运行的完整工作流、命名结果、Workbench Variable、折线图和数据表。命名多 Run 与叠加比较属于基本结果管理；数组、参数扫描、批量实验和蒙特卡洛仍不提前混入首批实现。
 
@@ -185,21 +185,21 @@ QDS 只保存当前 Document，不包含 SimulationRun。当前 Run 只存在于
 
 首批交互：
 
-- Workbench Variable 及其他选中变量按各自 `(time,value)` 样本叠加，并默认叠加全部已加载 Run；图例只显示 Run Name，内部用 RunId+EntityId 区分。各序列不需要插入其他 Run 的采样点，只共享实际时间/数值显示范围；
-- 图例点击显示/隐藏；
+- Workbench Variable 及其他选中变量按各自 `(time,value)` 样本叠加，并默认叠加全部已加载 Run；序列名称使用 Run Name，内部用 RunId 区分。各序列不需要插入其他 Run 的采样点，只共享实际时间/数值显示范围；
+- 不在每张图中重复显示图例。Datasets 的每个 Run 以实心方格显示对应折线颜色，颜色直接从当前图表序列读取；勾选状态继续控制该 Run 是否加载和参与全部结果视图；
 - 缩放、拖动和恢复全范围；
 - 光标最近样本提示，显示时间、变量名和值；
 - 坐标轴使用实际时间范围与数值范围，不假定等间隔显示文本标签；常量结果应显示为准确的水平线，例如 Population=1000，不能因自动坐标范围显得波动；
 - 空选择显示提示，不生成空图片覆盖剪贴板；
 - PNG 导出使用离屏渲染，不截取屏幕。
 
-已确定使用官方 Qt Charts，不再引入 QCustomPlot 或维护通用自绘图表框架。Qt Charts 只进入应用层，Core 不依赖它；TimeSeriesChartWidget 继续隔离图表实现。Graph/Table 共用 Simulation 菜单和工具栏 QAction，并切换结果 Dock 的 Chart/Data 标签。当前图表默认叠加全部已加载 Run，图例只显示 Run Name；滚轮缩放、左键拖动平移，双击同时恢复缩放和平移前的完整坐标范围。10 万样本、10 条序列、连续缩放和 PNG 输出仍作为回归 profile 场景，用于发现异常，不设置当前不需要的极限性能门槛。置信区间带、Causes Strip 等领域图形可在 Qt Charts 基础上组合或少量自绘。
+已确定使用官方 Qt Charts，不再引入 QCustomPlot 或维护通用自绘图表框架。Qt Charts 只进入应用层，Core 不依赖它；TimeSeriesChartWidget 继续隔离图表实现。Graph/Table 共用 Simulation 菜单和工具栏 QAction，并切换结果 Dock 的 Chart/Data 标签。当前图表默认叠加全部已加载 Run，不显示图例；滚轮缩放、左键拖动平移，双击同时恢复缩放和平移前的完整坐标范围。Chart 外边距为 2px、内部布局边距为 0，Causes Strip 外边距和图间间距均为 2px，避免标题、图例区域和绘图区之间出现多余空白。10 万样本、10 条序列、连续缩放和 PNG 输出仍作为回归 profile 场景，用于发现异常，不设置当前不需要的极限性能门槛。置信区间带、Causes Strip 等领域图形可在 Qt Charts 基础上组合或少量自绘。
 
 ### 4.2 数据表
 
 `SimulationTableModel : QAbstractTableModel` 按需为视图提供数据：
 
-- Data 页显示全部已加载 Run，每个 Run 一列，列名只使用 Run Name；第一列是时间。Run 选择器仅用于当前状态摘要，不限制其他已加载 Run 的数据显示；
+- Data 页在表格上方用独立标题行显示当前 Workbench Variable 的 displayName，与图表标题一致；表格隐藏无业务语义的垂直行号。Data 页显示全部已加载 Run，每个 Run 一列，列名只使用 Run Name；第一列是时间。Run 选择器仅用于当前状态摘要，不限制其他已加载 Run 的数据显示；
 - 行使用所有已加载 Run::times 的排序并集，每列通过 EntityId 查询不可变序列；没有该时刻采样的单元格为空，不插值、不强行对齐不同 Run 的时间网格；
 - 不复制完整结果矩阵；只构建时间并集，值按各 Run 原始时间下标查询；
 - 提供统一有效数字显示，底层 double 不因格式化而改变；
@@ -274,9 +274,9 @@ QDS 只保存当前 Document，不包含 SimulationRun。当前 Run 只存在于
 
 ## 8. Lock、Slider 与连续运行
 
-- Lock 是 MainWindow 的编辑会话状态，不进入 Document、QDS、undo 或 Run。用户可手动 Lock/Unlock；模拟实际启动时自动 Lock，Compiling/Running/Cancelling 期间禁止 Unlock，完成、取消或失败后保持 Lock。其它按钮、工具切换和文档操作均不隐式 Unlock。Lock 工具位于 Select 之前；元素右键菜单和各 Dock 的右键菜单共享同一切换入口，运行中的解锁请求仍由 MainWindow 拒绝。
+- Lock 是 MainWindow 的编辑会话状态，不进入 Document、QDS、undo 或 Run。用户可手动 Lock/Unlock；模拟实际启动时自动 Lock，Compiling/Running/Cancelling 期间禁止 Unlock，完成、取消或失败后保持 Lock。其它按钮、工具切换和文档操作均不隐式 Unlock。Lock 工具位于 Select 之前；空白画布和元素右键菜单共享同一切换入口，Dock 不再提供重复的 Lock 菜单，运行中的解锁请求仍由 MainWindow 拒绝。
 - Lock 禁止普通模型和画布编辑。唯一例外是纯数字字面量 Variable 的 Slider；识别复用模型查询 `Document::isScalarLiteralVariable()`，不把 Slider 资格引入通用 Literal 分类，也不为 Slider 新建变量分类。运行中的 Slider 只影响后续 Run，不修改正在执行的请求或历史结果。
-- `SimulationRange{minimum,maximum,step}` 是可选的模型编辑元数据，不进入公式 AST，也不影响结果或编译修订。它只接受 `isScalarLiteralVariable()` 元素，三个数值有限且 min<=max、step>0；当前公式值继续通过 `setScalarLiteralValue()` 写入。范围通过 ElementData/ChangeSet 支持 undo/redo、复制粘贴和 QDS/MDL，不再由 Widget 私有保存。MDL 仅接受三个有限数值的 `[min,max,step]`，其它范围语法继续发出未保留警告。
-- Constants Dock 使用名称/当前值两列表格列出全部 Scalar Literal，名称列按内容分配宽度，数值列 Stretch，选择联动和值编辑均通过 DocumentController。画布在 Lock 且单选合法 Literal 时，于元素下方水平居中显示 Slider，手柄宽 24px，Slider 下方分别显示最小值、当前值和最大值；解锁、多选、删除或 reset 时隐藏。公式编辑器分为 Formula 和 Simulation range 两页，范围在后者编辑，Lock 时所有页只读。所有数值使用去尾随零格式。
+- `SimulationRange{minimum,maximum,step}` 是可选的模型编辑元数据，不进入公式 AST，也不影响结果或编译修订。它只接受 `isScalarLiteralVariable()` 元素，三个数值有限且 min<=max、step>0；当前公式值继续通过 `setScalarLiteralValue()` 写入。范围通过 ElementData/ChangeSet 支持 undo/redo、复制粘贴和 QDS/MDL。Document 只保存和校验 Range，不推导默认值。FormulaEditorDialog 在没有 Range 时按当前 Literal 值提供默认 min/max/step，用户确认后才通过 Controller 写回；取消、只读和未打开公式编辑器均不生成 Range。MDL 仅接受三个有限数值的 `[min,max,step]`，其它范围语法继续发出未保留警告。
+- Constants Dock 使用名称/当前值两列表格列出全部 Scalar Literal，名称列按内容分配宽度，数值列 Stretch，选择联动和值编辑均通过 DocumentController。画布在 Lock、单选合法 Literal 且 Document 已保存 SimulationRange 时，于元素下方水平居中显示 Slider；没有 Range 时不显示 Slider，也不由 Slider 推导或保存默认 Range，代理顶边与元素图形底边相距 4px，手柄宽 24px，Slider 下方分别显示最小值、当前值和最大值；解锁、多选、删除或 reset 时隐藏。Scene 不因纯模型更新重设 Slider 代理，Slider 只跟随当前变量的 updated/removed/reset；鼠标按住期间不回写手柄位置。公式编辑器分为 Formula 和 Simulation range 两页，范围在后者编辑，Lock 时所有页只读。所有数值使用去尾随零格式。
 - 连续 Run 的结构复用、常量输入和编译/结果修订分离按 [仿真引擎设计](simulation.md) 5.2 执行。字面量公式不进入执行 DAG，Run 开始前直接填写 Arena；但变量身份、Slot、输出顺序和结果元数据不能删除。Lock 不是缓存键，也不应使外部数据或结构变化被忽略。
 - 验收覆盖：手动 Lock/Unlock、运行中禁止 Unlock、结束后保持、其它工具不改变状态、Slider 在 Lock/运行中可用、活跃 Run 不被修改，以及第二次 Run 的编译调用次数和新旧常量结果。窗口析构时必须断开 UndoStack 回调，避免 Qt 子对象销毁期间访问已销毁的 MainWindow 成员。

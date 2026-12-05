@@ -75,6 +75,31 @@ ChangeRecord removedRecord(const Document &document, EntityId id)
     return record;
 }
 
+bool diagramChanged(const ElementData &before, const ElementData &after)
+{
+    return before.kind != after.kind || before.displayName != after.displayName
+        || before.content != after.content || before.flowEndpoints != after.flowEndpoints
+        || before.from != after.from || before.to != after.to || before.position != after.position
+        || before.route != after.route || before.font != after.font;
+}
+
+void appendUpdatedNotification(const ChangeRecord &record, ChangeNotification &notification)
+{
+    notification.updated.push_back(record.id);
+    if (record.before && record.after && diagramChanged(*record.before, *record.after))
+        notification.diagramUpdated.push_back(record.id);
+}
+
+void appendChangeNotification(const ChangeRecord &record, ChangeNotification &notification)
+{
+    if (!record.after)
+        notification.removed.push_back(record.id);
+    else if (!record.before)
+        notification.added.push_back(record.id);
+    else
+        appendUpdatedNotification(record, notification);
+}
+
 int removalRank(ElementKind kind)
 {
     if (kind == ElementKind::Connector)
@@ -641,14 +666,8 @@ void DocumentController::pushChanges(const ChangeSet &changes, bool alreadyAppli
         alreadyApplied));
     if (alreadyApplied) {
         ChangeNotification notification;
-        for (const ChangeRecord &record : changes.records) {
-            if (!record.after)
-                notification.removed.push_back(record.id);
-            else if (record.before)
-                notification.updated.push_back(record.id);
-            else
-                notification.added.push_back(record.id);
-        }
+        for (const ChangeRecord &record : changes.records)
+            appendChangeNotification(record, notification);
         notify(notification);
     }
 }
@@ -660,7 +679,7 @@ void DocumentController::applyRecord(const ChangeRecord &record, bool after, Cha
         const bool existed = m_document.find(record.id) != nullptr;
         if (m_document.apply(*value)) {
             if (existed)
-                notification.updated.push_back(record.id);
+                appendUpdatedNotification(record, notification);
             else
                 notification.added.push_back(record.id);
         }

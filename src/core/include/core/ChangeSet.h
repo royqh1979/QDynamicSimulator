@@ -21,6 +21,7 @@ struct ChangeSet {
 struct ChangeNotification {
     QVector<EntityId> added;
     QVector<EntityId> updated;
+    QVector<EntityId> diagramUpdated;
     QVector<EntityId> removed;
     bool documentReset = false;
 };
