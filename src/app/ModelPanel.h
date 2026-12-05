@@ -22,11 +22,13 @@ public:
     void applyFilter();
 
 signals:
+    void elementSelected(qds::core::EntityId id);
     void elementActivated(qds::core::EntityId id);
 
 private:
     QString categoryName(qds::core::ElementKind kind) const;
     QString elementText(const qds::core::DocumentElement &element) const;
+    void selectItem(QTreeWidgetItem *item);
     void activateItem(QTreeWidgetItem *item);
 
     QPointer<DocumentController> m_controller;

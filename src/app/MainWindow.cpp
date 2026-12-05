@@ -150,6 +150,7 @@ MainWindow::MainWindow(QWidget *parent)
     connect(m_scene, &DiagramScene::formulaEditorRequested, this, &MainWindow::editFormula);
     connect(m_scene, &DiagramScene::displayPropertiesRequested, this, &MainWindow::editDisplayProperties);
     connect(m_scene, &DiagramScene::editingLockRequested, this, &MainWindow::setEditingLocked);
+    connect(m_scene, &QGraphicsScene::selectionChanged, this, &MainWindow::updateSelectionLinks);
 
     QSettings settings;
     const QStringList recent = settings.value(QStringLiteral("recentFiles")).toStringList();
@@ -599,10 +600,20 @@ void MainWindow::createDockWidgets()
             m_view->centerOn(item);
         }
     });
+    connect(modelPanel, &ModelPanel::elementSelected, this, [this](qds::core::EntityId id) {
+        if (DiagramItem *item = m_scene->item(id)) {
+            m_scene->clearSelection();
+            item->setSelected(true);
+        }
+        m_simulation->setWorkbenchVariable(id);
+        if (m_scalarLiterals)
+            m_scalarLiterals->selectVariable(id);
+    });
 
     QDockWidget *constantsDock = new QDockWidget(tr("Constants"), this);
     constantsDock->setObjectName(QStringLiteral("constantsDock"));
-    constantsDock->setWidget(new ScalarLiteralSlider(m_controller, constantsDock));
+    m_scalarLiterals = new ScalarLiteralSlider(m_controller, constantsDock);
+    constantsDock->setWidget(m_scalarLiterals);
     addDockWidget(Qt::RightDockWidgetArea, constantsDock);
 
     QDockWidget *issuesDock = new QDockWidget(tr("Model validation"), this);
@@ -687,6 +698,19 @@ void MainWindow::saveWindowLayout()
     QSettings settings;
     settings.setValue(QStringLiteral("mainWindow/geometry"), saveGeometry());
     settings.setValue(QStringLiteral("mainWindow/state"), saveState());
+}
+
+void MainWindow::updateSelectionLinks()
+{
+    const QList<QGraphicsItem *> selection = m_scene->selectedItems();
+    if (selection.size() != 1)
+        return;
+    const auto *item = dynamic_cast<const DiagramItem *>(selection.front());
+    if (!item || !dynamic_cast<const qds::core::ModelElement *>(m_controller->document().find(item->id())))
+        return;
+    m_simulation->setWorkbenchVariable(item->id());
+    if (m_scalarLiterals)
+        m_scalarLiterals->selectVariable(item->id());
 }
 
 void MainWindow::updateCursorStatus()

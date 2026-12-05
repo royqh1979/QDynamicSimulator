@@ -45,6 +45,7 @@
 #include <QTableView>
 #include <QTextStream>
 #include <QTranslator>
+#include <QTreeWidget>
 
 #include <QVector>
 
@@ -1262,6 +1263,32 @@ int main(int argc, char **argv)
     }
     const qint64 diagnosticNs = timer.nsecsElapsed();
 
+    MainWindow selectionWindow;
+    auto *selectionController = selectionWindow.findChild<DocumentController *>();
+    const EntityId selectionRate = selectionController->createVariable(ElementKind::Variable, QPointF());
+    selectionController->renameElement(selectionRate, "rate");
+    selectionController->setEquation(selectionRate, "2");
+    const EntityId selectionOutput = selectionController->createVariable(ElementKind::Variable, QPointF(200.0, 0.0));
+    selectionController->renameElement(selectionOutput, "output");
+    selectionController->setEquation(selectionOutput, "rate * 2");
+    auto *selectionTree = selectionWindow.findChild<QTreeWidget *>(QStringLiteral("modelTree"));
+    auto *selectionSession = selectionWindow.findChild<SimulationController *>();
+    if (!selectionTree || !selectionSession)
+        return 75;
+    QTreeWidgetItem *rateItem = selectionTree->findItems(QStringLiteral("rate"), Qt::MatchExactly | Qt::MatchRecursive, 0).value(0);
+    QTreeWidgetItem *outputItem = selectionTree->findItems(QStringLiteral("output"), Qt::MatchExactly | Qt::MatchRecursive, 0).value(0);
+    if (!rateItem || !outputItem)
+        return 76;
+    timer.restart();
+    int modelSelectionCount = 0;
+    for (int index = 0; index < 1000; ++index) {
+        selectionTree->setCurrentItem(index % 2 == 0 ? rateItem : outputItem);
+        ++modelSelectionCount;
+    }
+    const qint64 modelSelectionNs = timer.nsecsElapsed();
+    if (selectionSession->workbenchNameKey() != QStringLiteral("output"))
+        return 77;
+
     const int lifetimeIterations = std::max(10, std::min(100, count / 10));
     timer.restart();
     int windowLifetimeCount = 0;
@@ -1392,6 +1419,8 @@ int main(int argc, char **argv)
                         << "comment_content_edit,1000," << commentEditNs / 1e6 << "," << commentEditNs / 1000.0 / 1000 << "\n"
                         << "model_panel_refresh,1000," << modelPanelNs / 1e6 << "," << modelPanelNs / 1000.0 / 1000 << "\n"
                         << "model_panel_filter,1000," << modelFilterNs / 1e6 << "," << modelFilterNs / 1000.0 / 1000 << "\n"
+                        << "model_panel_selection," << modelSelectionCount << "," << modelSelectionNs / 1e6 << ","
+                        << modelSelectionNs / 1000.0 / modelSelectionCount << "\n"
                         << "font_style_edit," << fontStyleCount << "," << fontStyleNs / 1e6 << "," << fontStyleNs / 1000.0 / count << "\n"
                         << "workspace_roundtrip," << workspaceCount << "," << workspaceNs / 1e6 << "," << workspaceNs / 1000.0 / workspaceCount << "\n"
                         << "png_render," << pngRenderCount << "," << pngRenderNs / 1e6 << "," << pngRenderNs / 1000.0 / pngRenderCount << "\n"
@@ -1461,7 +1490,7 @@ int main(int argc, char **argv)
         && sessionCount == count && sessionSamples == count * 2 && tableRowCount == count * 2
         && resultsRefreshCount == count && showCurrentCount == count && settingsDialogCount == count
         && literalUpdateCount == 1000 && lockToggleCount == 1000 && sliderScene && sliderScene->editingLocked()
-        && diagnosticCount == 1000
+        && diagnosticCount == 1000 && modelSelectionCount == 1000
         && windowLifetimeCount == lifetimeIterations && controllerSceneLifetimeCount == lifetimeIterations
         && documentResetLifetimeCount == lifetimeIterations && endpointLifetimeCount == lifetimeIterations
         && chartSeriesCount == 10 && chartImageValid && chartPngWritten
