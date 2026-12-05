@@ -1,5 +1,6 @@
 #include "CausesStripWidget.h"
 #include "RunsCompareModel.h"
+#include "NumericSpinBox.h"
 #include "DiagramItems.h"
 #include "DiagramScene.h"
 #include "DiagramView.h"
@@ -928,6 +929,11 @@ int main(int argc, char **argv)
         QApplication::processEvents();
         window.resize(977, 633);
         window.move(41, 61);
+        auto *resultsDock = window.findChild<QDockWidget *>(QStringLiteral("resultsDock"));
+        if (!resultsDock)
+            return 78;
+        window.addDockWidget(Qt::RightDockWidgetArea, resultsDock);
+        resultsDock->show();
         const QSize expectedSize = window.size();
         timer.restart();
         window.close();
@@ -940,6 +946,10 @@ int main(int argc, char **argv)
             return 26;
         if (expectedState.isEmpty())
             return 27;
+        auto *restoredResults = restored.findChild<QDockWidget *>(QStringLiteral("resultsDock"));
+        if (!restoredResults || restoredResults->isHidden()
+            || restored.dockWidgetArea(restoredResults) != Qt::RightDockWidgetArea)
+            return 79;
         if (restored.corner(Qt::BottomLeftCorner) != Qt::LeftDockWidgetArea
             || restored.corner(Qt::BottomRightCorner) != Qt::RightDockWidgetArea
             || !restored.windowTitle().startsWith(QStringLiteral("Untitled "))
@@ -1214,12 +1224,11 @@ int main(int argc, char **argv)
     sliderController->renameElement(sliderRate, "rate");
     sliderController->setEquation(sliderRate, "2");
     auto *lockAction = sliderWindow.findChild<QAction *>(QStringLiteral("lockAction"));
-    auto *literalValue = sliderWindow.findChild<QDoubleSpinBox *>(QStringLiteral("scalarLiteralValue"));
-    auto *literalMaximum = sliderWindow.findChild<QDoubleSpinBox *>(QStringLiteral("scalarLiteralMaximum"));
-    if (!lockAction || !literalValue || !literalMaximum)
+    auto *literalValue = sliderWindow.findChild<NumericSpinBox *>(QStringLiteral("constantValue"));
+    if (!lockAction || !literalValue)
         return 72;
     lockAction->trigger();
-    literalMaximum->setValue(10.0);
+    sliderController->setSimulationRange(sliderRate, SimulationRange {0.0, 10.0, 0.5});
     const quint64 literalCompilationRevision = sliderController->compilationRevision();
     timer.restart();
     int literalUpdateCount = 0;
@@ -1231,6 +1240,18 @@ int main(int argc, char **argv)
     if (sliderController->compilationRevision() != literalCompilationRevision
         || sliderController->document().findByName("rate")->equation() != QStringLiteral("1"))
         return 73;
+    timer.restart();
+    int literalRangeCount = 0;
+    for (int index = 0; index < 1000; ++index) {
+        const double maximum = index % 2 == 0 ? 10.0 : 20.0;
+        sliderController->setSimulationRange(sliderRate, SimulationRange {0.0, maximum, 0.5});
+        ++literalRangeCount;
+    }
+    const qint64 literalRangeNs = timer.nsecsElapsed();
+    const auto *literalModel = static_cast<const ModelElement *>(sliderController->document().find(sliderRate));
+    if (!literalModel || literalModel->simulationRange()->maximum != 20.0
+        || sliderController->compilationRevision() != literalCompilationRevision)
+        return 80;
     timer.restart();
     int lockToggleCount = 0;
     for (int index = 0; index < 1000; ++index) {
@@ -1450,6 +1471,8 @@ int main(int argc, char **argv)
                         << settingsDialogNs / 1000.0 / settingsDialogCount << "\n"
                         << "scalar_literal_slider_updates," << literalUpdateCount << "," << literalUpdateNs / 1e6 << ","
                         << literalUpdateNs / 1000.0 / literalUpdateCount << "\n"
+                        << "scalar_literal_range_edits," << literalRangeCount << "," << literalRangeNs / 1e6 << ","
+                        << literalRangeNs / 1000.0 / literalRangeCount << "\n"
                         << "scalar_literal_compilation_revisions,0,,\n"
                         << "editing_lock_toggles," << lockToggleCount << "," << lockToggleNs / 1e6 << ","
                         << lockToggleNs / 1000.0 / lockToggleCount << "\n"
@@ -1489,7 +1512,7 @@ int main(int argc, char **argv)
         && !dependentArrows.empty() && dependentEndpointChecksum != 0.0
         && sessionCount == count && sessionSamples == count * 2 && tableRowCount == count * 2
         && resultsRefreshCount == count && showCurrentCount == count && settingsDialogCount == count
-        && literalUpdateCount == 1000 && lockToggleCount == 1000 && sliderScene && sliderScene->editingLocked()
+        && literalUpdateCount == 1000 && literalRangeCount == 1000 && sliderScene && sliderScene->editingLocked()
         && diagnosticCount == 1000 && modelSelectionCount == 1000
         && windowLifetimeCount == lifetimeIterations && controllerSceneLifetimeCount == lifetimeIterations
         && documentResetLifetimeCount == lifetimeIterations && endpointLifetimeCount == lifetimeIterations

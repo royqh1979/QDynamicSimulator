@@ -7,6 +7,7 @@
 #include <core/Lookup.h>
 
 #include <cstddef>
+#include <cmath>
 #include <optional>
 #include <QString>
 #include <utility>
@@ -41,6 +42,23 @@ private:
     Formula m_formula;
 };
 
+struct SimulationRange {
+    double minimum = 0.0;
+    double maximum = 0.0;
+    double step = 0.0;
+
+    bool isValid() const
+    {
+        return std::isfinite(minimum) && std::isfinite(maximum) && std::isfinite(step)
+            && minimum <= maximum && step > 0.0;
+    }
+    bool operator==(const SimulationRange &other) const
+    {
+        return minimum == other.minimum && maximum == other.maximum && step == other.step;
+    }
+    bool operator!=(const SimulationRange &other) const { return !(*this == other); }
+};
+
 class ModelElement : public DocumentElement
 {
 public:
@@ -53,6 +71,7 @@ public:
     const QString &unit() const { return m_unit; }
     const QString &comment() const { return m_comment; }
     const std::optional<LookupDefinition> &lookup() const { return m_lookup; }
+    const std::optional<SimulationRange> &simulationRange() const { return m_simulationRange; }
 
 protected:
     ModelElement(EntityId id, ElementKind kind)
@@ -97,6 +116,7 @@ private:
     void setUnit(QString unit) { m_unit = std::move(unit); }
     void setComment(QString comment) { m_comment = std::move(comment); }
     void setLookup(std::optional<LookupDefinition> lookup) { m_lookup = std::move(lookup); }
+    void setSimulationRange(std::optional<SimulationRange> range) { m_simulationRange = range; }
 
     QVector<ArrayElementEquation> elementEquationData() const
     {
@@ -114,6 +134,7 @@ private:
     QString m_unit;
     QString m_comment;
     std::optional<LookupDefinition> m_lookup;
+    std::optional<SimulationRange> m_simulationRange;
 };
 
 class Stock final : public ModelElement

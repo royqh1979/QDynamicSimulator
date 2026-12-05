@@ -89,7 +89,7 @@ Run results
 
 - Datasets 同时是 Control Panel 的数据集页面；每个命名 Run 具有独立加载状态。最新运行排在前面，Graph/Table/Causes Strip 默认作用于全部已加载 Run。
 - 已加载 Run、Workbench Variable 和图中其他可见变量是三组不同状态，不得共用一个布尔选择字段。
-- 没有 Run 时 Dock 可保持隐藏；运行成功且完成时 Document 的 simulationRevision 与该 Run 一致，则自动显示 Graph、选择 lastRunId 对应的此次 Run，并显示 Completed、样本数和 Run Name。运行期间或完成后模型已修改时只保留过期结果，不自动弹出 Dock。即使小模型瞬间完成也遵循同一规则，不让用户靠“是否弹出覆盖提示”判断是否运行。失败/取消运行继续通过状态栏和 Diagnostics 显示，不产生虚假成功图表。
+- 默认没有 Run 时 Dock 保持隐藏；恢复窗口布局时以用户保存的可见状态和停靠位置为准，不得在 restoreState 后再次无条件隐藏。关闭窗口时先保存布局，再 reset 仿真会话，避免 reset 的空结果通知改写即将保存的 Dock 可见状态。运行成功且完成时 Document 的 simulationRevision 与该 Run 一致，则自动显示 Graph、选择 lastRunId 对应的此次 Run，并显示 Completed、样本数和 Run Name。运行期间或完成后模型已修改时只保留过期结果，不自动弹出 Dock。即使小模型瞬间完成也遵循同一规则，不让用户靠“是否弹出覆盖提示”判断是否运行。失败/取消运行继续通过状态栏和 Diagnostics 显示，不产生虚假成功图表。
 - Diagnostics 复用现有模型检查面板或共享诊断视图，不复制诊断存储。
 - 变量列表显示名称、单位、可见勾选状态和 Run 状态，不把名称作为身份。
 - 默认显示 Workbench Variable；仅在它为空时选择首个 Stock。Variable/Flow 可搜索并追加，数值常量不进入下拉框；若 Workbench 是被过滤的数值常量，则保留空当前项且不回退到其他变量。文档 reset 先清空 Runs，再发送 Workbench 通知，禁止用旧 Run 回填名称。变量过多时使用列表虚拟化和延迟搜索，不一次生成图表点对象。
@@ -100,7 +100,7 @@ Run results
 建模到模拟的界面必须显示“结构完成但尚不能运行”的状态，而不是等运行失败后才知道公式缺失。
 
 - 元素创建使用工具栏实体预览和左键拖拽 Flow/Arrow。Vensim 的单击起点/终点教程只说明流程，不改变本项目鼠标约定。
-- Equation Editor 动作打开当前元素的 FormulaEditorDialog，不新增另一套公式存储。Lock 时仍保留入口，但名称、公式、单位和说明均只读且不能确认修改。公式编辑器随对话框双向伸缩，不再固定高度。变量列表/补全可以插入名称；换行和空白只影响公式源文本，名称内部不能插入换行。
+- Equation Editor 动作打开当前元素的 FormulaEditorDialog，不新增另一套公式存储。Formula 页保留名称、公式、单位和说明，Simulation range 页维护 Scalar Literal 的 min/max/step；Lock 时两页均只读且不能确认修改。公式编辑器随对话框双向伸缩，不再固定高度。变量列表/补全可以插入名称；换行和空白只影响公式源文本，名称内部不能插入换行。
 - 缺少公式、公式不完整、缺少必要输入或存在诊断的元素在画布上有明确警告轮廓/标记；完成后立即清除。颜色不是唯一通道，还需图标或文本以支持可访问性。
 - Stock 编辑显示 Initial value 公式、单位和流入/流出关系；Flow 由端点方向自动决定加减。不得把 Stock 初值伪装成可自由编辑的 INTEG 表达式，也不要求用户手工维护净流入字符串。
 - Flow/Variable 编辑各自公式和单位；Flow 的方向与符号由 FlowEndpoints 决定，改变方向必须经过现有重连命令。
@@ -276,7 +276,7 @@ QDS 只保存当前 Document，不包含 SimulationRun。当前 Run 只存在于
 
 - Lock 是 MainWindow 的编辑会话状态，不进入 Document、QDS、undo 或 Run。用户可手动 Lock/Unlock；模拟实际启动时自动 Lock，Compiling/Running/Cancelling 期间禁止 Unlock，完成、取消或失败后保持 Lock。其它按钮、工具切换和文档操作均不隐式 Unlock。Lock 工具位于 Select 之前；元素右键菜单和各 Dock 的右键菜单共享同一切换入口，运行中的解锁请求仍由 MainWindow 拒绝。
 - Lock 禁止普通模型和画布编辑。唯一例外是纯数字字面量 Variable 的 Slider；识别复用模型查询 `Document::isScalarLiteralVariable()`，不把 Slider 资格引入通用 Literal 分类，也不为 Slider 新建变量分类。运行中的 Slider 只影响后续 Run，不修改正在执行的请求或历史结果。
-- Slider 的范围和步长是显示会话状态，不进入公式 AST；当前值通过 Controller 的受控编辑和 ChangeSet 写入当前 Document，保留 undo/redo 与 QDS 持久化。只接受不带维度的普通标量 Variable 数字字面量；非有限值、非字面量、数组、Data、Stock、宏内部变量和特殊模型设置不提供该编辑通道，也不新增编译期求值。
-- 右侧 Constants Dock 提供按名称排序的 Literal 变量选择器、数值框、最小值、最大值、步长和水平滑块。数值框与滑块都调用同一 `setScalarLiteralValue()`；拖动过程使用一个 undo 宏，范围调整只改变会话控件。Lock 和运行中不禁用该 Dock，没有合法变量时控件禁用。
+- `SimulationRange{minimum,maximum,step}` 是可选的模型编辑元数据，不进入公式 AST，也不影响结果或编译修订。它只接受 `isScalarLiteralVariable()` 元素，三个数值有限且 min<=max、step>0；当前公式值继续通过 `setScalarLiteralValue()` 写入。范围通过 ElementData/ChangeSet 支持 undo/redo、复制粘贴和 QDS/MDL，不再由 Widget 私有保存。MDL 仅接受三个有限数值的 `[min,max,step]`，其它范围语法继续发出未保留警告。
+- Constants Dock 使用名称/当前值两列表格列出全部 Scalar Literal，选择联动和值编辑均通过 DocumentController。画布在 Lock 且单选合法 Literal 时，于元素下方显示 Slider，Slider 下方分别显示最小值、当前值和最大值；解锁、多选、删除或 reset 时隐藏。公式编辑器分为 Formula 和 Simulation range 两页，范围在后者编辑，Lock 时所有页只读。所有数值使用去尾随零格式。
 - 连续 Run 的结构复用、常量输入和编译/结果修订分离按 [仿真引擎设计](simulation.md) 5.2 执行。字面量公式不进入执行 DAG，Run 开始前直接填写 Arena；但变量身份、Slot、输出顺序和结果元数据不能删除。Lock 不是缓存键，也不应使外部数据或结构变化被忽略。
 - 验收覆盖：手动 Lock/Unlock、运行中禁止 Unlock、结束后保持、其它工具不改变状态、Slider 在 Lock/运行中可用、活跃 Run 不被修改，以及第二次 Run 的编译调用次数和新旧常量结果。窗口析构时必须断开 UndoStack 回调，避免 Qt 子对象销毁期间访问已销毁的 MainWindow 成员。

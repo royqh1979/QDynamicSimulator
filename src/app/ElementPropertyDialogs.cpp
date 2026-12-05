@@ -2,6 +2,7 @@
 
 #include "DocumentController.h"
 #include "EquationEditor.h"
+#include "NumericSpinBox.h"
 
 #include <QApplication>
 #include <QDialogButtonBox>
@@ -13,7 +14,10 @@
 #include <QMessageBox>
 #include <QPushButton>
 #include <QSpinBox>
+#include <QTabWidget>
 #include <QVBoxLayout>
+
+#include <cmath>
 
 using namespace qds::core;
 
@@ -27,6 +31,10 @@ FormulaEditorDialog::FormulaEditorDialog(DocumentController *controller, EntityI
     , m_unitEdit(new QLineEdit(this))
     , m_commentEdit(new QLineEdit(this))
     , m_buttons(new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this))
+    , m_tabs(new QTabWidget(this))
+    , m_minimum(new NumericSpinBox(this))
+    , m_maximum(new NumericSpinBox(this))
+    , m_step(new NumericSpinBox(this))
 {
     setObjectName(QStringLiteral("formulaEditorDialog"));
     m_nameEdit->setObjectName(QStringLiteral("nameEdit"));
@@ -78,10 +86,40 @@ FormulaEditorDialog::FormulaEditorDialog(DocumentController *controller, EntityI
     form->addRow(flowsLabel, m_flowsEdit);
     form->addRow(tr("Unit"), m_unitEdit);
     form->addRow(tr("Comment"), m_commentEdit);
+    const double currentValue = model ? numericLiteralValue(model->formula()).value_or(0.0) : 0.0;
+    const double span = std::max(1.0, std::abs(currentValue));
+    const SimulationRange range = model && model->simulationRange() ? *model->simulationRange()
+        : SimulationRange {currentValue - span, currentValue + span, span / 100.0};
+    for (NumericSpinBox *spin : {m_minimum, m_maximum, m_step}) {
+        spin->setDecimals(12);
+        spin->setRange(-1.0e12, 1.0e12);
+    }
+    m_step->setRange(1.0e-9, 1.0e12);
+    m_minimum->setObjectName(QStringLiteral("rangeMinimum"));
+    m_maximum->setObjectName(QStringLiteral("rangeMaximum"));
+    m_step->setObjectName(QStringLiteral("rangeStep"));
+    m_minimum->setValue(range.minimum);
+    m_maximum->setValue(range.maximum);
+    m_step->setValue(range.step);
+
+    auto *formulaPage = new QWidget(this);
+    auto *formulaLayout = new QVBoxLayout(formulaPage);
+    formulaLayout->addLayout(form, 1);
+    m_tabs->setObjectName(QStringLiteral("formulaTabs"));
+    m_tabs->addTab(formulaPage, tr("Formula"));
+    auto *rangePage = new QWidget(this);
+    rangePage->setObjectName(QStringLiteral("simulationRangeTab"));
+    auto *rangeForm = new QFormLayout(rangePage);
+    rangeForm->addRow(tr("Minimum"), m_minimum);
+    rangeForm->addRow(tr("Maximum"), m_maximum);
+    rangeForm->addRow(tr("Step"), m_step);
+    const int rangeIndex = m_tabs->addTab(rangePage, tr("Simulation range"));
+    m_tabs->setTabEnabled(rangeIndex, model && m_controller->document().isScalarLiteralVariable(m_id));
+
     connect(m_buttons, &QDialogButtonBox::accepted, this, &FormulaEditorDialog::accept);
     connect(m_buttons, &QDialogButtonBox::rejected, this, &FormulaEditorDialog::reject);
     QVBoxLayout *layout = new QVBoxLayout(this);
-    layout->addLayout(form, 1);
+    layout->addWidget(m_tabs, 1);
     layout->addWidget(m_buttons);
 }
 
@@ -92,6 +130,9 @@ void FormulaEditorDialog::setReadOnly(bool readOnly)
     m_equationEdit->setReadOnly(readOnly);
     m_unitEdit->setReadOnly(readOnly);
     m_commentEdit->setReadOnly(readOnly);
+    m_minimum->setEnabled(!readOnly);
+    m_maximum->setEnabled(!readOnly);
+    m_step->setEnabled(!readOnly);
     m_buttons->button(QDialogButtonBox::Ok)->setEnabled(!readOnly);
 }
 
@@ -114,6 +155,10 @@ void FormulaEditorDialog::accept()
         QMessageBox::warning(this, tr("Invalid name"), tr("The name cannot be empty or duplicate another variable."));
         return;
     }
+    if (m_controller->document().isScalarLiteralVariable(m_id) && m_minimum->value() > m_maximum->value()) {
+        QMessageBox::warning(this, tr("Invalid range"), tr("The minimum cannot exceed the maximum."));
+        return;
+    }
     m_controller->undoStack().beginMacro(tr("Edit formula"));
     m_controller->renameElement(m_id, name);
     if (model->kind() == ElementKind::Stock)
@@ -122,6 +167,8 @@ void FormulaEditorDialog::accept()
         m_controller->setEquation(m_id, equation);
     m_controller->setUnit(m_id, unit);
     m_controller->setComment(m_id, comment);
+    if (m_controller->document().isScalarLiteralVariable(m_id))
+        m_controller->setSimulationRange(m_id, SimulationRange {m_minimum->value(), m_maximum->value(), m_step->value()});
     m_controller->undoStack().endMacro();
     QDialog::accept();
 }

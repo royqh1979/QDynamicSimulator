@@ -9,6 +9,8 @@ class DocumentController;
 class EquationEditor;
 class QDialogButtonBox;
 class QDoubleSpinBox;
+class NumericSpinBox;
+class QTabWidget;
 class QFontComboBox;
 class QLabel;
 class QLineEdit;
@@ -33,6 +35,10 @@ private:
     QLineEdit *m_unitEdit;
     QLineEdit *m_commentEdit;
     QDialogButtonBox *m_buttons;
+    QTabWidget *m_tabs;
+    NumericSpinBox *m_minimum;
+    NumericSpinBox *m_maximum;
+    NumericSpinBox *m_step;
     bool m_readOnly = false;
 };
 

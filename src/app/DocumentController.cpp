@@ -398,6 +398,23 @@ bool DocumentController::setLookup(EntityId id, const std::optional<LookupDefini
     return true;
 }
 
+bool DocumentController::setSimulationRange(EntityId id, const std::optional<SimulationRange> &range)
+{
+    if (!m_document.find(id))
+        return false;
+    ChangeRecord record;
+    record.id = id;
+    record.kind = m_document.find(id)->kind();
+    record.before = m_document.capture(id);
+    if (!m_document.setSimulationRange(id, range))
+        return false;
+    record.after = m_document.capture(id);
+    if (*record.before == *record.after)
+        return true;
+    pushChanges(ChangeSet {{std::move(record)}}, true);
+    return true;
+}
+
 bool DocumentController::setSimulationSettings(const SimulationSettings &settings)
 {
     if (!settings.isValid())

@@ -8,12 +8,15 @@ add_library(qds-editor STATIC
     DiagramView.h
     CausesStripWidget.cpp
     CausesStripWidget.h
+    ConstantsTable.cpp
+    ConstantsTable.h
     DocumentController.cpp
     DocumentController.h
     ElementPropertyDialogs.cpp
     ElementPropertyDialogs.h
     ModelPanel.cpp
     ModelPanel.h
+    NumericSpinBox.h
     SimulationCauses.cpp
     SimulationCauses.h
     EquationEditor.cpp

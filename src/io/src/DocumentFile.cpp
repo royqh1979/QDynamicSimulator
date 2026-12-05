@@ -634,6 +634,11 @@ QByteArray writeNativeXml(const core::Document &document, const Workspace &works
         writer.writeStartElement(nativeKindTag(element.kind()));
         writer.writeAttribute(QStringLiteral("uid"), QString::number(element.id()));
         writer.writeAttribute(QStringLiteral("name"), (element.displayName()));
+        if (const auto &range = element.simulationRange()) {
+            writer.writeAttribute(QStringLiteral("range"),
+                QStringLiteral("%1,%2,%3").arg(QString::number(range->minimum, 'g', 17),
+                    QString::number(range->maximum, 'g', 17), QString::number(range->step, 'g', 17)));
+        }
         writeNativeFont(writer, document.diagram().fontStyle(element.id()));
         const core::Vec2 position = document.diagram().position(element.id());
         writer.writeAttribute(QStringLiteral("x"), QString::number(position.x, 'g', 15));
@@ -853,6 +858,20 @@ bool parseNativeElement(QXmlStreamReader &reader, NativeRecord &record, const co
     if (!uidOk || record.uid == 0 || !xOk || !yOk)
         return false;
     record.data.displayName = attributes.value(QStringLiteral("name")).toString();
+    if (attributes.hasAttribute(QStringLiteral("range"))) {
+        const QStringList fields = attributes.value(QStringLiteral("range")).toString().split(',');
+        if (fields.size() != 3)
+            return false;
+        bool minimumOk = false;
+        bool maximumOk = false;
+        bool stepOk = false;
+        const double minimum = fields[0].toDouble(&minimumOk);
+        const double maximum = fields[1].toDouble(&maximumOk);
+        const double step = fields[2].toDouble(&stepOk);
+        if (!minimumOk || !maximumOk || !stepOk)
+            return false;
+        record.data.simulationRange = core::SimulationRange {minimum, maximum, step};
+    }
     record.data.font.family = attributes.value(QStringLiteral("font-family")).toString();
     if (attributes.hasAttribute(QStringLiteral("font-size"))) {
         bool fontSizeOk = false;

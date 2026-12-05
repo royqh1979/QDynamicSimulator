@@ -171,6 +171,7 @@ public:
 
     int type() const override;
     QRectF boundingRect() const override;
+    QPainterPath shape() const override;
     QRectF labelRect() const override;
     void paint(QPainter *painter, const QStyleOptionGraphicsItem *option, QWidget *widget) override;
     qds::core::EntityId id() const override { return m_id; }
