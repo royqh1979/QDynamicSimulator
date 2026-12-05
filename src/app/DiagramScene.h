@@ -67,6 +67,7 @@ public:
     QRectF contentRect(bool selectionOnly = false) const;
     QImage renderImage(bool selectionOnly = false);
     void setSnapEnabled(bool enabled);
+    void refreshAppearance();
     void setSelectedRouteMode(qds::core::RouteMode mode);
     void resetSelectedRoute();
     void rerouteAll();

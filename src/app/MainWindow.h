@@ -22,6 +22,7 @@ class DocumentController;
 class ConstantsTable;
 class SimulationController;
 class SimulationResultsWidget;
+struct AppearanceSettings;
 
 namespace qds::io {
 struct Workspace;
@@ -85,6 +86,8 @@ private:
     void runSimulation();
     void showSimulationResults(SimulationResultView view);
     void openSimulationSettings();
+    void openAppSettings();
+    void applyAppearanceSettings(const AppearanceSettings &settings);
     void updateSimulationControls();
     void updateRunNameChoices();
     QString nextAvailableRunName() const;

@@ -59,3 +59,16 @@ cmake --build <RELEASE_BUILD_DIR> --target profile-simulation profile-editor --p
 | stock_diagnostic_compile | 452.563 ms | 452.563 μs |
 
 这些数值用于发现表格重建、范围通知和画布代理创建异常，不作为积分性能门槛。Range 的 QDS/MDL 往返、非法值、undo/redo、reset 和只读行为由单元与集成测试验证。
+
+## Diagram 通知分类与 Range 职责复核
+
+最终两轮 `profile-editor 1000` 均验证 `scalar_literal_diagram_updates=0` 和编译修订不增加。数值更新、Range 编辑的原始结果如下：
+
+| 操作 | 第一轮 | 第二轮 |
+| --- | ---: | ---: |
+| scalar_literal_slider_updates | 1584.01 ms | 277.759 ms |
+| scalar_literal_range_edits | 1542.11 ms | 259.675 ms |
+| scalar_literal_diagram_updates | 0 次 | 0 次 |
+| scalar_literal_compilation_revisions | 0 次 | 0 次 |
+
+第一轮系统负载较高，第二轮多个未修改场景同步大幅缩短，不据此计算优化比例。调用次数直接证明纯 Literal/Range 更新没有进入 Scene 的 diagramUpdated 刷新路径。无显式 Range 的变量由公式编辑器确认生成 Range 后才显示 Slider；wfinv 真实鼠标测试同时验证手柄移动和 min/max 不变。

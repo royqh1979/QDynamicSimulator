@@ -13,6 +13,7 @@ public:
     explicit TimeSeriesChartWidget(QWidget *parent = nullptr);
 
     void setRuns(const QVector<SimulationRun> &runs, const QString &nameKey);
+    void refreshAppearance();
     void resetZoom();
     QPair<double, double> timeRange() const;
     void setTimeRange(double minimum, double maximum);

@@ -38,6 +38,7 @@ python tests/profile/check_random_samples.py random-samples.csv
 - [公式分析性能基线](formula-analysis.md)。
 - [仿真设置与引擎性能](simulation.md)。
 - [标量 Literal 输入、Plan 复用与 Lock/Slider](literal-plan-reuse.md)。
+- [应用设置对话框](app-settings.md)。
 - [SVG 图标验证与性能](icons.md)。
 - [Vensim MDL 导入性能](vensim-mdl.md)。
 - [UI 对象生命周期性能与压力验证](object-lifetime.md)。

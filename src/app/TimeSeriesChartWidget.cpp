@@ -1,8 +1,10 @@
 #include "TimeSeriesChartWidget.h"
 
 #include <core/MissingValue.h>
+#include <QApplication>
 #include <QChart>
 #include <QGraphicsLayout>
+#include <QLegend>
 #include <QLineSeries>
 #include <QMouseEvent>
 #include <QValueAxis>
@@ -26,6 +28,18 @@ TimeSeriesChartWidget::TimeSeriesChartWidget(QWidget *parent)
     m_chart->layout()->setContentsMargins(0, 0, 0, 0);
     m_chart->legend()->setVisible(false);
     setRuns({}, {});
+}
+
+void TimeSeriesChartWidget::refreshAppearance()
+{
+    const QFont font = QApplication::font();
+    m_chart->setTitleFont(font);
+    m_chart->legend()->setFont(font);
+    const auto axes = m_chart->axes();
+    for (QAbstractAxis *axis : axes) {
+        axis->setLabelsFont(font);
+        axis->setTitleFont(font);
+    }
 }
 
 void TimeSeriesChartWidget::setRuns(const QVector<SimulationRun> &runs, const QString &nameKey)
