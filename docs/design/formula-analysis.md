@@ -164,6 +164,7 @@ struct FunctionSignature {
 };
 
 const FunctionSignature *findFunctionSignature(const QString &nameKey);
+QStringList builtinFunctionNames();
 ```
 
 注册表覆盖 XMILE 3.5 全部内置函数的名称和参数个数，包括数学、统计、延迟、测试输入、时间及其它函数。分析阶段可识别全部签名，求值阶段复用同一注册表分派实现，避免函数列表散落。
@@ -207,7 +208,7 @@ DependencyGraph 的边统一为 **dependency → dependent**，表示必须先�
 
 ## 8. 标量求值与共享函数注册表
 
-内置函数集中在 `Function.h/.cpp` 注册，Analysis、SimulationBinder、DependencyAnalyzer、Optimizer 和 Evaluator 都通过 `findFunctionSignature()` 查询同一份参数个数、FunctionId、FunctionStateKind、simulationSupported、inlineSafe 和 FunctionDependencySpec。无参数内置函数也由签名派生，不再维护独立名称集合或 FunctionCategory。别名可共享 FunctionId，但各自保留 nameKey 与 arity。注册表只描述固定语义和能力，不保存求值状态；编译和运行期不再通过 nameKey 字符串链识别具体操作。inlineSafe 只表示函数结果可参与单用纯表达式内联，调用次数、惰性位置和输出写回仍由 Optimizer 按 AST 上下文判断。FunctionDependencySpec 描述输出类别、参数读取阶段和是否要求拆分调度，见 [状态函数依赖审计与静态执行图设计](stateful-dependencies.md)。
+内置函数集中在 `Function.h/.cpp` 注册，Analysis、SimulationBinder、DependencyAnalyzer、Optimizer 和 Evaluator 都通过 `findFunctionSignature()` 查询同一份参数个数、FunctionId、FunctionStateKind、simulationSupported、inlineSafe 和 FunctionDependencySpec；公式补全通过 `builtinFunctionNames()` 枚举同一注册表并转换为大写显示名称，不维护 UI 专用函数子集。无参数内置函数也由签名派生，不再维护独立名称集合或 FunctionCategory。别名可共享 FunctionId，但各自保留 nameKey 与 arity。注册表只描述固定语义和能力，不保存求值状态；编译和运行期不再通过 nameKey 字符串链识别具体操作。inlineSafe 只表示函数结果可参与单用纯表达式内联，调用次数、惰性位置和输出写回仍由 Optimizer 按 AST 上下文判断。FunctionDependencySpec 描述输出类别、参数读取阶段和是否要求拆分调度，见 [状态函数依赖审计与静态执行图设计](stateful-dependencies.md)。
 
 `Evaluation.h/.cpp` 提供不依赖 Document 或 Qt UI 的同步标量求值，可使用 QtCore 容器：
 

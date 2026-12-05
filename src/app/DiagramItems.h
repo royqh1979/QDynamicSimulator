@@ -48,7 +48,8 @@ class VariableItem : public DiagramItem
 public:
     enum { Type = UserType + 1 };
 
-    VariableItem(const qds::core::ModelElement &variable, const QPointF &position, QGraphicsItem *parent = nullptr);
+    VariableItem(const qds::core::ModelElement &variable, const QPointF &position,
+        const QString &previewName = QString(), QGraphicsItem *parent = nullptr);
 
     int type() const override;
     QRectF boundingRect() const override;

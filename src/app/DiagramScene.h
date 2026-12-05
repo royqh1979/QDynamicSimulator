@@ -105,6 +105,7 @@ private:
     void beginInlineEdit(DiagramItem *item);
     void finishInlineEdit(bool commit);
     void cancelRubberLine();
+    void finishConnection(const QPointF &scenePos);
     void cancelEndpointPreview();
     void createCreationPreview();
     void updateCreationPreview(const QPointF &position);

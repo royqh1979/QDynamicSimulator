@@ -1,5 +1,8 @@
 #include "EquationEditor.h"
 
+#include <core/formula/Function.h>
+
+#include <QAbstractItemModel>
 #include <QAbstractItemView>
 #include <QCompleter>
 #include <QKeyEvent>
@@ -56,16 +59,9 @@ EquationEditor::EquationEditor(QWidget *parent)
     m_completer->setWidget(this);
     m_completer->setCaseSensitivity(Qt::CaseInsensitive);
     m_completer->setCompletionMode(QCompleter::PopupCompletion);
-    m_completer->setModel(new QStringListModel(QStringList {
-        QStringLiteral("ABS"), QStringLiteral("DELAY"), QStringLiteral("EXP"), QStringLiteral("INTEG"),
-        QStringLiteral("LN"), QStringLiteral("LOOKUP"), QStringLiteral("MAX"), QStringLiteral("MIN"),
-        QStringLiteral("PULSE"), QStringLiteral("RAMP"), QStringLiteral("SMOOTH"), QStringLiteral("STEP")}, m_completer));
-    connect(m_completer, QOverload<const QString &>::of(&QCompleter::activated), this, [this](const QString &completion) {
-        QTextCursor cursor = textCursor();
-        cursor.movePosition(QTextCursor::StartOfWord, QTextCursor::KeepAnchor);
-        cursor.insertText(completion);
-        setTextCursor(cursor);
-    });
+    m_completer->setModel(new QStringListModel(qds::core::builtinFunctionNames(), m_completer));
+    connect(m_completer, QOverload<const QString &>::of(&QCompleter::activated),
+        this, &EquationEditor::insertCompletion);
 }
 
 QString EquationEditor::text() const
@@ -80,13 +76,18 @@ void EquationEditor::setText(const QString &text)
 
 void EquationEditor::setCompletionWords(const QStringList &words)
 {
-    QStringList functions {
-        QStringLiteral("ABS"), QStringLiteral("DELAY"), QStringLiteral("EXP"), QStringLiteral("INTEG"),
-        QStringLiteral("LN"), QStringLiteral("LOOKUP"), QStringLiteral("MAX"), QStringLiteral("MIN"),
-        QStringLiteral("PULSE"), QStringLiteral("RAMP"), QStringLiteral("SMOOTH"), QStringLiteral("STEP")};
+    QStringList functions = qds::core::builtinFunctionNames();
     functions.append(words);
     functions.removeDuplicates();
     m_completer->setModel(new QStringListModel(functions, m_completer));
+}
+
+void EquationEditor::insertCompletion(const QString &completion)
+{
+    QTextCursor cursor = textCursor();
+    cursor.movePosition(QTextCursor::StartOfWord, QTextCursor::KeepAnchor);
+    cursor.insertText(completion);
+    setTextCursor(cursor);
 }
 
 void EquationEditor::focusOutEvent(QFocusEvent *event)
@@ -102,9 +103,20 @@ void EquationEditor::keyPressEvent(QKeyEvent *event)
         QPlainTextEdit::keyPressEvent(event);
         return;
     }
+    if (m_completer->popup()->isVisible() && event->key() == Qt::Key_Escape) {
+        m_completer->popup()->hide();
+        event->accept();
+        return;
+    }
     if (m_completer->popup()->isVisible() && (event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter
-            || event->key() == Qt::Key_Escape || event->key() == Qt::Key_Tab)) {
-        QPlainTextEdit::keyPressEvent(event);
+            || event->key() == Qt::Key_Tab)) {
+        QModelIndex completion = m_completer->popup()->currentIndex();
+        if (!completion.isValid() && m_completer->completionModel()->rowCount() > 0)
+            completion = m_completer->completionModel()->index(0, 0);
+        if (completion.isValid())
+            insertCompletion(completion.data().toString());
+        m_completer->popup()->hide();
+        event->accept();
         return;
     }
     if (event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter) {

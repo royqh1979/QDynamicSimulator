@@ -33,6 +33,7 @@ protected:
 
 private:
     void complete();
+    void insertCompletion(const QString &completion);
 
     QCompleter *m_completer;
     EquationHighlighter *m_highlighter;

@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <QString>
+#include <QStringList>
 
 namespace qds::core {
 
@@ -189,6 +190,7 @@ struct FunctionSignature {
 };
 
 const FunctionSignature *findFunctionSignature(const QString &nameKey);
+QStringList builtinFunctionNames();
 bool isDataQueryFunction(FunctionId id);
 bool isExternalDataFunction(FunctionId id);
 

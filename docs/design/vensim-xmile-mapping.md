@@ -80,7 +80,7 @@ Vensim 内置 Sketch 工具集只提供一个 `Variable` 工具，用于创建 C
 
 本项目保留普通 `Variable`，并使用独立 `DataVariable` 和 `ElementKind::Data`；面板、工具、画布外形共用 Variable 投影，模拟编译使用独立 DataPlan。原始序列和取数策略已实现，派生 Data 方程仍由后续 DataCompiler 阶段实现。数值常量仅由实际公式识别，用于结果列表过滤等显示决策。Vensim 的 Existing Variable、Shadow Variable、Merge、Control、Reference Modes 等完整工具集也不因这份清单自动进入当前最小范围。
 
-Vensim Sketch 工具默认 sticky，并支持键盘选择；本项目当前创建操作结束后返回选择工具。该差异与既定的拖放创建、左键拖拽连线一样，不随参考资料自动改变。
+Vensim Sketch 工具默认 sticky，并支持键盘选择；本项目 Variable、Stock、Flow 和 Arrow 创建后也保持当前工具以支持连续创建，Comment 放置后返回选择工具。该差异与既定的点击放置、点击连线一样，不随参考资料自动改变。
 
 ## 5. 后续设计审查清单
 

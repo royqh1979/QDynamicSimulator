@@ -258,10 +258,11 @@ void DiagramItem::mouseReleaseEvent(QGraphicsSceneMouseEvent *event)
         emit moveFinished(id(), pos(), event->modifiers());
 }
 
-VariableItem::VariableItem(const qds::core::ModelElement &variable, const QPointF &position, QGraphicsItem *parent)
+VariableItem::VariableItem(const qds::core::ModelElement &variable, const QPointF &position,
+    const QString &previewName, QGraphicsItem *parent)
     : DiagramItem(parent)
     , m_id(variable.id())
-    , m_name((variable.displayName()))
+    , m_name(previewName.isEmpty() ? variable.displayName() : previewName)
     , m_kind(variable.kind())
 {
     setFlags(ItemIsMovable | ItemIsSelectable | ItemSendsGeometryChanges);
@@ -281,7 +282,7 @@ QSizeF variableBodySize(qds::core::ElementKind kind, const QString &name, const 
     if (kind == qds::core::ElementKind::Stock)
         return QSizeF(120.0, 50.0);
     const QFontMetricsF metrics(font);
-    return QSizeF(metrics.horizontalAdvance(name) + 8.0, metrics.height() + 8.0);
+    return QSizeF(std::ceil(metrics.horizontalAdvance(name)) + 8.0, metrics.height() + 8.0);
 }
 
 } // namespace

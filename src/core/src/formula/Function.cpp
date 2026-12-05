@@ -2,6 +2,7 @@
 
 #include <QHash>
 
+#include <algorithm>
 #include <array>
 
 namespace qds::core {
@@ -216,7 +217,7 @@ constexpr FunctionDependencySpec queueAgeRangeDependency {
 
 } // namespace
 
-const FunctionSignature *findFunctionSignature(const QString &nameKey)
+const QHash<QString, FunctionSignature> &functionSignatures()
 {
     using Id = FunctionId;
     using State = FunctionStateKind;
@@ -359,8 +360,33 @@ const FunctionSignature *findFunctionSignature(const QString &nameKey)
         {"random_triangular", {6, 6, Id::RandomTriangular, State::None, true}},
         {"random_lookup", {6, 6, Id::RandomLookup, State::None, true}}
     };
+    return signatures;
+}
+
+const FunctionSignature *findFunctionSignature(const QString &nameKey)
+{
+    const auto &signatures = functionSignatures();
     const auto found = signatures.find(nameKey);
     return found == signatures.end() ? nullptr : &found.value();
+}
+
+QStringList builtinFunctionNames()
+{
+    QStringList names;
+    const auto &signatures = functionSignatures();
+    names.reserve(signatures.size());
+    for (QString name : signatures.keys()) {
+        if (name == QStringLiteral("random_01"))
+            names.push_back(QStringLiteral("RANDOM 0 1"));
+        else {
+            name.replace(QChar('_'), QChar(' '));
+            names.push_back(name.toUpper());
+        }
+    }
+    std::sort(names.begin(), names.end(), [](const QString &left, const QString &right) {
+        return QString::localeAwareCompare(left, right) < 0;
+    });
+    return names;
 }
 
 bool isExternalDataFunction(FunctionId id)

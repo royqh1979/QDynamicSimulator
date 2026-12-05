@@ -591,6 +591,8 @@ int main(int argc, char **argv)
         QApplication::sendEvent(flowTargetView.viewport(), &press);
         QMouseEvent move(QEvent::MouseMove, end, flowTargetView.viewport()->mapToGlobal(end), Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
         QApplication::sendEvent(flowTargetView.viewport(), &move);
+        QMouseEvent endPress(QEvent::MouseButtonPress, end, flowTargetView.viewport()->mapToGlobal(end), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+        QApplication::sendEvent(flowTargetView.viewport(), &endPress);
         QMouseEvent release(QEvent::MouseButtonRelease, end, flowTargetView.viewport()->mapToGlobal(end), Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
         QApplication::sendEvent(flowTargetView.viewport(), &release);
         connectorToFlowNs += timer.nsecsElapsed();

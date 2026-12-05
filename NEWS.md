@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Flow/Arrow 改为点击源、移动预览、点击目标的创建方式，不再要求按住拖动；Variable/Stock 放置后保持创建工具，可连续创建多个元素。
+- Variable/Stock 创建预览显示类型占位名称，避免空名称导致预览不可见；Variable 文本宽度向上取整，避免预览和创建后名称被省略为 `...`；公式补全覆盖全部内置函数、当前模型 Variable/Flow/Data/Lookup 和自定义宏，支持 Tab/Enter 直接插入匹配项，Escape 仅关闭弹窗。
 - Simulation Settings 迁移到通用图标目录对话框，Time Bounds 页包含时间单位、开始/结束时间、TIME STEP 和 SAVEPER，Integration Method 独立选择 Euler/RK4；新增 Save results every time step，启用时 SAVEPER 禁用并始终等于 TIME STEP；未应用修改在切换页面时可选择 Apply、Discard 或 Cancel。
 - 新增 Tools → Settings 通用图标目录对话框，Appearance 支持界面字体/像素大小、Icon Zoom Ratio 和语言持久化；字体与图标立即应用，语言重启后生效，中文 Windows 新装默认使用 Microsoft YaHei。Variable/Stock 图标文字改为统一线宽的矢量路径。
 - 运行结果数据表隐藏行号并增加当前变量标题；图表与 Causes Strip 收紧边距，移除逐图图例，改在 Datasets 的 Run 前显示对应折线色块。
