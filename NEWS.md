@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Variable 随完整名称自动加宽，选中时使用细虚线边框；画布 Slider 手柄加宽并与对应元素水平居中，Constants 表格名称列按内容、数值列自动伸展。
+- Constants Dock 改为名称/当前值表格；Lock 时画布选中 Scalar Literal 下方显示 Slider，公式编辑器新增 Simulation range 页维护 min/max/step，范围支持撤销、QDS 和 MDL 往返。
+- Variable 图标改为 `[V]`、Stock 图标改为矩形内 `S`；普通 Variable 使用默认无边框矩形，Flow 名称区域支持直接点选。常量与范围数值不再显示无意义尾随零。
+- 修复重启后运行结果 Dock 被隐藏的问题；关闭时先保存布局再清空仿真会话，启动时恢复用户保存的可见状态和右侧停靠位置，无保存布局时仍默认隐藏。
 - Model 面板选择或画布单选数值元素现在同步 Constants 和 Workbench/运行结果变量；普通变量不会使 Constants 跳出不存在的 Literal 项。
 - Lock 工具移至 Select 前，元素和 Dock 右键菜单均可切换 Lock；Lock 时公式编辑器仍可只读打开，公式编辑区支持随对话框伸缩，编译失败自动显示并切换到模型检查面板。
 - 修复编译诊断：Stock 缺少初始值公式时明确报告初始值问题；XML 运行副本的 EntityId 正确映射回源模型，不再把 Stock 错误显示为同 ID 的其它变量。

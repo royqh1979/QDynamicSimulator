@@ -46,3 +46,16 @@ cmake --build <RELEASE_BUILD_DIR> --target profile-simulation profile-editor --p
 | simulation_literal_reused_cycle，1000 次 | 1.9533 ms | 2.0262 ms | 1.9533 / 2.0262 μs/次；编译 1 次 |
 
 同轮复用分别减少约 95.6% 和 95.5% 的总耗时，与较早高负载轮次约 96% 的比例一致。两轮 checksum 均为 9000，完整编译次数均从 1000 降为 1。较早基线、首轮和最终轮次全部保留，不选择性删除高负载数据。
+
+## Constants 表格、画布 Slider 与 Simulation range
+
+同一 `profile-editor 1000` 增加真实 MainWindow 场景：Slider 当前值更新 1000 次、Range 编辑 1000 次、模型面板选择 1000 次及 Stock 诊断 1000 次。全部通过综合校验，编译修订增量均为 0。
+
+| 操作 | 总耗时 | 每次耗时 |
+| --- | ---: | ---: |
+| scalar_literal_slider_updates | 1547.13 ms | 1547.13 μs |
+| scalar_literal_range_edits | 1459.29 ms | 1459.29 μs |
+| model_panel_selection | 877.212 ms | 877.212 μs |
+| stock_diagnostic_compile | 452.563 ms | 452.563 μs |
+
+这些数值用于发现表格重建、范围通知和画布代理创建异常，不作为积分性能门槛。Range 的 QDS/MDL 往返、非法值、undo/redo、reset 和只读行为由单元与集成测试验证。

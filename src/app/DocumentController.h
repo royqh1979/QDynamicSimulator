@@ -50,6 +50,7 @@ public:
     void setComment(qds::core::EntityId id, const QString &comment);
     void setCommentContent(qds::core::EntityId id, const QString &content);
     bool setLookup(qds::core::EntityId id, const std::optional<qds::core::LookupDefinition> &lookup);
+    bool setSimulationRange(qds::core::EntityId id, const std::optional<qds::core::SimulationRange> &range);
     bool setSimulationSettings(const qds::core::SimulationSettings &settings);
     void setFontStyle(qds::core::EntityId id, const QFont &font);
     void moveElements(const QVector<std::pair<qds::core::EntityId, QPointF>> &positions);

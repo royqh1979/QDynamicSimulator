@@ -128,6 +128,15 @@ bool validLookupData(ElementKind kind, const std::optional<LookupDefinition> &lo
     return !lookup || kind == ElementKind::Variable || kind == ElementKind::Flow;
 }
 
+bool validSimulationRangeData(const ElementData &data)
+{
+    if (!data.simulationRange)
+        return true;
+    return data.kind == ElementKind::Variable && data.dimensions.isEmpty()
+        && normalizeIdentifier(trimDisplayName(data.displayName)) != QStringLiteral("noise_seed")
+        && isNumericLiteralFormula(analyzeFormula(data.equation)) && data.simulationRange->isValid();
+}
+
 bool validDataSeries(const Document &document, const DataSeries &series, const QVector<QString> &dimensions)
 {
     QVector<QString> normalizedDimensions;
@@ -585,6 +594,7 @@ std::optional<ElementData> Document::capture(EntityId id) const
         data.unit = model->unit();
         data.comment = model->comment();
         data.lookup = model->lookup();
+        data.simulationRange = model->simulationRange();
         if (const auto *dataVariable = dynamic_cast<const DataVariable *>(model)) {
             data.dataInterpolation = dataVariable->interpolationMode();
             data.rawSeries = dataVariable->rawSeries();
@@ -614,6 +624,7 @@ bool Document::restore(const ElementData &data)
                 data.kind == ElementKind::Stock ? data.initialEquation : data.equation)))
         return false;
     if (!validFontData(data.kind, data.font) || !validLookupData(data.kind, data.lookup)
+        || !validSimulationRangeData(data)
         || !validDataDefinition(*this, data.kind, data.equation, data.dimensions, data.rawSeries))
         return false;
     if ((data.kind == ElementKind::Flow || data.kind == ElementKind::Connector)
@@ -657,6 +668,7 @@ bool Document::restore(const ElementData &data)
         model->setUnit(data.unit);
         model->setComment(data.comment);
         model->setLookup(data.lookup);
+        model->setSimulationRange(data.simulationRange);
         if (auto *stock = dynamic_cast<Stock *>(element.get()))
             stock->setInitialEquation(data.initialEquation);
         if (auto *dataVariable = dynamic_cast<DataVariable *>(element.get())) {
@@ -686,7 +698,7 @@ bool Document::apply(const ElementData &data)
     if (!element)
         return restore(data);
     if (element->kind() != data.kind || !validFontData(data.kind, data.font)
-        || !validLookupData(data.kind, data.lookup))
+        || !validLookupData(data.kind, data.lookup) || !validSimulationRangeData(data))
         return false;
     if ((data.kind == ElementKind::Flow || data.kind == ElementKind::Connector)
         && !validRouteData(data.kind, data.route))
@@ -712,6 +724,7 @@ bool Document::apply(const ElementData &data)
         model->setUnit(data.unit);
         model->setComment(data.comment);
         model->setLookup(data.lookup);
+        model->setSimulationRange(data.simulationRange);
         if (auto *stock = dynamic_cast<Stock *>(element))
             stock->setInitialEquation(data.initialEquation);
         if (auto *dataVariable = dynamic_cast<DataVariable *>(element)) {
@@ -892,6 +905,15 @@ bool Document::setLookup(EntityId id, const std::optional<LookupDefinition> &loo
     if (!model || !validLookupData(model->kind(), lookup))
         return false;
     model->setLookup(lookup);
+    return true;
+}
+
+bool Document::setSimulationRange(EntityId id, const std::optional<SimulationRange> &range)
+{
+    auto *model = dynamic_cast<ModelElement *>(findMutable(id));
+    if (!model || !isScalarLiteralVariable(id) || (range && !range->isValid()))
+        return false;
+    model->setSimulationRange(range);
     return true;
 }
 

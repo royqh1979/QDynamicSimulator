@@ -847,11 +847,31 @@ QList<QPointF> parsePoints(const QString &text)
     return result;
 }
 
-QString unitAndRange(const QString &metadata, bool &hasRange)
+QString unitAndRange(const QString &metadata, bool &hasRange, std::optional<SimulationRange> &simulationRange)
 {
+    simulationRange.reset();
     const int bracket = findOutside(metadata, '[');
     hasRange = bracket >= 0;
-    return bracket >= 0 ? metadata.left(bracket).trimmed() : metadata.trimmed();
+    if (bracket < 0)
+        return metadata.trimmed();
+    const int close = metadata.indexOf(']', bracket);
+    if (close < 0)
+        return metadata.left(bracket).trimmed();
+    const QStringList fields = metadata.mid(bracket + 1, close - bracket - 1).split(',');
+    if (fields.size() == 3) {
+        bool minimumOk = false;
+        bool maximumOk = false;
+        bool stepOk = false;
+        const double minimum = fields[0].toDouble(&minimumOk);
+        const double maximum = fields[1].toDouble(&maximumOk);
+        const double step = fields[2].toDouble(&stepOk);
+        if (minimumOk && maximumOk && stepOk) {
+            const SimulationRange candidate {minimum, maximum, step};
+            if (candidate.isValid())
+                simulationRange = candidate;
+        }
+    }
+    return metadata.left(bracket).trimmed();
 }
 
 std::optional<LookupDefinition> parseLookupDefinition(QString text)
@@ -982,7 +1002,13 @@ bool parseVariableRecord(const QString &record, VariableDef &definition, bool &s
     definition.data.kind = stock ? ElementKind::Stock
         : assignment.operation == QStringLiteral(":=") ? ElementKind::Data : ElementKind::Variable;
     if (parts.size() > 1)
-        definition.data.unit = unitAndRange(parts[1], hasRange);
+        definition.data.unit = unitAndRange(parts[1], hasRange, definition.data.simulationRange);
+    if (definition.data.simulationRange) {
+        if (stock || !isNumericLiteralFormula(analyzeFormula(right)))
+            definition.data.simulationRange.reset();
+        else
+            hasRange = false;
+    }
     if (parts.size() > 2)
         definition.data.comment = parts.mid(2).join(QStringLiteral("~")).trimmed();
     if (stock) {
@@ -1535,7 +1561,8 @@ bool MdlFile::importText(const QString &text, Document &document, QString *error
             || controlName == QStringLiteral("TIME_STEP") || controlName == QStringLiteral("SAVEPER");
         if (control) {
             bool range = false;
-            const QString unit = unitAndRange(splitOutside(record, '~').value(1), range);
+            std::optional<SimulationRange> ignoredRange;
+            const QString unit = unitAndRange(splitOutside(record, '~').value(1), range, ignoredRange);
             if (!unit.isEmpty())
                 timeUnit = unit;
             bool numeric = false;

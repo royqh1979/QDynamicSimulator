@@ -14,6 +14,7 @@ class DocumentController;
 class QGraphicsLineItem;
 class QGraphicsProxyWidget;
 class QImage;
+class ScalarLiteralSlider;
 
 class DiagramScene : public QGraphicsScene
 {
@@ -106,6 +107,7 @@ private:
     void createCreationPreview();
     void updateCreationPreview(const QPointF &position);
     void clearCreationPreview();
+    void syncLiteralEditor();
 
     QPointer<DocumentController> m_controller;
     QHash<qds::core::EntityId, DiagramItem *> m_items;
@@ -117,6 +119,8 @@ private:
     QPointer<RoutedItem> m_endpointPreviewItem;
     QPointer<DiagramItem> m_endpointTarget;
     QPointer<QGraphicsProxyWidget> m_inlineEditor;
+    QPointer<QGraphicsProxyWidget> m_literalEditor;
+    ScalarLiteralSlider *m_literalSlider = nullptr;
     qds::core::EntityId m_inlineEditId = 0;
     QList<ControlPointHandle *> m_controlHandles;
     ObstacleIndex m_obstacles;

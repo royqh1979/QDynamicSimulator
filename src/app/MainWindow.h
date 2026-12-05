@@ -19,7 +19,7 @@ class QTimer;
 class QToolBar;
 class DiagramView;
 class DocumentController;
-class ScalarLiteralSlider;
+class ConstantsTable;
 class SimulationController;
 class SimulationResultsWidget;
 
@@ -97,7 +97,7 @@ private:
 
     DocumentController *m_controller;
     SimulationController *m_simulation;
-    ScalarLiteralSlider *m_scalarLiterals = nullptr;
+    ConstantsTable *m_constantsTable = nullptr;
     SimulationResultsWidget *m_results = nullptr;
     QDockWidget *m_resultsDock = nullptr;
     DiagramScene *m_scene;

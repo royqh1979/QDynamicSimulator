@@ -27,6 +27,7 @@ private slots:
     void reconnectRoutes();
     void metadata();
     void constantVariableClassification();
+    void simulationRangeMetadata();
     void applyFailureIsAtomic();
     void validation();
 };
@@ -394,6 +395,37 @@ void TestDocument::metadata()
     QCOMPARE(model->comment(), QString("Population stock"));
     QVERIFY(!document.setUnit(9999, "x"));
     QVERIFY(!document.setComment(9999, "x"));
+}
+
+void TestDocument::simulationRangeMetadata()
+{
+    Document document;
+    const EntityId literal = document.createVariable(ElementKind::Variable);
+    document.setEquation(literal, "2");
+    const SimulationRange range {0.0, 10.0, 0.5};
+    QVERIFY(document.setSimulationRange(literal, range));
+    const auto *model = static_cast<const ModelElement *>(document.find(literal));
+    QVERIFY(model->simulationRange());
+    QCOMPARE(*model->simulationRange(), range);
+    QVERIFY(!document.setSimulationRange(literal, SimulationRange {0.0, 10.0, 0.0}));
+    QVERIFY(!document.setSimulationRange(literal, SimulationRange {10.0, 0.0, 0.5}));
+    const EntityId stock = document.createVariable(ElementKind::Stock);
+    document.setInitialEquation(stock, "1");
+    QVERIFY(!document.setSimulationRange(stock, range));
+    QVERIFY(!document.setSimulationRange(9999, range));
+
+    const ElementData captured = *document.capture(literal);
+    Document restored;
+    QVERIFY(restored.restore(captured));
+    const auto *restoredModel = static_cast<const ModelElement *>(restored.find(literal));
+    QVERIFY(restoredModel && restoredModel->simulationRange());
+    QCOMPARE(*restoredModel->simulationRange(), range);
+    ElementData invalid = captured;
+    invalid.simulationRange->step = 0.0;
+    Document rejected;
+    QVERIFY(!rejected.restore(invalid));
+    QVERIFY(document.setSimulationRange(literal, std::nullopt));
+    QVERIFY(!model->simulationRange());
 }
 
 void TestDocument::constantVariableClassification()

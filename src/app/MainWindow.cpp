@@ -5,7 +5,7 @@
 #include "DocumentController.h"
 #include "ElementPropertyDialogs.h"
 #include "ModelPanel.h"
-#include "ScalarLiteralSlider.h"
+#include "ConstantsTable.h"
 #include "SimulationController.h"
 #include "SimulationResultsWidget.h"
 #include "SimulationSettingsDialog.h"
@@ -176,10 +176,6 @@ MainWindow::MainWindow(QWidget *parent)
     updateCursorStatus();
     resize(1200, 800);
     restoreWindowLayout();
-    if (m_simulation->runs().isEmpty()) {
-        if (QDockWidget *resultsDock = findChild<QDockWidget *>(QStringLiteral("resultsDock")))
-            resultsDock->hide();
-    }
 }
 
 MainWindow::~MainWindow()
@@ -221,8 +217,8 @@ bool MainWindow::openFile(const QString &fileName)
 void MainWindow::closeEvent(QCloseEvent *event)
 {
     if (maybeSave()) {
-        m_simulation->reset();
         saveWindowLayout();
+        m_simulation->reset();
         if (!m_dirty)
             QFile::remove(recoveryFileName());
         event->accept();
@@ -606,14 +602,20 @@ void MainWindow::createDockWidgets()
             item->setSelected(true);
         }
         m_simulation->setWorkbenchVariable(id);
-        if (m_scalarLiterals)
-            m_scalarLiterals->selectVariable(id);
+        if (m_constantsTable)
+            m_constantsTable->selectVariable(id);
     });
 
     QDockWidget *constantsDock = new QDockWidget(tr("Constants"), this);
     constantsDock->setObjectName(QStringLiteral("constantsDock"));
-    m_scalarLiterals = new ScalarLiteralSlider(m_controller, constantsDock);
-    constantsDock->setWidget(m_scalarLiterals);
+    m_constantsTable = new ConstantsTable(m_controller, constantsDock);
+    constantsDock->setWidget(m_constantsTable);
+    connect(m_constantsTable, &ConstantsTable::variableSelected, this, [this](qds::core::EntityId id) {
+        if (DiagramItem *item = m_scene->item(id)) {
+            m_scene->clearSelection();
+            item->setSelected(true);
+        }
+    });
     addDockWidget(Qt::RightDockWidgetArea, constantsDock);
 
     QDockWidget *issuesDock = new QDockWidget(tr("Model validation"), this);
@@ -709,8 +711,8 @@ void MainWindow::updateSelectionLinks()
     if (!item || !dynamic_cast<const qds::core::ModelElement *>(m_controller->document().find(item->id())))
         return;
     m_simulation->setWorkbenchVariable(item->id());
-    if (m_scalarLiterals)
-        m_scalarLiterals->selectVariable(item->id());
+    if (m_constantsTable)
+        m_constantsTable->selectVariable(item->id());
 }
 
 void MainWindow::updateCursorStatus()

@@ -59,6 +59,7 @@ class TestSimulationController : public QObject
 private slots:
     void settingsDialog();
     void settingsUndoRedo();
+    void simulationRangeUndoRedo();
     void namedRunsAndOverwrite();
     void scalarLiteralPlanReuse();
     void revisionsAndReset();
@@ -128,6 +129,28 @@ void TestSimulationController::settingsUndoRedo()
     QCOMPARE(document.simulationRevision(), quint64(3));
     QCOMPARE(document.compilationRevision(), quint64(3));
     QCOMPARE(document.undoStack().count(), commands);
+}
+
+void TestSimulationController::simulationRangeUndoRedo()
+{
+    DocumentController document;
+    const EntityId rate = document.createVariable(ElementKind::Variable, QPointF());
+    document.setEquation(rate, "2");
+    const quint64 simulationRevision = document.simulationRevision();
+    const quint64 compilationRevision = document.compilationRevision();
+    const SimulationRange range {0.0, 10.0, 0.5};
+    QVERIFY(document.setSimulationRange(rate, range));
+    const auto *model = static_cast<const ModelElement *>(document.document().find(rate));
+    QVERIFY(model->simulationRange());
+    QCOMPARE(*model->simulationRange(), range);
+    QCOMPARE(document.simulationRevision(), simulationRevision);
+    QCOMPARE(document.compilationRevision(), compilationRevision);
+    document.undoStack().undo();
+    QVERIFY(!model->simulationRange());
+    document.undoStack().redo();
+    QVERIFY(model->simulationRange());
+    QCOMPARE(*model->simulationRange(), range);
+    QVERIFY(!document.setSimulationRange(rate, SimulationRange {0.0, 10.0, 0.0}));
 }
 
 void TestSimulationController::namedRunsAndOverwrite()

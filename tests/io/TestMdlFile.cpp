@@ -42,6 +42,7 @@ private slots:
     void dataEquations();
     void getDataFunctionModels();
     void extendedRandomFunctions();
+    void simulationRanges();
     void documentFileRoundTrip();
 };
 
@@ -696,6 +697,42 @@ void TestMdlFile::extendedRandomFunctions()
              QStringLiteral("normal_extended"), QStringLiteral("poisson_extended"), QStringLiteral("beta"),
              QStringLiteral("triangular"), QStringLiteral("lookup_sample")})
         QVERIFY(!run.series(name).isEmpty());
+}
+
+void TestMdlFile::simulationRanges()
+{
+    const QString text = QStringLiteral(
+        "Range = 30\n"
+        "  ~ Widgets/Month [30,300,1]\n"
+        "  ~ Adjustable range\n"
+        "  |\n"
+        "Other = 5\n"
+        "  ~ Widgets [0,?]\n"
+        "  ~ Unsupported range\n"
+        "  |\n");
+    Document document;
+    QString error;
+    QVector<ModelIssue> warnings;
+    QVERIFY2(MdlFile::importText(text, document, &error, &warnings), qPrintable(error));
+    const auto *range = static_cast<const ModelElement *>(document.findByName("Range"));
+    QVERIFY(range && range->simulationRange());
+    QCOMPARE(*range->simulationRange(), (SimulationRange {30.0, 300.0, 1.0}));
+    QVERIFY(!document.findByName("Other")->simulationRange());
+    QVERIFY(std::any_of(warnings.begin(), warnings.end(), [](const ModelIssue &warning) {
+        return warning.code == QStringLiteral("mdl-range-not-preserved");
+    }));
+
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const QString path = directory.filePath(QStringLiteral("range.qds"));
+    qds::io::Workspace workspace;
+    QVERIFY2(qds::io::DocumentFile::save(path, document, workspace, &error), qPrintable(error));
+    Document loaded;
+    bool native = false;
+    QVERIFY2(qds::io::DocumentFile::open(path, loaded, workspace, &error, &native), qPrintable(error));
+    const auto *loadedRange = static_cast<const ModelElement *>(loaded.findByName("Range"));
+    QVERIFY(loadedRange && loadedRange->simulationRange());
+    QCOMPARE(*loadedRange->simulationRange(), *range->simulationRange());
 }
 
 void TestMdlFile::documentFileRoundTrip()

@@ -28,6 +28,7 @@ struct ElementData {
     QString unit;
     QString comment;
     std::optional<LookupDefinition> lookup;
+    std::optional<SimulationRange> simulationRange;
     DataInterpolationMode dataInterpolation = DataInterpolationMode::Interpolate;
     DataSeries rawSeries;
     QString content;
@@ -44,7 +45,8 @@ struct ElementData {
             && dimensions == other.dimensions && elementEquations == other.elementEquations && initialEquation == other.initialEquation
             && unit == other.unit && comment == other.comment && lookup == other.lookup
             && dataInterpolation == other.dataInterpolation && rawSeries == other.rawSeries && content == other.content
-            && flowEndpoints == other.flowEndpoints && from == other.from && to == other.to
+            && simulationRange == other.simulationRange && flowEndpoints == other.flowEndpoints
+            && from == other.from && to == other.to
             && position == other.position && route == other.route && font == other.font;
     }
     bool operator!=(const ElementData &other) const { return !(*this == other); }
@@ -105,6 +107,7 @@ public:
     bool setRawSeries(EntityId id, const DataSeries &series);
     bool setCommentContent(EntityId id, const QString &content);
     bool setLookup(EntityId id, const std::optional<LookupDefinition> &lookup);
+    bool setSimulationRange(EntityId id, const std::optional<SimulationRange> &range);
     bool setPosition(EntityId id, Vec2 position);
     bool setFontStyle(EntityId id, const FontStyle &font);
     bool reconnectFlow(EntityId id, EntityId from, EntityId to);

@@ -228,6 +228,7 @@ void DiagramItem::setFontStyle(const qds::core::FontStyle &style)
         font.setPointSize(style.pointSize);
     if (m_labelFont == font)
         return;
+    prepareGeometryChange();
     m_labelFont = font;
     update();
 }
@@ -273,9 +274,16 @@ int VariableItem::type() const
     return Type;
 }
 
+double VariableItem::halfWidth() const
+{
+    return m_kind == qds::core::ElementKind::Stock ? 60.0
+        : std::max(45.0, QFontMetricsF(labelFont()).horizontalAdvance(m_name) / 2.0 + 10.0);
+}
+
 QRectF VariableItem::boundingRect() const
 {
-    return QRectF(-65.0, -32.0, 130.0, 72.0);
+    const double width = std::max(65.0, halfWidth() + 5.0);
+    return QRectF(-width, -32.0, width * 2.0, 72.0);
 }
 
 QPainterPath VariableItem::shape() const
@@ -284,7 +292,7 @@ QPainterPath VariableItem::shape() const
     if (m_kind == qds::core::ElementKind::Stock)
         path.addRect(QRectF(-60.0, -25.0, 120.0, 50.0));
     else
-        path.addEllipse(QRectF(-45.0, -25.0, 90.0, 50.0));
+        path.addRect(QRectF(-halfWidth(), -25.0, halfWidth() * 2.0, 50.0));
     return path;
 }
 
@@ -292,7 +300,7 @@ QRectF VariableItem::labelRect() const
 {
     if (m_kind == qds::core::ElementKind::Stock)
         return QRectF(-60.0, -25.0, 120.0, 50.0).adjusted(5.0, 0.0, -5.0, 0.0);
-    return QRectF(-45.0, -25.0, 90.0, 50.0).adjusted(5.0, 0.0, -5.0, 0.0);
+    return QRectF(-halfWidth(), -25.0, halfWidth() * 2.0, 50.0).adjusted(5.0, 0.0, -5.0, 0.0);
 }
 
 void VariableItem::paint(QPainter *painter, const QStyleOptionGraphicsItem *, QWidget *)
@@ -305,8 +313,17 @@ void VariableItem::paint(QPainter *painter, const QStyleOptionGraphicsItem *, QW
     const QRectF textRect = labelRect();
     if (m_kind == qds::core::ElementKind::Stock)
         painter->drawRect(QRectF(-60.0, -25.0, 120.0, 50.0));
-    else
-        painter->drawEllipse(QRectF(-45.0, -25.0, 90.0, 50.0));
+    else {
+        QPen border = isSelected() || isEndpointTargetHighlighted()
+            ? outlinePen(diagram_palette::EntityOutlineColor, 1.4, 2.0) : QPen(Qt::NoPen);
+        if (isSelected()) {
+            border.setStyle(Qt::DashLine);
+            border.setWidthF(1.0);
+            border.setCosmetic(true);
+        }
+        painter->setPen(border);
+        painter->drawRect(QRectF(-halfWidth(), -25.0, halfWidth() * 2.0, 50.0));
+    }
 
     painter->setPen(diagram_palette::EntityTextColor);
     const QString label = painter->fontMetrics().elidedText(m_name, Qt::ElideRight, static_cast<int>(textRect.width()));
@@ -319,20 +336,20 @@ QPointF VariableItem::boundaryPointToward(const QPointF &target) const
     if (delta.isNull())
         return pos();
 
-    const double halfWidth = m_kind == qds::core::ElementKind::Stock ? 60.0 : 45.0;
+    const double width = this->halfWidth();
     constexpr double halfHeight = 25.0;
-    if (m_kind != qds::core::ElementKind::Stock)
-        return center() + delta / std::sqrt(delta.x() * delta.x() / (halfWidth * halfWidth)
-            + delta.y() * delta.y() / (halfHeight * halfHeight));
-    const double xScale = std::abs(delta.x()) > 1e-12 ? halfWidth / std::abs(delta.x()) : 1e12;
+    const double xScale = std::abs(delta.x()) > 1e-12 ? width / std::abs(delta.x()) : 1e12;
     const double yScale = std::abs(delta.y()) > 1e-12 ? halfHeight / std::abs(delta.y()) : 1e12;
     return center() + delta * std::min(xScale, yScale);
 }
 
 void VariableItem::refresh(const qds::core::ModelElement &variable, const QPointF &position)
 {
+    const double previousWidth = halfWidth();
     m_name = (variable.displayName());
     m_kind = variable.kind();
+    if (previousWidth != halfWidth())
+        prepareGeometryChange();
     if (pos() != position)
         setPos(position);
     update();
@@ -795,6 +812,13 @@ QPointF FlowItem::center() const
 QRectF FlowItem::boundingRect() const
 {
     return RoutedItem::boundingRect().united(labelRect().adjusted(-2.0, -2.0, 2.0, 2.0));
+}
+
+QPainterPath FlowItem::shape() const
+{
+    QPainterPath path = RoutedItem::shape();
+    path.addRect(labelRect());
+    return path;
 }
 
 QRectF FlowItem::labelRect() const

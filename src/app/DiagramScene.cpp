@@ -2,6 +2,7 @@
 #include "DiagramPalette.h"
 
 #include "DocumentController.h"
+#include "ScalarLiteralSlider.h"
 
 #include <QActionGroup>
 #include <QGraphicsLineItem>
@@ -102,6 +103,7 @@ DiagramScene::DiagramScene(DocumentController *controller, QObject *parent)
     setSceneRect(-3000.0, -3000.0, 6000.0, 6000.0);
     connect(m_controller, &DocumentController::documentChanged, this, &DiagramScene::applyChangeNotification);
     connect(this, &QGraphicsScene::selectionChanged, this, &DiagramScene::syncControlPoints);
+    connect(this, &QGraphicsScene::selectionChanged, this, &DiagramScene::syncLiteralEditor);
     ChangeNotification reset;
     reset.documentReset = true;
     applyChangeNotification(reset);
@@ -113,6 +115,8 @@ DiagramScene::~DiagramScene()
     finishInlineEdit(false);
     clearCreationPreview();
     m_controlHandles.clear();
+    m_literalEditor.clear();
+    m_literalSlider = nullptr;
     m_items.clear();
     m_rubberLine = nullptr;
     m_endpointPreviewItem.clear();
@@ -228,7 +232,30 @@ void DiagramScene::setEditingLocked(bool locked)
     for (ControlPointHandle *handle : m_controlHandles)
         handle->setEnabled(!locked);
     syncControlPoints();
+    syncLiteralEditor();
     emit editingFinished();
+}
+
+void DiagramScene::syncLiteralEditor()
+{
+    auto *item = dynamic_cast<VariableItem *>(selectedItems().value(0));
+    const bool show = m_editingLocked && item && m_controller
+        && m_controller->document().isScalarLiteralVariable(item->id());
+    if (!show) {
+        if (m_literalEditor)
+            m_literalEditor->hide();
+        return;
+    }
+    if (!m_literalEditor) {
+        m_literalSlider = new ScalarLiteralSlider(m_controller);
+        m_literalEditor = new QGraphicsProxyWidget;
+        m_literalEditor->setWidget(m_literalSlider);
+        m_literalEditor->setZValue(25.0);
+        addItem(m_literalEditor);
+    }
+    m_literalSlider->selectVariable(item->id());
+    m_literalEditor->setPos(item->pos() - QPointF(m_literalEditor->size().width() / 2.0, -40.0));
+    m_literalEditor->show();
 }
 
 void DiagramScene::removeSelected()
@@ -416,6 +443,7 @@ QImage DiagramScene::renderImage(bool selectionOnly)
     const bool rubberVisible = m_rubberLine && m_rubberLine->isVisible();
     const bool creationPreviewVisible = m_creationPreview && m_creationPreview->isVisible();
     const bool editorVisible = m_inlineEditor && m_inlineEditor->isVisible();
+    const bool literalEditorVisible = m_literalEditor && m_literalEditor->isVisible();
     QWidget *editorWidget = m_inlineEditor ? m_inlineEditor->widget() : nullptr;
     const bool editorSignalsBlocked = editorWidget && editorWidget->blockSignals(true);
     if (m_rubberLine)
@@ -424,6 +452,8 @@ QImage DiagramScene::renderImage(bool selectionOnly)
         m_creationPreview->hide();
     if (m_inlineEditor)
         m_inlineEditor->hide();
+    if (m_literalEditor)
+        m_literalEditor->hide();
     clearSelection();
     setGridVisible(false);
     {
@@ -459,6 +489,8 @@ QImage DiagramScene::renderImage(bool selectionOnly)
         m_creationPreview->setVisible(creationPreviewVisible);
     if (m_inlineEditor)
         m_inlineEditor->setVisible(editorVisible);
+    if (m_literalEditor)
+        m_literalEditor->setVisible(literalEditorVisible);
     if (editorWidget)
         editorWidget->blockSignals(editorSignalsBlocked);
     return image;
@@ -835,6 +867,7 @@ void DiagramScene::applyChangeNotification(const ChangeNotification &notificatio
             ids.push_back(element.id());
         createCanvasItems(std::move(ids));
         updateSceneRect();
+        syncLiteralEditor();
         return;
     }
 
@@ -874,6 +907,7 @@ void DiagramScene::applyChangeNotification(const ChangeNotification &notificatio
     }
     syncControlPoints();
     updateSceneRect();
+    syncLiteralEditor();
 }
 
 DiagramItem *DiagramScene::createCanvasItem(EntityId id)
@@ -908,6 +942,7 @@ DiagramItem *DiagramScene::createCanvasItem(EntityId id)
         m_obstacles.upsert(id, item->sceneBoundingRect().adjusted(-12.0, -12.0, 12.0, 12.0));
         connect(item, &DiagramItem::positionChanged, this, [this](EntityId id, const QPointF &) {
             updateDependentRoutes(id);
+            syncLiteralEditor();
         });
         connect(item, &DiagramItem::moveFinished, this, &DiagramScene::finishMove);
     } else {
