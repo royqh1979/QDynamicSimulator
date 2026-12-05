@@ -149,7 +149,7 @@ MainWindow 关闭时可以显式 reset 以完成正常会话收尾，但内存�
 | `findFunctionSignature` | 保留。返回静态只读函数表项，进程运行期寿命稳定，nullptr 用于区分数值函数与宏/未知函数 |
 | `DocumentController::undoStack` | 返回 `QUndoStack &`。对象必然存在，引用比可空指针更准确；仍不得保存超出 Controller 寿命 |
 | `DiagramScene::item/createCanvasItem/selectedRoutedItem`、`RoutedItem::from/to`、`nodeAt/connectionEndpointAt` | 保留 Scene 所有的即时指针；空值语义有实际用途，调用方不得长期保存。RoutedItem 成员自身改为 QPointer，但返回接口不必返回 QPointer |
-| `SimulationSettingsDialog.cpp::timeEditor` | 保留。新控件立即交给传入 parent，属于 Qt 父子所有权 |
+| `SimulationTimeBoundsPage.cpp::timeEditor` | 保留。新控件立即交给传入 parent，属于 Qt 父子所有权 |
 
 QGraphicsView 等 Qt 框架自身返回的 Scene/Widget 指针不在本项目改写范围内，调用处遵守相同即时使用规则。I/O 的 `QString *errorMessage`、`QVector<ModelIssue> *warnings` 是调用方提供存储的同步输出参数，不是返回内部指针，函数不长期保存，无需改为值返回接口。
 

@@ -19,7 +19,7 @@
 #include "CausesStripWidget.h"
 #include "RunsCompareModel.h"
 #include "SimulationResultsWidget.h"
-#include "SimulationSettingsDialog.h"
+#include "SimulationTimeBoundsPage.h"
 #include "SimulationTableModel.h"
 #include "TimeSeriesChartWidget.h"
 #include <io/DocumentFile.h>
@@ -4615,18 +4615,22 @@ void TestEditor::simulationSettingsAction()
     auto *action = window.findChild<QAction *>("simulationSettingsAction");
     auto *documents = window.findChild<DocumentController *>();
     QVERIFY(action && documents);
+    const int commandCount = documents->undoStack().count();
     QTimer::singleShot(0, &window, []() {
-        auto *dialog = qobject_cast<SimulationSettingsDialog *>(QApplication::activeModalWidget());
+        auto *dialog = qobject_cast<SettingsDialog *>(QApplication::activeModalWidget());
         if (!dialog)
             return;
         dialog->findChild<QDoubleSpinBox *>("dt")->setValue(0.5);
         dialog->findChild<QDoubleSpinBox *>("stopTime")->setValue(10.0);
+        dialog->findChild<QComboBox *>("integrationMethod")->setCurrentIndex(1);
         dialog->accept();
     });
     action->trigger();
     QCOMPARE(documents->document().simulationSettings().dt(), 0.5);
     QCOMPARE(documents->document().simulationSettings().saveInterval(), 0.5);
     QCOMPARE(documents->document().simulationSettings().stopTime(), 10.0);
+    QCOMPARE(documents->document().simulationSettings().integrationMethod(), IntegrationMethod::RungeKutta4);
+    QCOMPARE(documents->undoStack().count(), commandCount + 1);
     documents->undoStack().undo();
     QCOMPARE(documents->document().simulationSettings(), SimulationSettings {});
 }

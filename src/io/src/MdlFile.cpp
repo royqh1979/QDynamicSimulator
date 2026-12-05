@@ -1753,11 +1753,8 @@ bool MdlFile::importText(const QString &text, Document &document, QString *error
         }
     }
 
-    if (savePerTimeStep)
-        settings = {settings.startTime(), settings.stopTime(), settings.dt(), settings.dt(),
-            settings.integrationMethod(), settings.timeUnit()};
-    settings = {settings.startTime(), settings.stopTime(), settings.dt(), settings.saveInterval(),
-        settings.integrationMethod(), timeUnit};
+    settings = {settings.startTime(), settings.stopTime(), settings.dt(),
+        savePerTimeStep ? settings.dt() : settings.saveInterval(), settings.integrationMethod(), timeUnit, savePerTimeStep};
     if ((haveStart || haveStop || haveDt || haveSave) && !parsed.setSimulationSettings(settings))
         return fail(errorMessage, QStringLiteral("Invalid simulation settings in MDL file"));
 

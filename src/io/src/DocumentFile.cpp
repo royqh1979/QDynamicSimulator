@@ -676,6 +676,8 @@ QByteArray writeNativeXml(const core::Document &document, const Workspace &works
     writer.writeAttribute(QStringLiteral("stop"), QString::number(simulation.stopTime(), 'g', 15));
     writer.writeAttribute(QStringLiteral("dt"), QString::number(simulation.dt(), 'g', 15));
     writer.writeAttribute(QStringLiteral("save-interval"), QString::number(simulation.saveInterval(), 'g', 15));
+    if (simulation.savePerTimeStep())
+        writer.writeAttribute(QStringLiteral("save-per-time-step"), QStringLiteral("true"));
     writer.writeAttribute(QStringLiteral("method"),
         simulation.integrationMethod() == core::IntegrationMethod::RungeKutta4 ? QStringLiteral("rk4") : QStringLiteral("euler"));
     if (!simulation.timeUnit().isEmpty())
@@ -1023,8 +1025,18 @@ bool parseNativeXml(const QByteArray &xml, core::Document &document, Workspace &
             }
             const QString timeUnit = attributes.hasAttribute(QStringLiteral("time-unit"))
                 ? attributes.value(QStringLiteral("time-unit")).toString() : current.timeUnit();
-            if (!startOk || !stopOk || !dtOk || !saveIntervalOk
-                || !parsed.setSimulationSettings({start, stop, dt, saveInterval, integrationMethod, timeUnit})) {
+            const QString savePerText = attributes.value(QStringLiteral("save-per-time-step")).toString().trimmed();
+            bool savePerTimeStep = false;
+            bool savePerTimeStepOk = true;
+            if (savePerText.compare(QStringLiteral("true"), Qt::CaseInsensitive) == 0
+                || savePerText == QStringLiteral("1")) {
+                savePerTimeStep = true;
+            } else if (!savePerText.isEmpty() && savePerText.compare(QStringLiteral("false"), Qt::CaseInsensitive) != 0
+                && savePerText != QStringLiteral("0")) {
+                savePerTimeStepOk = false;
+            }
+            if (!startOk || !stopOk || !dtOk || !saveIntervalOk || !savePerTimeStepOk
+                || !parsed.setSimulationSettings({start, stop, dt, saveInterval, integrationMethod, timeUnit, savePerTimeStep})) {
                 setError(errorMessage, translate("The QDS simulation settings are invalid."));
                 return false;
             }

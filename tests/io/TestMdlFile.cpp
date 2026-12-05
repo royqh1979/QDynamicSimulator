@@ -206,6 +206,7 @@ void TestMdlFile::absModel()
     QCOMPARE(document.simulationSettings().stopTime(), 20.0);
     QCOMPARE(document.simulationSettings().dt(), 1.0);
     QCOMPARE(document.simulationSettings().saveInterval(), 1.0);
+    QVERIFY(document.simulationSettings().savePerTimeStep());
     QCOMPARE(document.simulationSettings().timeUnit(), QString("Month"));
     const SimulationCompileResult compiled = compileSimulation(document);
     QVERIFY(compiled.plan);
@@ -238,6 +239,7 @@ void TestMdlFile::teacupModel()
     QCOMPARE(document.simulationSettings().stopTime(), 30.0);
     QCOMPARE(document.simulationSettings().dt(), 0.125);
     QCOMPARE(document.simulationSettings().saveInterval(), 0.125);
+    QVERIFY(document.simulationSettings().savePerTimeStep());
     QCOMPARE(document.simulationSettings().timeUnit(), QString("Minute"));
     QCOMPARE(document.simulationSettings().integrationMethod(), IntegrationMethod::Euler);
     const SimulationCompileResult compiled = compileSimulation(document);
@@ -596,6 +598,7 @@ void TestMdlFile::lookupDefinitionsAndWithLookup()
         "inline output=WITH LOOKUP(input, ((0,0),(1,1),(2,2)))~~|\n"
         "FINAL TIME=0~~|\nINITIAL TIME=0~~|\nTIME STEP=1~~|\nSAVEPER=1~~|\n"));
     QVERIFY(document.findByName("table"));
+    QVERIFY(!document.simulationSettings().savePerTimeStep());
     QCOMPARE(document.findByName("table")->kind(), ElementKind::Lookup);
     const ModelElement *inlineLookup = document.findByName("#inline lookup inline output");
     QVERIFY(inlineLookup && inlineLookup->kind() == ElementKind::Lookup);

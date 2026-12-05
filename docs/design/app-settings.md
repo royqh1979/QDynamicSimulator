@@ -8,7 +8,7 @@
 - 模型 Lock 只限制模型和画布编辑，不禁止打开或修改 App Settings。
 - `SettingsDialog` 只负责页面注册、图标目录、页面切换和按钮状态，不知道 Appearance 的字段。
 - `SettingsPage` 是页面接口：提供标题、图标、加载和应用；页面通过 changed 通知对话框启用 Apply。
-- OK 应用全部页面后关闭，Apply 应用全部页面并保持打开，Cancel 只关闭未应用的编辑。切换页面不丢弃未应用值。
+- 页面 apply 返回是否成功。OK 在全部页面应用成功后关闭，任一失败则保持打开；Apply 应用全部页面并保持打开，失败时保留 dirty 状态。Cancel 只关闭未应用的编辑，不回滚已经 Apply 的设置。存在未应用修改时切换页面必须提示：Apply 成功后切换，Discard 重新加载全部页面并放弃未应用值，Cancel 留在原页；Apply 校验失败同样留在原页。
 - `AppearanceSettingsPage` 只负责控件、校验、保存和发出 applied；MainWindow 负责把设置应用到现有窗口，避免页面对具体窗口结构产生依赖。
 
 ## 2. 对话框布局

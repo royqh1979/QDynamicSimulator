@@ -10,7 +10,8 @@
 #include "ConstantsTable.h"
 #include "SimulationController.h"
 #include "SimulationResultsWidget.h"
-#include "SimulationSettingsDialog.h"
+#include "SimulationIntegrationPage.h"
+#include "SimulationTimeBoundsPage.h"
 #include "TimeSeriesChartWidget.h"
 #include <io/DocumentFile.h>
 #include <io/XmileFile.h>
@@ -783,9 +784,17 @@ void MainWindow::openSimulationSettings()
 {
     if (m_editingLocked)
         return;
-    SimulationSettingsDialog dialog(m_controller->document().simulationSettings(), this);
-    if (dialog.exec() == QDialog::Accepted)
-        m_controller->setSimulationSettings(dialog.settings());
+    SettingsDialog dialog(this);
+    dialog.setWindowTitle(tr("Simulation settings"));
+    dialog.addPage(new SimulationTimeBoundsPage(m_controller));
+    dialog.addPage(new SimulationIntegrationPage(m_controller));
+    connect(&dialog, &SettingsDialog::aboutToApplyPages, &dialog, [controller = m_controller]() {
+        controller->undoStack().beginMacro(QObject::tr("Edit simulation settings"));
+    });
+    connect(&dialog, &SettingsDialog::pagesApplied, &dialog, [controller = m_controller](bool) {
+        controller->undoStack().endMacro();
+    });
+    dialog.exec();
 }
 
 void MainWindow::openAppSettings()

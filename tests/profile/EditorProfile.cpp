@@ -11,7 +11,8 @@
 #include "ModelPanel.h"
 #include "SimulationController.h"
 #include "SimulationResultsWidget.h"
-#include "SimulationSettingsDialog.h"
+#include "SimulationIntegrationPage.h"
+#include "SimulationTimeBoundsPage.h"
 #include "SimulationTableModel.h"
 #include "TimeSeriesChartWidget.h"
 #include <io/DocumentFile.h>
@@ -1165,11 +1166,15 @@ int main(int argc, char **argv)
 
     timer.restart();
     int settingsDialogCount = 0;
+    DocumentController settingsDocument;
     for (int index = 0; index < count; ++index) {
-        SimulationSettingsDialog dialog(SimulationSettings {});
+        SettingsDialog dialog;
+        dialog.addPage(new SimulationTimeBoundsPage(&settingsDocument));
+        dialog.addPage(new SimulationIntegrationPage(&settingsDocument));
         dialog.findChild<QDoubleSpinBox *>("dt")->setValue(0.5);
         dialog.accept();
-        if (dialog.result() != QDialog::Accepted || dialog.settings().saveInterval() != 0.5)
+        if (dialog.result() != QDialog::Accepted
+            || settingsDocument.document().simulationSettings().saveInterval() != 0.5)
             return 53;
         ++settingsDialogCount;
     }

@@ -2,7 +2,7 @@
 
 ## 1. 范围与当前基础
 
-状态：运行会话、SimulationSettingsDialog、Run Name/Enter、Run/Cancel、设置撤销和诊断定位已实现；Run results Dock 已覆盖 Workbench Variable、最新优先 Datasets、加载状态、单变量表格、历史名称和过期提示。Qt Charts 折线图支持多 Run 叠加、Datasets Run 色块、缩放、平移和完整范围复位；Causes Strip 已实现根变量与一级原因的分组曲线、历史原因并集和共享时间轴；Runs Compare 已实现前两个已加载 Run 的数值 Constant 对比。多变量可见性、最近样本提示与结果导出尚未开始。
+状态：运行会话、通用 SettingsDialog 的 Time Bounds 页、Run Name/Enter、Run/Cancel、设置撤销和诊断定位已实现；Run results Dock 已覆盖 Workbench Variable、最新优先 Datasets、加载状态、单变量表格、历史名称和过期提示。Qt Charts 折线图支持多 Run 叠加、Datasets Run 色块、缩放、平移和完整范围复位；Causes Strip 已实现根变量与一级原因的分组曲线、历史原因并集和共享时间轴；Runs Compare 已实现前两个已加载 Run 的数值 Constant 对比。多变量可见性、最近样本提示与结果导出尚未开始。
 
 当前 Core 已提供 SimulationSettings、SimulationPlan、同步 SimulationRunner 和不可变 SimulationRun。本设计覆盖建模到运行的完整工作流、命名结果、Workbench Variable、折线图和数据表。命名多 Run 与叠加比较属于基本结果管理；数组、参数扫描、批量实验和蒙特卡洛仍不提前混入首批实现。
 
@@ -61,18 +61,17 @@
 
 ### 2.2 设置对话框
 
-`SimulationSettingsDialog` 是非画布、非属性面板的独立 Widget，编辑整个 Document 的 SimulationSettings：
+Simulation Settings 复用通用 `SettingsDialog` 的图标目录和 OK/Apply/Cancel，由 `SimulationTimeBoundsPage` 和独立的 `SimulationIntegrationPage` 编辑同一个 Document 的 SimulationSettings。Time Bounds 页包含：
 
-- Start time、Stop time；
-- DT；
-- SAVEPER；
-- 时间数值最多保留 6 位小数并去除末尾零；DT/SAVEPER 的步长为 0.1，Start/Stop 为 1；正数输入下限为 0.000001，与显示精度一致；
-- Euler / RK4；
-- Time unit。
+- Time unit、Start time、Stop time；
+- TIME STEP 与 SAVEPER，不另设 SAVEPER 页面；`Save results every time step` 启用时 SAVEPER 始终等于 TIME STEP 且输入框 disabled，取消启用后恢复可编辑；该布尔与 SAVEPER 数值相等本身分别持久化；
 
-OK 时一次性构造不可变 SimulationSettings 并由 DocumentController 提交一个文档级撤销命令；非法组合显示具体字段错误，OK 不关闭且 Document 不变。Cancel 不写 Document。DT 改变时不擅自覆盖用户显式设置的 SAVEPER；若原 SAVEPER 仍等于旧 DT，可同步为新的 DT，否则保留并显示校验错误。
+Integration Method 页单独选择 Euler / RK4。两页按 Time Bounds、Integration Method 顺序应用，后一页基于最新 Document 设置构造修改，不覆盖前一页已应用的时间字段。SettingsDialog 在每次 Apply/OK 和页面切换 Apply 时发出应用边界通知，MainWindow 用同一 undo 宏包裹两页写入；首个页面校验失败后不再写入后续页面。
+- 时间数值最多保留 6 位小数并去除末尾零；TIME STEP/SAVEPER 的步长为 0.1，Start/Stop 为 1；正数输入下限为 0.000001，与显示精度一致。
 
-设置属于 QDS 模型，不属于窗口 QSettings；窗口只记忆对话框几何等纯 UI 状态。
+Apply 或 OK 时一次性构造不可变 SimulationSettings 并由 DocumentController 提交一个文档级撤销命令；无实际变化时不新增命令。非法组合在页内显示错误，Apply 不关闭且 Document 不变，OK 不得关闭对话框。Cancel 只放弃尚未应用的编辑，不回滚已经 Apply 的命令。TIME STEP 改变时不擅自覆盖用户显式设置的 SAVEPER；若原 SAVEPER 仍等于旧 TIME STEP，可同步为新的 TIME STEP，否则保留并显示校验错误。
+
+模型设置属于 QDS 模型，不属于窗口 QSettings；窗口只记忆对话框几何等纯 UI 状态。通用 SettingsPage 的 apply 返回是否成功，全部页面成功后 OK 才关闭。
 
 ### 2.3 结果 Dock
 
@@ -263,7 +262,7 @@ QDS 只保存当前 Document，不包含 SimulationRun。当前 Run 只存在于
 ## 7. 分阶段实施
 
 1. **运行会话基础**：不可变 Document 副本、SimulationController、Worker 生命周期、取消和文档替换保护。
-2. **设置与运行入口**：SimulationSettingsDialog、文档级撤销、Run Name/Enter、Run/Cancel、状态栏和诊断定位。
+2. **设置与运行入口**：通用 SettingsDialog 的 Time Bounds/Integration Method 页、文档级撤销、Run Name/Enter、Run/Cancel、状态栏和诊断定位。
 3. **结果 Dock**：Workbench Variable、命名 Datasets、加载状态、数据表及历史结果过期提示。
 4. **Qt Charts 折线图**：统一 TimeSeriesChartWidget 接口，完成 Workbench/多 Run 叠加交互，并用固定场景 profile 检查回归。
 5. **结果导出与完善**：CSV/PNG、Close All Output、键盘可访问性、翻译、大结果 profile。

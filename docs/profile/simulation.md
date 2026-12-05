@@ -150,3 +150,13 @@ RK4 校验和约为 2.20265e+07。Euler 与 RK4 分列，不用不同方法的�
 ## Stock 编译诊断定位
 
 `profile-editor` 的 `stock_diagnostic_compile` 使用真实 MainWindow，在 Variable 位于 Stock 之前的模型中重复触发 Stock 初始值公式缺失，逐次验证 Diagnostics 文本、源 EntityId 和错误码，覆盖 XML 副本重排 ID 后的映射边界。1000 次总计 329.466 ms，每次 329.466 μs；该数值用于发现诊断路径异常，不作为普通编译性能基线。
+
+## 通用设置对话框的模型设置页
+
+`profile-editor 1000` 的 `simulation_settings_dialog` 每轮创建通用 SettingsDialog，注册 Time Bounds 和 Integration Method 两页，将 DT 改为 0.5 并确认。每轮验证 Accepted 和 Document 中 SAVEPER=0.5，不启动模态事件循环。页面切换提示的 Cancel、Discard、Apply 失败/成功、单 undo 宏、逐步保存禁用与同步由 Qt Test 覆盖。
+
+| 操作 | 数量 | 总耗时 ms | 每操作 μs |
+| --- | ---: | ---: | ---: |
+| simulation_settings_dialog | 1000 | 6802.47 | 6802.47 |
+
+该轮完整编辑器 profile 综合校验通过；Release、Debug 全量回归均为 31/31。profile 在前台直接运行 Release 可执行文件。
