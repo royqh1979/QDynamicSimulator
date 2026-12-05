@@ -704,7 +704,8 @@ void DiagramScene::contextMenuEvent(QGraphicsSceneContextMenuEvent *event)
     auto *routed = dynamic_cast<RoutedItem *>(item);
     QMenu menu;
     QAction *formula = menu.addAction(tr("Formula editor..."));
-    formula->setEnabled(!m_editingLocked && dynamic_cast<const ModelElement *>(element) != nullptr);
+    formula->setObjectName(QStringLiteral("formulaEditorAction"));
+    formula->setEnabled(dynamic_cast<const ModelElement *>(element) != nullptr);
     connect(formula, &QAction::triggered, this, [this, id]() {
         emit formulaEditorRequested(id);
     });
@@ -761,6 +762,13 @@ void DiagramScene::contextMenuEvent(QGraphicsSceneContextMenuEvent *event)
     QAction *remove = menu.addAction(QIcon(QStringLiteral(":/icons/delete.svg")), tr("Delete"));
     remove->setEnabled(!m_editingLocked);
     connect(remove, &QAction::triggered, this, &DiagramScene::removeSelected);
+    menu.addSeparator();
+    QAction *editLock = menu.addAction(QIcon(QStringLiteral(":/icons/route-lock.svg")),
+        m_editingLocked ? tr("Unlock model") : tr("Lock model"));
+    editLock->setObjectName(QStringLiteral("lockContextAction"));
+    editLock->setCheckable(true);
+    editLock->setChecked(m_editingLocked);
+    connect(editLock, &QAction::toggled, this, &DiagramScene::editingLockRequested);
     menu.exec(event->screenPos());
     event->accept();
 }

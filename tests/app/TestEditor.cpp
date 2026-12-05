@@ -32,6 +32,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QFileDialog>
+#include <QDialogButtonBox>
 #include <QFocusEvent>
 #include <QFontComboBox>
 #include <QFrame>
@@ -53,6 +54,7 @@
 #include <QPaintEvent>
 #include <QPainter>
 #include <QPointer>
+#include <QPushButton>
 #include <QScreen>
 #include <QScrollBar>
 #include <QSettings>
@@ -66,6 +68,7 @@
 #include <QTreeWidget>
 #include <QTableView>
 #include <QTabWidget>
+#include <QTabBar>
 #include <QValueAxis>
 #include <QTranslator>
 #include <QUrl>
@@ -236,6 +239,7 @@ private slots:
     void simulationControls();
     void lockAndScalarLiteralSlider();
     void lockDuringSimulation();
+    void stockDiagnosticPresentation();
     void resultsDock();
     void causesStripGraph();
     void runsCompare();
@@ -558,6 +562,34 @@ void TestEditor::formulaEditorDialog()
     cancelled.findChild<QLineEdit *>(QStringLiteral("nameEdit"))->setText(QStringLiteral("Cancelled"));
     cancelled.reject();
     QCOMPARE(model->displayName(), QString("Population"));
+
+    FormulaEditorDialog readOnly(&controller, stock);
+    readOnly.setReadOnly(true);
+    auto *buttons = readOnly.findChild<QDialogButtonBox *>();
+    QVERIFY(buttons && !buttons->button(QDialogButtonBox::Ok)->isEnabled());
+    QVERIFY(name && equation && unit && comment);
+    QVERIFY(readOnly.findChild<QLineEdit *>(QStringLiteral("nameEdit"))->isReadOnly());
+    QVERIFY(readOnly.findChild<EquationEditor *>(QStringLiteral("equationEdit"))->isReadOnly());
+    QVERIFY(readOnly.findChild<QLineEdit *>(QStringLiteral("unitEdit"))->isReadOnly());
+    QVERIFY(readOnly.findChild<QLineEdit *>(QStringLiteral("commentEdit"))->isReadOnly());
+    const int beforeReadOnly = controller.undoStack().count();
+    readOnly.findChild<QLineEdit *>(QStringLiteral("nameEdit"))->setText(QStringLiteral("Not applied"));
+    readOnly.accept();
+    QCOMPARE(readOnly.result(), QDialog::Rejected);
+    QCOMPARE(model->displayName(), QString("Population"));
+    QCOMPARE(controller.undoStack().count(), beforeReadOnly);
+
+    FormulaEditorDialog resized(&controller, stock);
+    resized.resize(500, 300);
+    resized.show();
+    QApplication::processEvents();
+    EquationEditor *resizedEquation = resized.findChild<EquationEditor *>(QStringLiteral("equationEdit"));
+    QVERIFY(resizedEquation);
+    const int initialHeight = resizedEquation->height();
+    resized.resize(700, 600);
+    QApplication::processEvents();
+    QVERIFY(resizedEquation->height() > initialHeight);
+    resized.close();
 }
 
 void TestEditor::elementPropertyDialogActions()
@@ -2668,6 +2700,10 @@ void TestEditor::toolbarClickPreviewPlacement()
             actualToolOrder.push_back(action->text());
     }
     QCOMPARE(actualToolOrder, QStringList({"Select", "Variable", "Stock", "Flow", "Arrow", "Comment"}));
+    QAction *lockAction = toolWindow.findChild<QAction *>(QStringLiteral("lockAction"));
+    QVERIFY(lockAction);
+    QVERIFY(editToolBar->actions().indexOf(lockAction) >= 0);
+    QVERIFY(editToolBar->actions().indexOf(lockAction) < editToolBar->actions().indexOf(selectAction));
 
     const ElementKind entityKinds[] = {
         ElementKind::Stock, ElementKind::Variable, ElementKind::Cloud, ElementKind::Comment};
@@ -3596,7 +3632,7 @@ void TestEditor::lockAndScalarLiteralSlider()
     QVERIFY(!(scene->item(literal)->flags() & QGraphicsItem::ItemIsMovable));
     QVERIFY(!window.findChild<QAction *>(QStringLiteral("newAction"))->isEnabled());
     QVERIFY(!window.findChild<QAction *>(QStringLiteral("simulationSettingsAction"))->isEnabled());
-    QVERIFY(!window.findChild<QAction *>(QStringLiteral("formulaEditorAction"))->isEnabled());
+    QVERIFY(window.findChild<QAction *>(QStringLiteral("formulaEditorAction"))->isEnabled());
     QVERIFY(!window.findChild<QAction *>(QStringLiteral("displayPropertiesAction"))->isEnabled());
     QVERIFY(!window.findChild<QAction *>(QStringLiteral("undoAction"))->isEnabled());
     const int commandCount = controller->undoStack().count();
@@ -3658,6 +3694,40 @@ void TestEditor::lockAndScalarLiteralSlider()
     QVERIFY(scene->editingLocked());
     lockAction->trigger();
     QVERIFY(!scene->editingLocked());
+
+    QDockWidget *modelDock = window.findChild<QDockWidget *>(QStringLiteral("modelDock"));
+    QVERIFY(modelDock);
+    QTimer::singleShot(50, &window, []() {
+        auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+        if (!menu)
+            return;
+        QAction *lock = menu->findChild<QAction *>(QStringLiteral("lockContextAction"));
+        menu->close();
+        if (lock)
+            lock->trigger();
+    });
+    emit modelDock->customContextMenuRequested(QPoint(5, 5));
+    QVERIFY(scene->editingLocked());
+    QVERIFY(lockAction->isChecked());
+
+    QTimer::singleShot(50, &window, []() {
+        auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+        if (!menu)
+            return;
+        QAction *formula = menu->findChild<QAction *>(QStringLiteral("formulaEditorAction"));
+        QAction *lock = menu->findChild<QAction *>(QStringLiteral("lockContextAction"));
+        QVERIFY(formula && formula->isEnabled());
+        QVERIFY(lock);
+        menu->close();
+        if (lock)
+            lock->trigger();
+    });
+    QGraphicsSceneContextMenuEvent context(QEvent::GraphicsSceneContextMenu);
+    context.setScenePos(scene->item(literal)->center());
+    context.setScreenPos(QPoint(100, 100));
+    QApplication::sendEvent(scene, &context);
+    QVERIFY(!scene->editingLocked());
+    QVERIFY(!lockAction->isChecked());
 }
 
 void TestEditor::lockDuringSimulation()
@@ -3713,6 +3783,50 @@ void TestEditor::lockDuringSimulation()
     QVERIFY(scene->editingLocked());
     lockAction->trigger();
     QVERIFY(!scene->editingLocked());
+}
+
+void TestEditor::stockDiagnosticPresentation()
+{
+    MainWindow window;
+    window.resize(1000, 800);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    auto *controller = window.findChild<DocumentController *>();
+    auto *simulation = window.findChild<SimulationController *>();
+    const EntityId variable = controller->createVariable(ElementKind::Variable, QPointF());
+    controller->renameElement(variable, "Variable1");
+    controller->setEquation(variable, "144");
+    const EntityId stock = controller->createVariable(ElementKind::Stock, QPointF(0.0, 100.0));
+    controller->renameElement(stock, "Stock1");
+    const EntityId cloud = controller->createCloud(QPointF(-200.0, 100.0));
+    const EntityId flow = controller->createFlow(cloud, stock);
+    controller->setEquation(flow, "Variable1*Stock1");
+    auto *issuesDock = window.findChild<QDockWidget *>(QStringLiteral("issuesDock"));
+    QVERIFY(issuesDock);
+    issuesDock->hide();
+    simulation->start("invalid");
+    QCOMPARE(simulation->status(), SimulationSessionStatus::Failed);
+    QVERIFY(!issuesDock->isHidden());
+    auto *issues = issuesDock->findChild<QListWidget *>();
+    QVERIFY(issues && issues->count() == 1);
+    QCOMPARE(issues->item(0)->text(), QStringLiteral("Stock1: Stock has no initial value formula."));
+    QCOMPARE(issues->item(0)->data(Qt::UserRole).toULongLong(), static_cast<qulonglong>(stock));
+
+    auto *resultsDock = window.findChild<QDockWidget *>(QStringLiteral("resultsDock"));
+    QVERIFY(resultsDock);
+    window.tabifyDockWidget(issuesDock, resultsDock);
+    issuesDock->show();
+    resultsDock->show();
+    resultsDock->raise();
+    QApplication::processEvents();
+    simulation->start("invalid-again");
+    QTabBar *tabs = nullptr;
+    for (QTabBar *candidate : window.findChildren<QTabBar *>()) {
+        if (candidate->isVisible() && candidate->count() >= 2)
+            tabs = candidate;
+    }
+    QVERIFY(tabs);
+    QCOMPARE(tabs->tabText(tabs->currentIndex()), QStringLiteral("Model validation"));
 }
 
 void TestEditor::resultsDock()

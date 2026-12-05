@@ -3421,7 +3421,7 @@ SimulationCompileResult compileSimulation(const Document &document, quint64 comp
         const double value = noise->equation().toDouble(&numeric);
         if (!isNumericLiteralFormula(noise->formula()) || !numeric || !std::isfinite(value) || value < 0.0
             || std::floor(value) != value || value > 2147483647.0) {
-            addIssue(result, noise->id(), "NOISE SEED must be a non-negative integer literal", "invalid-noise-seed");
+            addIssue(result, noise->id(), "Must be a non-negative integer literal.", "invalid-noise-seed");
         } else {
             noiseSeed = static_cast<quint32>(value);
         }
@@ -3468,7 +3468,7 @@ SimulationCompileResult compileSimulation(const Document &document, quint64 comp
         const EntityId id = element.id();
         if (element.kind() == ElementKind::Lookup) {
             if (!element.lookup())
-                addIssue(result, id, "Lookup has no definition: " + element.displayName(), "missing-lookup-definition");
+                addIssue(result, id, "Lookup has no definition.", "missing-lookup-definition");
             continue;
         }
         if (element.kind() == ElementKind::Data) {
@@ -3485,9 +3485,11 @@ SimulationCompileResult compileSimulation(const Document &document, quint64 comp
                 outputs.push_back(id);
                 outputOnly.push_back(id);
             }
+            else if (element.kind() == ElementKind::Stock)
+                addIssue(result, id, "Stock has no initial value formula.",
+                    "missing-stock-initial-formula");
             else
-                addIssue(result, id, "Variable has no simulation equation: " + element.displayName(),
-                    "missing-simulation-equation");
+                addIssue(result, id, "Variable has no simulation equation.", "missing-simulation-equation");
             continue;
         }
         if (definition.root()) {

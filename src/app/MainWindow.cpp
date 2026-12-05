@@ -57,6 +57,14 @@ QIcon actionIcon(const char *name)
     return QIcon(QStringLiteral(":/icons/") + QLatin1String(name) + QStringLiteral(".svg"));
 }
 
+QString diagnosticSentence(QString message)
+{
+    if (!message.isEmpty() && !message.endsWith(QChar('.')) && !message.endsWith(QChar('!'))
+        && !message.endsWith(QChar('?')))
+        message.append(QChar('.'));
+    return message;
+}
+
 bool isDocumentFileDrop(const QMimeData *mime)
 {
     if (!mime->hasUrls() || mime->urls().size() != 1)
@@ -141,6 +149,7 @@ MainWindow::MainWindow(QWidget *parent)
     });
     connect(m_scene, &DiagramScene::formulaEditorRequested, this, &MainWindow::editFormula);
     connect(m_scene, &DiagramScene::displayPropertiesRequested, this, &MainWindow::editDisplayProperties);
+    connect(m_scene, &DiagramScene::editingLockRequested, this, &MainWindow::setEditingLocked);
 
     QSettings settings;
     const QStringList recent = settings.value(QStringLiteral("recentFiles")).toStringList();
@@ -355,6 +364,12 @@ void MainWindow::createActions()
     m_redoAction = redoAction;
     editToolBar->addSeparator();
     QActionGroup *toolGroup = new QActionGroup(this);
+    m_lockAction = new QAction(actionIcon("route-lock"), tr("Lock model"), this);
+    m_lockAction->setObjectName(QStringLiteral("lockAction"));
+    m_lockAction->setCheckable(true);
+    connect(m_lockAction, &QAction::toggled, this, &MainWindow::setEditingLocked);
+    editMenu->addAction(m_lockAction);
+    editToolBar->addAction(m_lockAction);
 
     m_selectAction = addToolAction(toolGroup, editMenu, editToolBar, tr("Select"), DiagramScene::Tool::Select, "select");
     m_selectAction->setChecked(true);
@@ -391,7 +406,7 @@ void MainWindow::createActions()
     });
     connect(m_scene, &QGraphicsScene::selectionChanged, this, [this, formulaAction, displayAction]() {
         const qds::core::ModelElement *element = m_scene->selectedModelElement();
-        formulaAction->setEnabled(!m_editingLocked && element != nullptr);
+        formulaAction->setEnabled(element != nullptr);
         const QVector<qds::core::EntityId> selection = m_scene->selectedElementIds();
         displayAction->setEnabled(!m_editingLocked && selection.size() == 1
             && !dynamic_cast<RoutedItem *>(m_scene->item(selection.front())));
@@ -512,15 +527,12 @@ void MainWindow::createActions()
     });
     m_simulationSettingsAction = new QAction(actionIcon("simulation-settings"), tr("Simulation settings"), this);
     m_simulationSettingsAction->setObjectName(QStringLiteral("simulationSettingsAction"));
-    m_lockAction = new QAction(actionIcon("route-lock"), tr("Lock model"), this);
-    m_lockAction->setObjectName(QStringLiteral("lockAction"));
-    m_lockAction->setCheckable(true);
-    connect(m_lockAction, &QAction::toggled, this, &MainWindow::setEditingLocked);
     for (QAction *action : {m_runAction, m_cancelAction, graphAction, causesStripAction, runsCompareAction, tableAction,
-             m_simulationSettingsAction, m_lockAction}) {
+             m_simulationSettingsAction}) {
         simulationMenu->addAction(action);
         simulationToolBar->addAction(action);
     }
+    simulationMenu->addAction(m_lockAction);
     connect(m_runAction, &QAction::triggered, this, &MainWindow::runSimulation);
     connect(m_runName->lineEdit(), &QLineEdit::returnPressed, this, &MainWindow::runSimulation);
     connect(m_cancelAction, &QAction::triggered, m_simulation, &SimulationController::cancel);
@@ -561,6 +573,16 @@ void MainWindow::createActions()
     connect(rerouteAll, &QAction::triggered, m_scene, &DiagramScene::rerouteAll);
     routeMenu->addAction(rerouteAll);
     m_editingActions.push_back(rerouteAll);
+}
+
+void MainWindow::addLockContextAction(QMenu &menu)
+{
+    QAction *action = menu.addAction(actionIcon("route-lock"), m_editingLocked ? tr("Unlock model") : tr("Lock model"));
+    action->setObjectName(QStringLiteral("lockContextAction"));
+    action->setCheckable(true);
+    action->setChecked(m_editingLocked);
+    action->setEnabled(!m_simulation->isBusy());
+    connect(action, &QAction::toggled, this, &MainWindow::setEditingLocked);
 }
 
 void MainWindow::createDockWidgets()
@@ -623,16 +645,23 @@ void MainWindow::createDockWidgets()
             m_resultsDock->hide();
         }
     });
+    for (QDockWidget *dock : findChildren<QDockWidget *>()) {
+        dock->setContextMenuPolicy(Qt::CustomContextMenu);
+        connect(dock, &QWidget::customContextMenuRequested, this, [this, dock](const QPoint &position) {
+            QMenu menu(dock);
+            addLockContextAction(menu);
+            menu.exec(dock->mapToGlobal(position));
+        });
+    }
     refreshValidation();
 }
 
 void MainWindow::editFormula(qds::core::EntityId id)
 {
-    if (m_editingLocked)
-        return;
     if (!dynamic_cast<const qds::core::ModelElement *>(m_controller->document().find(id)))
         return;
     FormulaEditorDialog dialog(m_controller, id, this);
+    dialog.setReadOnly(m_editingLocked);
     dialog.exec();
 }
 
@@ -777,7 +806,7 @@ void MainWindow::updateEditingControls()
     if (m_recentMenu)
         m_recentMenu->setEnabled(!m_editingLocked && !m_recentFiles.files().isEmpty());
     if (QAction *formula = findChild<QAction *>(QStringLiteral("formulaEditorAction")))
-        formula->setEnabled(!m_editingLocked && m_scene->selectedModelElement() != nullptr);
+        formula->setEnabled(m_scene->selectedModelElement() != nullptr);
     const QVector<qds::core::EntityId> selection = m_scene->selectedElementIds();
     if (QAction *display = findChild<QAction *>(QStringLiteral("displayPropertiesAction"))) {
         display->setEnabled(!m_editingLocked && selection.size() == 1
@@ -817,13 +846,15 @@ void MainWindow::showCompilationIssues(const QVector<qds::core::ModelIssue> &iss
     for (const qds::core::ModelIssue &issue : issues) {
         const auto *element = dynamic_cast<const qds::core::ModelElement *>(m_controller->document().find(issue.entityId));
         const QString name = element ? element->displayName() : tr("Model");
-        auto *item = new QListWidgetItem(tr("%1: %2").arg(name, issue.message), m_issueList);
+        auto *item = new QListWidgetItem(tr("%1: %2").arg(name, diagnosticSentence(issue.message)), m_issueList);
         item->setData(Qt::UserRole, static_cast<qulonglong>(issue.entityId));
     }
     if (!issues.isEmpty()) {
         m_issueList->setCurrentRow(0);
-        if (QDockWidget *dock = qobject_cast<QDockWidget *>(m_issueList->parentWidget()))
+        if (QDockWidget *dock = qobject_cast<QDockWidget *>(m_issueList->parentWidget())) {
             dock->show();
+            dock->raise();
+        }
     }
     statusBar()->showMessage(tr("Simulation compilation failed"), 10000);
 }
@@ -1080,7 +1111,7 @@ void MainWindow::refreshValidation()
         const QString name = variable ? (variable->displayName()) : tr("Model");
         const QString severity = issue.severity == qds::core::IssueSeverity::Error ? tr("Error") : tr("Warning");
         QListWidgetItem *item = new QListWidgetItem(
-            tr("%1 [%2]: %3").arg(name, severity, (issue.message)), m_issueList);
+            tr("%1 [%2]: %3").arg(name, severity, diagnosticSentence(issue.message)), m_issueList);
         item->setData(Qt::UserRole, static_cast<qulonglong>(issue.entityId));
     }
 }

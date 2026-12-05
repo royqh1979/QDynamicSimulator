@@ -46,6 +46,7 @@ signals:
     void editingFinished();
     void formulaEditorRequested(qds::core::EntityId id);
     void displayPropertiesRequested(qds::core::EntityId id);
+    void editingLockRequested(bool locked);
 
 public:
     void removeSelected();

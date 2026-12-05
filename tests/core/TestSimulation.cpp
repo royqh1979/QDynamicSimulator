@@ -3245,8 +3245,18 @@ void TestSimulation::delayIntegrationBenchmarks()
 void TestSimulation::compilationDiagnostics()
 {
     Document missing;
-    missing.createVariable(ElementKind::Stock);
-    QVERIFY(hasIssue(compileSimulation(missing), "missing-simulation-equation"));
+    const EntityId missingStock = missing.createVariable(ElementKind::Stock);
+    const SimulationCompileResult missingResult = compileSimulation(missing);
+    QVERIFY(hasIssue(missingResult, "missing-stock-initial-formula"));
+    QCOMPARE(missingResult.issues.front().entityId, missingStock);
+    QCOMPARE(missingResult.issues.front().message, QStringLiteral("Stock has no initial value formula."));
+
+    Document missingVariable;
+    const EntityId variable = missingVariable.createVariable(ElementKind::Variable);
+    const SimulationCompileResult variableResult = compileSimulation(missingVariable);
+    QVERIFY(hasIssue(variableResult, "missing-simulation-equation"));
+    QCOMPARE(variableResult.issues.front().entityId, variable);
+    QCOMPARE(variableResult.issues.front().message, QStringLiteral("Variable has no simulation equation."));
 
     Document unsupported;
     const EntityId unsupportedOutput = unsupported.createVariable(ElementKind::Variable);
