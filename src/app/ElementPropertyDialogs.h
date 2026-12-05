@@ -7,6 +7,7 @@
 
 class DocumentController;
 class EquationEditor;
+class QDialogButtonBox;
 class QDoubleSpinBox;
 class QFontComboBox;
 class QLabel;
@@ -19,6 +20,7 @@ class FormulaEditorDialog : public QDialog
 
 public:
     FormulaEditorDialog(DocumentController *controller, qds::core::EntityId id, QWidget *parent = nullptr);
+    void setReadOnly(bool readOnly);
     void accept() override;
 
 private:
@@ -30,6 +32,8 @@ private:
     QLineEdit *m_flowsEdit;
     QLineEdit *m_unitEdit;
     QLineEdit *m_commentEdit;
+    QDialogButtonBox *m_buttons;
+    bool m_readOnly = false;
 };
 
 class DisplayPropertiesDialog : public QDialog

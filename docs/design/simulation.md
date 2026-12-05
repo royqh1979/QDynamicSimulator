@@ -186,7 +186,7 @@ Lock 本身不改变编译语义；只要结构缓存键不变，字面量编辑
 
 ### 6.1 编译阶段
 
-1. 运行设置、语法、名称、端点和函数参数检查，保留 EntityId 与 SourceSpan 诊断。
+1. 运行设置、语法、名称、端点和函数参数检查，保留 EntityId 与 SourceSpan 诊断。Stock 缺少初始公式使用 `missing-stock-initial-formula`，与普通 Variable 缺少仿真公式区分；异步入口在副本边界把诊断 ID 映射回源 Document。
 2. 静态展开全部宏调用，生成独立 ExpandedModel；递归、重复输出和非法输出目标在此阶段诊断。
 3. 为展开变量统一分配 StateSlot 和数组 ArrayLayout，原始 EntityId 只保留在身份边界。
 4. 建立初始化依赖：Stock 初值、Constant 及被它们引用的 Auxiliary；只为初始化需求建立这套关系。

@@ -146,3 +146,7 @@ RK4 校验和约为 2.20265e+07。Euler 与 RK4 分列，不用不同方法的�
 | simulation_array_euler | 15085.3 | 9544.53 / 9594.27 | 15.0853 μs/数组步；0.942829 μs/元素步 | 9.54453 / 9.59427 μs/数组步；0.596533 / 0.599642 μs/元素步 | 36.7% / 36.4% |
 
 优化前后样本数、Euler/RK4/数组 checksum 均一致；Release 与 Debug 全量 CTest 均通过。开发过程中的热态异常、各阶段独立结果和 gprof 调用次数变化保留在热点审查文档中，不纳入上述最终轮次的选择性平均。
+
+## Stock 编译诊断定位
+
+`profile-editor` 的 `stock_diagnostic_compile` 使用真实 MainWindow，在 Variable 位于 Stock 之前的模型中重复触发 Stock 初始值公式缺失，逐次验证 Diagnostics 文本、源 EntityId 和错误码，覆盖 XML 副本重排 ID 后的映射边界。1000 次总计 329.466 ms，每次 329.466 μs；该数值用于发现诊断路径异常，不作为普通编译性能基线。

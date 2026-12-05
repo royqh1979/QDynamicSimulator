@@ -100,7 +100,7 @@ Run results
 建模到模拟的界面必须显示“结构完成但尚不能运行”的状态，而不是等运行失败后才知道公式缺失。
 
 - 元素创建使用工具栏实体预览和左键拖拽 Flow/Arrow。Vensim 的单击起点/终点教程只说明流程，不改变本项目鼠标约定。
-- Equation Editor 动作打开当前元素的 FormulaEditorDialog，不新增另一套公式存储。变量列表/补全可以插入名称；换行和空白只影响公式源文本，名称内部不能插入换行。
+- Equation Editor 动作打开当前元素的 FormulaEditorDialog，不新增另一套公式存储。Lock 时仍保留入口，但名称、公式、单位和说明均只读且不能确认修改。公式编辑器随对话框双向伸缩，不再固定高度。变量列表/补全可以插入名称；换行和空白只影响公式源文本，名称内部不能插入换行。
 - 缺少公式、公式不完整、缺少必要输入或存在诊断的元素在画布上有明确警告轮廓/标记；完成后立即清除。颜色不是唯一通道，还需图标或文本以支持可访问性。
 - Stock 编辑显示 Initial value 公式、单位和流入/流出关系；Flow 由端点方向自动决定加减。不得把 Stock 初值伪装成可自由编辑的 INTEG 表达式，也不要求用户手工维护净流入字符串。
 - Flow/Variable 编辑各自公式和单位；Flow 的方向与符号由 FlowEndpoints 决定，改变方向必须经过现有重连命令。
@@ -175,7 +175,7 @@ QDS 只保存当前 Document，不包含 SimulationRun。当前 Run 只存在于
 - 运行后的普通模型编辑不修改旧 Run；界面标记 `Results are from an older model`，并提供 Run 按钮刷新。
 - 新名称生成新的 SimulationRun，并置于已加载列表首部；相同名称经确认后也只在新 Run 成功时替换旧记录。失败 Run 可以显示自身诊断，任何失败/取消都不得静默删除旧结果。
 - SimulationRun 的 RunId 在会话内单调递增；runName 用于显示与覆盖判断，RunId 用于信号、加载列表和界面索引，避免改名或同名覆盖时引用错位。
-- 诊断定位只在当前 Document 仍存在相同 EntityId 且用户确认定位当前模型时跳转；历史元素已删除时只显示历史名称，不创建替代对象。
+- 编译副本重新分配 EntityId，因此编译失败信号发出前必须按副本元素的 nameKey 映射回源 Document 的 EntityId；无法映射时归为模型级诊断，不得误指同 ID 的其它源元素。诊断定位只在当前 Document 仍存在该源 EntityId 且用户确认定位当前模型时跳转；历史元素已删除时只显示历史名称，不创建替代对象。
 
 ## 4. 折线图与数据表
 
@@ -219,7 +219,7 @@ QDS 只保存当前 Document，不包含 SimulationRun。当前 Run 只存在于
 
 ## 5. 错误与边界交互
 
-- 编译错误在 Diagnostics 中显示变量、代码和公式位置；点击可定位当前画布元素并聚焦公式编辑器。
+- 编译错误在 Diagnostics 中显示变量、代码和公式位置；模型检查 Dock 自动显示并在所属 Tab 组中 raise 到前台，点击可定位当前画布元素并聚焦公式编辑器。提示文本不在原因末尾重复 owner 名称，显示时统一补齐句号。
 - 非法设置、无公式、未定义变量、代数环、不支持的函数分别显示明确原因。
 - 非有限值、时间停滞和 Worker 内部错误终止当前 Run，UI 保持可编辑。
 - Cancel 是正常用户操作，不弹错误框；状态栏显示取消时的实际时间。
@@ -274,7 +274,7 @@ QDS 只保存当前 Document，不包含 SimulationRun。当前 Run 只存在于
 
 ## 8. Lock、Slider 与连续运行
 
-- Lock 是 MainWindow 的编辑会话状态，不进入 Document、QDS、undo 或 Run。用户可手动 Lock/Unlock；模拟实际启动时自动 Lock，Compiling/Running/Cancelling 期间禁止 Unlock，完成、取消或失败后保持 Lock。其它按钮、工具切换和文档操作均不隐式 Unlock。
+- Lock 是 MainWindow 的编辑会话状态，不进入 Document、QDS、undo 或 Run。用户可手动 Lock/Unlock；模拟实际启动时自动 Lock，Compiling/Running/Cancelling 期间禁止 Unlock，完成、取消或失败后保持 Lock。其它按钮、工具切换和文档操作均不隐式 Unlock。Lock 工具位于 Select 之前；元素右键菜单和各 Dock 的右键菜单共享同一切换入口，运行中的解锁请求仍由 MainWindow 拒绝。
 - Lock 禁止普通模型和画布编辑。唯一例外是纯数字字面量 Variable 的 Slider；识别复用模型查询 `Document::isScalarLiteralVariable()`，不把 Slider 资格引入通用 Literal 分类，也不为 Slider 新建变量分类。运行中的 Slider 只影响后续 Run，不修改正在执行的请求或历史结果。
 - Slider 的范围和步长是显示会话状态，不进入公式 AST；当前值通过 Controller 的受控编辑和 ChangeSet 写入当前 Document，保留 undo/redo 与 QDS 持久化。只接受不带维度的普通标量 Variable 数字字面量；非有限值、非字面量、数组、Data、Stock、宏内部变量和特殊模型设置不提供该编辑通道，也不新增编译期求值。
 - 右侧 Constants Dock 提供按名称排序的 Literal 变量选择器、数值框、最小值、最大值、步长和水平滑块。数值框与滑块都调用同一 `setScalarLiteralValue()`；拖动过程使用一个 undo 宏，范围调整只改变会话控件。Lock 和运行中不禁用该 Dock，没有合法变量时控件禁用。

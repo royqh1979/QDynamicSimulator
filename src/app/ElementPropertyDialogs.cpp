@@ -11,6 +11,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
+#include <QPushButton>
 #include <QSpinBox>
 #include <QVBoxLayout>
 
@@ -25,6 +26,7 @@ FormulaEditorDialog::FormulaEditorDialog(DocumentController *controller, EntityI
     , m_flowsEdit(new QLineEdit(this))
     , m_unitEdit(new QLineEdit(this))
     , m_commentEdit(new QLineEdit(this))
+    , m_buttons(new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this))
 {
     setObjectName(QStringLiteral("formulaEditorDialog"));
     m_nameEdit->setObjectName(QStringLiteral("nameEdit"));
@@ -70,21 +72,35 @@ FormulaEditorDialog::FormulaEditorDialog(DocumentController *controller, EntityI
     m_equationEdit->setCompletionWords(completionWords);
 
     QFormLayout *form = new QFormLayout;
+    form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
     form->addRow(tr("Name"), m_nameEdit);
     form->addRow(equationLabel, m_equationEdit);
     form->addRow(flowsLabel, m_flowsEdit);
     form->addRow(tr("Unit"), m_unitEdit);
     form->addRow(tr("Comment"), m_commentEdit);
-    QDialogButtonBox *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
-    connect(buttons, &QDialogButtonBox::accepted, this, &FormulaEditorDialog::accept);
-    connect(buttons, &QDialogButtonBox::rejected, this, &FormulaEditorDialog::reject);
+    connect(m_buttons, &QDialogButtonBox::accepted, this, &FormulaEditorDialog::accept);
+    connect(m_buttons, &QDialogButtonBox::rejected, this, &FormulaEditorDialog::reject);
     QVBoxLayout *layout = new QVBoxLayout(this);
-    layout->addLayout(form);
-    layout->addWidget(buttons);
+    layout->addLayout(form, 1);
+    layout->addWidget(m_buttons);
+}
+
+void FormulaEditorDialog::setReadOnly(bool readOnly)
+{
+    m_readOnly = readOnly;
+    m_nameEdit->setReadOnly(readOnly);
+    m_equationEdit->setReadOnly(readOnly);
+    m_unitEdit->setReadOnly(readOnly);
+    m_commentEdit->setReadOnly(readOnly);
+    m_buttons->button(QDialogButtonBox::Ok)->setEnabled(!readOnly);
 }
 
 void FormulaEditorDialog::accept()
 {
+    if (m_readOnly) {
+        QDialog::reject();
+        return;
+    }
     if (!m_controller)
         return;
     const ModelElement *model = dynamic_cast<const ModelElement *>(m_controller->document().find(m_id));

@@ -31,6 +31,7 @@
 #include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
+#include <QListWidget>
 #include <QMenu>
 #include <QMimeData>
 #include <QMouseEvent>
@@ -1238,6 +1239,29 @@ int main(int argc, char **argv)
     const qint64 lockToggleNs = timer.nsecsElapsed();
     auto *sliderScene = sliderWindow.findChild<DiagramScene *>();
 
+    MainWindow diagnosticWindow;
+    auto *diagnosticController = diagnosticWindow.findChild<DocumentController *>();
+    const EntityId diagnosticVariable = diagnosticController->createVariable(ElementKind::Variable, QPointF());
+    diagnosticController->renameElement(diagnosticVariable, "Variable1");
+    diagnosticController->setEquation(diagnosticVariable, "144");
+    const EntityId diagnosticStock = diagnosticController->createVariable(ElementKind::Stock, QPointF(0.0, 100.0));
+    diagnosticController->renameElement(diagnosticStock, "Stock1");
+    auto *diagnosticSession = diagnosticWindow.findChild<SimulationController *>();
+    auto *diagnosticIssues = diagnosticWindow.findChild<QListWidget *>();
+    timer.restart();
+    int diagnosticCount = 0;
+    for (int index = 0; index < 1000; ++index) {
+        if (!diagnosticSession->start("invalid")) {
+            if (!diagnosticIssues || diagnosticIssues->count() != 1
+                || diagnosticIssues->item(0)->data(Qt::UserRole).toULongLong() != static_cast<qulonglong>(diagnosticStock)
+                || diagnosticIssues->item(0)->text()
+                    != QStringLiteral("Stock1: Stock has no initial value formula."))
+                return 74;
+            ++diagnosticCount;
+        }
+    }
+    const qint64 diagnosticNs = timer.nsecsElapsed();
+
     const int lifetimeIterations = std::max(10, std::min(100, count / 10));
     timer.restart();
     int windowLifetimeCount = 0;
@@ -1400,6 +1424,8 @@ int main(int argc, char **argv)
                         << "scalar_literal_compilation_revisions,0,,\n"
                         << "editing_lock_toggles," << lockToggleCount << "," << lockToggleNs / 1e6 << ","
                         << lockToggleNs / 1000.0 / lockToggleCount << "\n"
+                        << "stock_diagnostic_compile," << diagnosticCount << "," << diagnosticNs / 1e6 << ","
+                        << diagnosticNs / 1000.0 / diagnosticCount << "\n"
                         << "window_lifecycle," << windowLifetimeCount << "," << windowLifetimeNs / 1e6 << ","
                         << windowLifetimeNs / 1000.0 / windowLifetimeCount << "\n"
                         << "controller_scene_lifecycle," << controllerSceneLifetimeCount << "," << controllerSceneLifetimeNs / 1e6 << ","
@@ -1435,6 +1461,7 @@ int main(int argc, char **argv)
         && sessionCount == count && sessionSamples == count * 2 && tableRowCount == count * 2
         && resultsRefreshCount == count && showCurrentCount == count && settingsDialogCount == count
         && literalUpdateCount == 1000 && lockToggleCount == 1000 && sliderScene && sliderScene->editingLocked()
+        && diagnosticCount == 1000
         && windowLifetimeCount == lifetimeIterations && controllerSceneLifetimeCount == lifetimeIterations
         && documentResetLifetimeCount == lifetimeIterations && endpointLifetimeCount == lifetimeIterations
         && chartSeriesCount == 10 && chartImageValid && chartPngWritten

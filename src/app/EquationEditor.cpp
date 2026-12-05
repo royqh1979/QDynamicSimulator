@@ -5,6 +5,7 @@
 #include <QKeyEvent>
 #include <QRegularExpression>
 #include <QScrollBar>
+#include <QSizePolicy>
 #include <QStringListModel>
 #include <QTextCharFormat>
 
@@ -49,7 +50,8 @@ EquationEditor::EquationEditor(QWidget *parent)
     , m_highlighter(new EquationHighlighter(document()))
 {
     setLineWrapMode(NoWrap);
-    setFixedHeight(32);
+    setMinimumHeight(96);
+    setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
     setTabChangesFocus(true);
     m_completer->setWidget(this);
     m_completer->setCaseSensitivity(Qt::CaseInsensitive);
@@ -96,6 +98,10 @@ void EquationEditor::focusOutEvent(QFocusEvent *event)
 
 void EquationEditor::keyPressEvent(QKeyEvent *event)
 {
+    if (isReadOnly()) {
+        QPlainTextEdit::keyPressEvent(event);
+        return;
+    }
     if (m_completer->popup()->isVisible() && (event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter
             || event->key() == Qt::Key_Escape || event->key() == Qt::Key_Tab)) {
         QPlainTextEdit::keyPressEvent(event);

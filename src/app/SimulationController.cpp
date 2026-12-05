@@ -39,6 +39,20 @@ public:
 
 namespace {
 
+QVector<ModelIssue> sourceCompilationIssues(const Document &source, const Document &copied,
+    const QVector<ModelIssue> &issues)
+{
+    QVector<ModelIssue> mapped = issues;
+    for (ModelIssue &issue : mapped) {
+        if (issue.entityId == 0)
+            continue;
+        const auto *copiedElement = dynamic_cast<const ModelElement *>(copied.find(issue.entityId));
+        const ModelElement *sourceElement = copiedElement ? source.findByName(copiedElement->nameKey()) : nullptr;
+        issue.entityId = sourceElement ? sourceElement->id() : 0;
+    }
+    return mapped;
+}
+
 SimulationLiteralValues currentScalarLiteralValues(const Document &document, const SimulationPlan &plan)
 {
     SimulationLiteralValues values;
@@ -199,7 +213,7 @@ bool SimulationController::start(const QString &runName, bool overwrite, const Q
         }
         if (!compiled.plan) {
             setStatus(SimulationSessionStatus::Failed);
-            emit compilationFailed(compiled.issues);
+            emit compilationFailed(sourceCompilationIssues(m_documentController->document(), *model, compiled.issues));
             return false;
         }
         m_cachedVariables = planVariables(*compiled.plan);

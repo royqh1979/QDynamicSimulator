@@ -63,6 +63,7 @@ private slots:
     void scalarLiteralPlanReuse();
     void revisionsAndReset();
     void compilationFailure();
+    void stockDiagnosticSourceMapping();
     void externalData();
     void cancellation();
     void missingValuePresentation();
@@ -289,6 +290,30 @@ void TestSimulationController::compilationFailure()
     QCOMPARE(failures.count(), 1);
     QVERIFY(controller.runs().isEmpty());
     QVERIFY(!controller.isBusy());
+}
+
+void TestSimulationController::stockDiagnosticSourceMapping()
+{
+    Document model;
+    const EntityId variable = model.createVariable(ElementKind::Variable);
+    model.rename(variable, "Variable1");
+    model.setEquation(variable, "144");
+    const EntityId stock = model.createVariable(ElementKind::Stock);
+    model.rename(stock, "Stock1");
+    const EntityId cloud = model.createCloud();
+    const EntityId flow = model.createFlow(cloud, stock);
+    model.setEquation(flow, "Variable1*Stock1");
+    DocumentController document;
+    document.replaceDocument(std::move(model));
+    SimulationController controller(&document);
+    QSignalSpy failures(&controller, &SimulationController::compilationFailed);
+    QVERIFY(!controller.start("invalid"));
+    QCOMPARE(failures.count(), 1);
+    const QVector<ModelIssue> issues = qvariant_cast<QVector<ModelIssue>>(failures.first().first());
+    QCOMPARE(issues.size(), 1);
+    QCOMPARE(issues.front().entityId, stock);
+    QCOMPARE(issues.front().code, QStringLiteral("missing-stock-initial-formula"));
+    QCOMPARE(issues.front().message, QStringLiteral("Stock has no initial value formula."));
 }
 
 void TestSimulationController::externalData()
