@@ -34,6 +34,7 @@ void TestSimulationSettings::defaultsAndValues()
     QCOMPARE(defaults.saveInterval(), defaults.dt());
     QCOMPARE(defaults.integrationMethod(), IntegrationMethod::Euler);
     QVERIFY(defaults.timeUnit().isEmpty());
+    QVERIFY(!defaults.savePerTimeStep());
 
     const SimulationSettings custom = customSettings();
     QVERIFY(custom.isValid());
@@ -45,6 +46,10 @@ void TestSimulationSettings::defaultsAndValues()
     QCOMPARE(custom.timeUnit(), QStringLiteral("Year"));
     QVERIFY(SimulationSettings(0.0, 0.0, 0.25, 0.25).isValid());
     QVERIFY(SimulationSettings(0.0, 1.0, 0.1, 0.3).isValid());
+    const SimulationSettings everyStep {0.0, 1.0, 0.1, 0.1, IntegrationMethod::Euler, {}, true};
+    QVERIFY(everyStep.isValid());
+    QVERIFY(everyStep.savePerTimeStep());
+    QCOMPARE(everyStep.saveInterval(), everyStep.dt());
 }
 
 void TestSimulationSettings::validationIsAtomic()
@@ -56,6 +61,7 @@ void TestSimulationSettings::validationIsAtomic()
         {0.0, 10.0, 0.0, 1.0}, {0.0, 10.0, -0.5, 1.0}, {0.0, 10.0, nan, 1.0},
         {0.0, 10.0, 0.5, 0.25}, {0.0, 10.0, 0.5, 0.75}, {0.0, 10.0, 0.5, infinity},
         {0.0, 10.0, 0.5, 1.0, static_cast<IntegrationMethod>(99)},
+        {0.0, 10.0, 0.5, 1.0, IntegrationMethod::Euler, {}, true},
         {0.0, 10.0, 0.000000001, 0.000000001}
     };
     Document document;

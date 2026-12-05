@@ -41,10 +41,12 @@ add_library(qds-editor STATIC
     SimulationController.h
     SimulationResultsWidget.cpp
     SimulationResultsWidget.h
-    SimulationSettingsDialog.cpp
+    SimulationIntegrationPage.cpp
+    SimulationIntegrationPage.h
+    SimulationTimeBoundsPage.cpp
+    SimulationTimeBoundsPage.h
     SimulationTableModel.cpp
     SimulationTableModel.h
-    SimulationSettingsDialog.h
     Translation.cpp
     Translation.h
     TimeSeriesChartWidget.cpp

@@ -84,18 +84,19 @@ SimulationSettings
 ├─ dt：double，默认 0.25
 ├─ saveInterval：double，默认等于 dt
 ├─ integrationMethod：Euler / RK4，默认 Euler
-└─ timeUnit：QString
+├─ timeUnit：QString
+└─ savePerTimeStep：bool，默认 false
 ```
 
 设置属于模型语义，不由 DiagramView 或 Workspace 持有。Document 通过受控接口保存和修改；编辑设置的 undo/redo 与公式、名称等修改使用同一命令体系，并增加文档级变化记录，不把设置伪装成某个元素；旧 SimulationRun 不随 undo 改变。
 
 校验规则：
 
-- 所有时间值必须有限；`stopTime >= startTime`，`dt > 0`，`saveInterval >= dt`。
+- 所有时间值必须有限；`stopTime >= startTime`，`dt > 0`，`saveInterval >= dt`。`savePerTimeStep=true` 时必须满足 `saveInterval == dt`，用于区分“逐步保存”与“未启用但数值恰好相等”。
 - Vensim 资料要求 TIME STEP 不大于 SAVEPER；本项目首批进一步要求 saveInterval 是 dt 的正整数倍，避免通过插值伪造未计算的输出。后续如需任意 SAVEPER，必须单独定义采样语义，不能把本项目附加限制误写成 Vensim 规则。
 - 首批固定限制总步数和保存点数均不超过 10,000,000，防止非有限循环或内存耗尽；确有需求时再设计参数化上限。
 - 最后不足一个 dt 的区间使用明确的短步长，确保终点恰好为 stopTime；该步的 DT 使用实际步长。
-- QDS 保存全部设置。XMILE `<sim_specs>` 映射 start/stop/dt/method/time_units，替换当前导出时硬编码的 0/100/0.25；标准没有 SAVEPER 字段，因此 XMILE 不保存 saveInterval，导入时令其等于 DT。XMILE 的 DT 缺省为 1，reciprocal=true 表示写入值是 DT 的倒数；RK2 按标准回退到 RK4，其他不支持方法必须明确报错。
+- QDS 保存全部设置，启用时写入 `save-per-time-step="true"`；MDL 的 `SAVEPER = TIME STEP` 导入为该布尔启用状态。XMILE `<sim_specs>` 映射 start/stop/dt/method/time_units，替换当前导出时硬编码的 0/100/0.25；标准没有 SAVEPER 或该布尔字段，因此 XMILE 不保存 saveInterval/savePerTimeStep，导入时令 saveInterval 等于 DT 且布尔为 false。XMILE 的 DT 缺省为 1，reciprocal=true 表示写入值是 DT 的倒数；RK2 按标准回退到 RK4，其他不支持方法必须明确报错。
 - 文件缺省值使用上述默认值；非法设置导入失败且不修改原 Document。内部设置允许 stopTime==startTime，XMILE 按标准拒绝该零时长导出且不得覆盖已有文件。
 
 ## 5. 核心对象与所有权

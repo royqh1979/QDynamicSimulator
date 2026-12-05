@@ -20,13 +20,14 @@ bool nearInteger(double value)
 } // namespace
 
 SimulationSettings::SimulationSettings(double startTime, double stopTime, double dt, double saveInterval,
-    IntegrationMethod integrationMethod, QString timeUnit)
+    IntegrationMethod integrationMethod, QString timeUnit, bool savePerTimeStep)
     : m_startTime(startTime)
     , m_stopTime(stopTime)
     , m_dt(dt)
     , m_saveInterval(saveInterval)
     , m_integrationMethod(integrationMethod)
     , m_timeUnit(std::move(timeUnit))
+    , m_savePerTimeStep(savePerTimeStep)
 {
 }
 
@@ -38,6 +39,8 @@ bool SimulationSettings::isValid() const
         return false;
     }
     if (m_integrationMethod != IntegrationMethod::Euler && m_integrationMethod != IntegrationMethod::RungeKutta4)
+        return false;
+    if (m_savePerTimeStep && m_saveInterval != m_dt)
         return false;
     const double saveRatio = m_saveInterval / m_dt;
     if (!std::isfinite(saveRatio) || !nearInteger(saveRatio))
@@ -52,7 +55,7 @@ bool SimulationSettings::operator==(const SimulationSettings &other) const
 {
     return m_startTime == other.m_startTime && m_stopTime == other.m_stopTime && m_dt == other.m_dt
         && m_saveInterval == other.m_saveInterval && m_integrationMethod == other.m_integrationMethod
-        && m_timeUnit == other.m_timeUnit;
+        && m_timeUnit == other.m_timeUnit && m_savePerTimeStep == other.m_savePerTimeStep;
 }
 
 } // namespace qds::core

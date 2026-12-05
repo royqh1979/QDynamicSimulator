@@ -16,7 +16,7 @@ public:
     explicit AppearanceSettingsPage(QWidget *parent = nullptr);
 
     void load() override;
-    void apply() override;
+    bool apply() override;
 
 signals:
     void applied(const AppearanceSettings &settings);

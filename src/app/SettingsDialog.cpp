@@ -1,8 +1,10 @@
 #include "SettingsDialog.h"
 
+#include <QAbstractButton>
 #include <QDialogButtonBox>
 #include <QLabel>
 #include <QListWidget>
+#include <QMessageBox>
 #include <QPushButton>
 #include <QSplitter>
 #include <QStackedWidget>
@@ -48,10 +50,7 @@ SettingsDialog::SettingsDialog(QWidget *parent)
     layout->addWidget(m_buttons);
     resize(760, 520);
 
-    connect(m_pageList, &QListWidget::currentRowChanged, this, [this](int row) {
-        m_pages->setCurrentIndex(row);
-        m_pageTitle->setText(row >= 0 ? m_pageList->item(row)->text() : QString());
-    });
+    connect(m_pageList, &QListWidget::currentRowChanged, this, &SettingsDialog::changePage);
     connect(m_buttons->button(QDialogButtonBox::Apply), &QPushButton::clicked,
         this, &SettingsDialog::applyPages);
     connect(m_buttons, &QDialogButtonBox::accepted, this, &SettingsDialog::accept);
@@ -83,14 +82,71 @@ int SettingsDialog::pageCount() const
     return m_pages->count();
 }
 
-void SettingsDialog::applyPages()
+bool SettingsDialog::applyPages()
+{
+    emit aboutToApplyPages();
+    bool valid = true;
+    for (int index = 0; index < m_pages->count(); ++index) {
+        if (auto *page = qobject_cast<SettingsPage *>(m_pages->widget(index))) {
+            if (!page->apply()) {
+                valid = false;
+                break;
+            }
+        }
+    }
+    emit pagesApplied(valid);
+    m_dirty = !valid;
+    updateApplyEnabled();
+    return valid;
+}
+
+void SettingsDialog::changePage(int row)
+{
+    if (m_changingPage || row < 0 || row == m_currentRow)
+        return;
+    if (m_dirty) {
+        QMessageBox prompt(this);
+        prompt.setObjectName(QStringLiteral("settingsPageChangePrompt"));
+        prompt.setIcon(QMessageBox::Question);
+        prompt.setWindowTitle(tr("Unapplied changes"));
+        prompt.setText(tr("Apply changes before switching pages?"));
+        prompt.setInformativeText(tr("Choose Apply to save, Discard to reload, or Cancel to stay on this page."));
+        prompt.setStandardButtons(QMessageBox::Apply | QMessageBox::Discard | QMessageBox::Cancel);
+        prompt.setDefaultButton(QMessageBox::Apply);
+        prompt.setEscapeButton(QMessageBox::Cancel);
+        prompt.exec();
+        QAbstractButton *choice = prompt.clickedButton();
+        if (!choice || choice == prompt.button(QMessageBox::Cancel)) {
+            restorePageListRow();
+            return;
+        }
+        if (choice == prompt.button(QMessageBox::Apply) && !applyPages()) {
+            restorePageListRow();
+            return;
+        }
+        if (choice == prompt.button(QMessageBox::Discard))
+            discardChanges();
+    }
+    m_currentRow = row;
+    m_pages->setCurrentIndex(row);
+    m_pageTitle->setText(m_pageList->item(row)->text());
+}
+
+void SettingsDialog::discardChanges()
 {
     for (int index = 0; index < m_pages->count(); ++index) {
         if (auto *page = qobject_cast<SettingsPage *>(m_pages->widget(index)))
-            page->apply();
+            page->load();
     }
     m_dirty = false;
     updateApplyEnabled();
+}
+
+void SettingsDialog::restorePageListRow()
+{
+    m_changingPage = true;
+    m_pageList->setCurrentRow(m_currentRow);
+    m_changingPage = false;
 }
 
 void SettingsDialog::updateApplyEnabled()
@@ -102,6 +158,6 @@ void SettingsDialog::updateApplyEnabled()
 
 void SettingsDialog::accept()
 {
-    applyPages();
-    QDialog::accept();
+    if (applyPages())
+        QDialog::accept();
 }

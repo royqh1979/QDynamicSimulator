@@ -61,7 +61,7 @@ void AppearanceSettingsPage::load()
     m_language->setCurrentIndex(languageIndex >= 0 ? languageIndex : 0);
 }
 
-void AppearanceSettingsPage::apply()
+bool AppearanceSettingsPage::apply()
 {
     AppearanceSettings settings;
     settings.fontFamily = m_fontFamily->currentFont().family();
@@ -70,4 +70,5 @@ void AppearanceSettingsPage::apply()
     settings.language = m_language->currentData().toString();
     saveAppearanceSettings(settings);
     emit applied(settings);
+    return true;
 }

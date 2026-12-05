@@ -159,7 +159,7 @@ void TestXmileFile::nativeRoundTrip()
     route.mode = RouteMode::Bezier;
     route.controlPoints = {{0.25, 100.0}, {0.75, 120.0}};
     document.setRoute(flow, route);
-    const SimulationSettings simulation {-2.5, 12.0, 0.25, 0.5, IntegrationMethod::RungeKutta4, QStringLiteral("Month")};
+    const SimulationSettings simulation {-2.5, 12.0, 0.25, 0.25, IntegrationMethod::RungeKutta4, QStringLiteral("Month"), true};
     QVERIFY(document.setSimulationSettings(simulation));
     const qds::io::Workspace workspace {true, 0.66, {123.5, 456.25}};
 
@@ -178,7 +178,8 @@ void TestXmileFile::nativeRoundTrip()
     QVERIFY(xml.contains("<diagram>"));
     QVERIFY(xml.contains("<workspace"));
     QVERIFY(xml.contains("<simulation"));
-    QVERIFY(xml.contains("save-interval=\"0.5\""));
+    QVERIFY(xml.contains("save-interval=\"0.25\""));
+    QVERIFY(xml.contains("save-per-time-step=\"true\""));
     QVERIFY(xml.contains("method=\"rk4\""));
     QVERIFY(xml.contains("time-unit=\"Month\""));
     QVERIFY(xml.contains("zoom=\"0.66\""));

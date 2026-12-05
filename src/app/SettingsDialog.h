@@ -18,7 +18,7 @@ public:
     const QString &title() const { return m_title; }
     const QIcon &icon() const { return m_icon; }
     virtual void load() = 0;
-    virtual void apply() = 0;
+    virtual bool apply() = 0;
 
 signals:
     void changed();
@@ -37,15 +37,24 @@ public:
 
     void addPage(SettingsPage *page);
     int pageCount() const;
-    void applyPages();
+    bool applyPages();
+    void accept() override;
+
+signals:
+    void aboutToApplyPages();
+    void pagesApplied(bool success);
 
 private:
     void updateApplyEnabled();
-    void accept() override;
+    void changePage(int row);
+    void discardChanges();
+    void restorePageListRow();
 
     QListWidget *m_pageList;
     QLabel *m_pageTitle;
     QStackedWidget *m_pages;
     QDialogButtonBox *m_buttons;
     bool m_dirty = false;
+    int m_currentRow = -1;
+    bool m_changingPage = false;
 };
