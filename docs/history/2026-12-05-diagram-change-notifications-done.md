@@ -64,3 +64,10 @@
 评审明确否决了两种错误归属：不把默认 Range 算法留在 Slider，也不由 Document 自动创建。最终职责为：Document 只保存和校验可选 Range；FormulaEditorDialog 在没有 Range 时提供默认值，只有用户确认对话框后才写回，取消、只读或未打开对话框均不生成。没有已保存 Range 的 Scalar Literal 不显示 Slider。
 
 实现已删除 Slider 的默认 Range 算法及缓存状态，Scene 和 Slider 都以 `ModelElement::simulationRange()` 为显示前提。`wfinvLiteralSliderDrag` 先验证无 Range 不显示，再通过公式编辑器确认生成 `[0,2,0.01]`，随后模拟并拖动手柄，且拖动全程 min/max 保持 `0/2`。公式编辑器测试同时覆盖取消不生成、默认值和确认持久化。
+
+## 8. 最终验收
+
+- Release 全量回归 31/31 通过，Debug 全量回归 31/31 通过。
+- 两轮完整 `profile-editor 1000` 均通过综合校验，`scalar_literal_diagram_updates=0`，编译修订增量为 0。第一轮高负载、第二轮较低负载的原始结果均保留，不计算误导性的墙钟收益。
+- Debug 验证期间发现 endpointTargetHighlight 新断言把 Item 本地 shape 误作 Scene 坐标，采样到了空白区域；修正为先 mapToScene，并保留截图前显式 repaint。该问题是测试坐标错误，不是生产绘制回退。
+- 最终设计固定为 diagramUpdated 子集和公式编辑器负责默认 Range，不保留 Slider 自动 Range、Document 自动 Range 或旧的全 updated Scene 刷新路径。

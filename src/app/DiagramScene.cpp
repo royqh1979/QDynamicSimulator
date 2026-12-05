@@ -499,6 +499,22 @@ QImage DiagramScene::renderImage(bool selectionOnly)
     return image;
 }
 
+void DiagramScene::refreshAppearance()
+{
+    if (!m_controller)
+        return;
+    for (DiagramItem *item : m_items) {
+        const EntityId id = item->id();
+        item->setFontStyle(m_controller->document().diagram().fontStyle(id));
+        if (!dynamic_cast<RoutedItem *>(item))
+            m_obstacles.upsert(id, item->sceneBoundingRect().adjusted(-12.0, -12.0, 12.0, 12.0));
+        updateDependentRoutes(id);
+    }
+    syncControlPoints();
+    updateSceneRect();
+    syncLiteralEditor();
+}
+
 void DiagramScene::setSnapEnabled(bool enabled)
 {
     m_snapEnabled = enabled;

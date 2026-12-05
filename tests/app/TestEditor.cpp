@@ -1,3 +1,5 @@
+#include "AppSettings.h"
+#include "AppearanceSettingsPage.h"
 #include "DiagramItems.h"
 #include "DiagramPalette.h"
 #include "DiagramScene.h"
@@ -10,6 +12,7 @@
 #include "RecentFiles.h"
 #include "Routing.h"
 #include "ScalarLiteralSlider.h"
+#include "SettingsDialog.h"
 #include "ConstantsTable.h"
 #include "NumericSpinBox.h"
 #include "SimulationController.h"
@@ -47,6 +50,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QLocale>
 #include <QLineSeries>
 #include <QMenu>
 #include <QMenuBar>
@@ -97,6 +101,33 @@ public:
             region |= static_cast<QPaintEvent *>(event)->region();
         return QObject::eventFilter(watched, event);
     }
+};
+
+class TestSettingsScope
+{
+public:
+    TestSettingsScope()
+        : m_organization(QCoreApplication::organizationName())
+        , m_application(QCoreApplication::applicationName())
+        , m_font(QApplication::font())
+    {
+        QCoreApplication::setOrganizationName(QStringLiteral("ZhiChangSimTests"));
+        QCoreApplication::setApplicationName(QStringLiteral("Appearance"));
+        QSettings().clear();
+    }
+
+    ~TestSettingsScope()
+    {
+        QSettings().clear();
+        QCoreApplication::setOrganizationName(m_organization);
+        QCoreApplication::setApplicationName(m_application);
+        QApplication::setFont(m_font);
+    }
+
+private:
+    QString m_organization;
+    QString m_application;
+    QFont m_font;
 };
 
 QGraphicsProxyWidget *literalEditorProxy(QGraphicsScene &scene)
@@ -284,6 +315,7 @@ private slots:
     void runsCompare();
     void resultsAutoOpenCurrentRun();
     void simulationSettingsAction();
+    void appSettingsDialog();
     void stockInitialValuePresentation();
     void recoveryRestoresWorkspace();
     void cursorPositionStatus();
@@ -2381,9 +2413,10 @@ void TestEditor::endpointTargetHighlight()
     scene.clearSelection();
     firstItem->setSelected(true);
     QTest::qWait(20);
+    view.viewport()->repaint();
     const QImage selected = view.grab().toImage();
     QCOMPARE(itemColorCount(selected, view, firstItem, diagram_palette::EndpointTargetColor), 0);
-    const QRect border = view.mapFromScene(firstItem->shape().boundingRect()).boundingRect();
+    const QRect border = view.mapFromScene(firstItem->mapToScene(firstItem->shape().boundingRect()).boundingRect()).boundingRect();
     int selectionTintCount = 0;
     for (int y = border.top() - 1; y <= border.top() + 1; ++y) {
         for (int x = border.left(); x <= border.right(); ++x) {
@@ -4598,6 +4631,90 @@ void TestEditor::simulationSettingsAction()
     QCOMPARE(documents->document().simulationSettings(), SimulationSettings {});
 }
 
+void TestEditor::appSettingsDialog()
+{
+    TestSettingsScope settingsScope;
+    MainWindow window;
+    auto *controller = window.findChild<DocumentController *>();
+    auto *scene = window.findChild<DiagramScene *>();
+    QAction *action = window.findChild<QAction *>(QStringLiteral("appSettingsAction"));
+    QVERIFY(controller && scene && action);
+    const EntityId variable = controller->createVariable(ElementKind::Variable, QPointF());
+    const int commandCount = controller->undoStack().count();
+    const quint64 compilationRevision = controller->compilationRevision();
+
+    QTimer::singleShot(0, &window, [&window, controller, variable, commandCount, compilationRevision]() {
+        auto *dialog = qobject_cast<SettingsDialog *>(QApplication::activeModalWidget());
+        QVERIFY(dialog);
+        QCOMPARE(dialog->pageCount(), 1);
+        auto *list = dialog->findChild<QListWidget *>(QStringLiteral("settingsPageList"));
+        auto *apply = dialog->findChild<QPushButton *>(QStringLiteral("settingsApplyButton"));
+        auto *fontFamily = dialog->findChild<QFontComboBox *>(QStringLiteral("appearanceFontFamily"));
+        auto *fontSize = dialog->findChild<QSpinBox *>(QStringLiteral("appearanceFontSize"));
+        auto *iconScale = dialog->findChild<QDoubleSpinBox *>(QStringLiteral("appearanceIconScale"));
+        auto *language = dialog->findChild<QComboBox *>(QStringLiteral("appearanceLanguage"));
+        QVERIFY(list && apply && fontFamily && fontSize && iconScale && language);
+        QCOMPARE(iconScale->text(), QStringLiteral("1.2"));
+        QCOMPARE(list->count(), 1);
+        QVERIFY(!list->item(0)->icon().isNull());
+        QVERIFY(!apply->isEnabled());
+        fontFamily->setCurrentFont(QFont(QStringLiteral("Arial"), 14));
+        fontSize->setValue(14);
+        iconScale->setValue(1.0);
+        QCOMPARE(iconScale->text(), QStringLiteral("1"));
+        language->setCurrentIndex(language->findData(QStringLiteral("en")));
+        QVERIFY(apply->isEnabled());
+        apply->click();
+        QVERIFY(!apply->isEnabled());
+        QCOMPARE(QApplication::font().family(), QStringLiteral("Arial"));
+        QCOMPARE(QApplication::font().pixelSize(), 14);
+        for (QToolBar *toolBar : window.findChildren<QToolBar *>())
+            QCOMPARE(toolBar->iconSize(), QSize(14, 14));
+        auto *item = dynamic_cast<VariableItem *>(window.findChild<DiagramScene *>()->item(variable));
+        QVERIFY(item);
+        QCOMPARE(item->labelFont().family(), QStringLiteral("Arial"));
+        QCOMPARE(item->labelFont().pixelSize(), 14);
+        auto *chart = window.findChild<TimeSeriesChartWidget *>();
+        QVERIFY(chart);
+        QCOMPARE(chart->chart()->titleFont().pixelSize(), 14);
+        QCOMPARE(window.findChild<QDockWidget *>(QStringLiteral("modelDock"))->font().pixelSize(), 14);
+        QCOMPARE(controller->undoStack().count(), commandCount);
+        QCOMPARE(controller->compilationRevision(), compilationRevision);
+        dialog->findChild<QPushButton *>(QStringLiteral("settingsOkButton"))->click();
+    });
+    action->trigger();
+    QSettings store;
+    QCOMPARE(store.value(QStringLiteral("appearance/fontFamily")).toString(), QStringLiteral("Arial"));
+    QCOMPARE(store.value(QStringLiteral("appearance/fontPixelSize")).toInt(), 14);
+    QCOMPARE(store.value(QStringLiteral("appearance/iconSizeScale")).toDouble(), 1.0);
+    QCOMPARE(store.value(QStringLiteral("appearance/language")).toString(), QStringLiteral("en"));
+
+    MainWindow restored;
+    for (QToolBar *toolBar : restored.findChildren<QToolBar *>())
+        QCOMPARE(toolBar->iconSize(), QSize(14, 14));
+    QCOMPARE(restored.font().pixelSize(), 14);
+
+    SettingsDialog cancelled;
+    cancelled.addPage(new AppearanceSettingsPage);
+    cancelled.findChild<QSpinBox *>(QStringLiteral("appearanceFontSize"))->setValue(20);
+    cancelled.reject();
+    QCOMPARE(loadAppearanceSettings().fontPixelSize, 14);
+
+    store.setValue(QStringLiteral("appearance/fontPixelSize"), 0);
+    store.setValue(QStringLiteral("appearance/iconSizeScale"), -1.0);
+    store.setValue(QStringLiteral("appearance/language"), QStringLiteral("unknown"));
+    const AppearanceSettings fallback = loadAppearanceSettings();
+    const AppearanceSettings defaults = defaultAppearanceSettings();
+#ifdef Q_OS_WIN
+    if (QLocale::system().language() == QLocale::Chinese)
+        QCOMPARE(defaults.fontFamily, QStringLiteral("Microsoft YaHei"));
+#endif
+    QCOMPARE(defaults.iconSizeScale, 1.2);
+    QCOMPARE(fallback.fontPixelSize, defaults.fontPixelSize);
+    QCOMPARE(fallback.iconSizeScale, defaults.iconSizeScale);
+    QCOMPARE(fallback.language, QStringLiteral("system"));
+}
+
 void TestEditor::stockInitialValuePresentation()
 {
     DocumentController controller;
@@ -4760,6 +4877,8 @@ void TestEditor::simplifiedChineseTranslation()
     QCOMPARE(menus[2]->text(), QStringLiteral("\u6A21\u62DF(&S)"));
     QCOMPARE(menus[3]->text(), QStringLiteral("\u89C6\u56FE(&V)"));
     QCOMPARE(menus[4]->text(), QStringLiteral("\u5E03\u7EBF(&R)"));
+    QCOMPARE(menus[5]->text(), QStringLiteral("\u5DE5\u5177(&T)"));
+    QCOMPARE(window.findChild<QAction *>(QStringLiteral("appSettingsAction"))->text(), QStringLiteral("\u8BBE\u7F6E..."));
     bool hasStock = false;
     bool hasVariable = false;
     for (QAction *action : window.findChildren<QAction *>()) {
@@ -4777,6 +4896,11 @@ void TestEditor::simplifiedChineseTranslation()
              QStringLiteral("\u5C1A\u65E0\u5DF2\u5B8C\u6210\u7684\u8FD0\u884C"));
     auto *table = results->findChild<QTableView *>(QStringLiteral("resultsTable"));
     QCOMPARE(table->model()->headerData(0, Qt::Horizontal).toString(), QStringLiteral("\u65F6\u95F4"));
+    SettingsDialog settingsDialog;
+    settingsDialog.addPage(new AppearanceSettingsPage);
+    QCOMPARE(settingsDialog.windowTitle(), QStringLiteral("\u8BBE\u7F6E"));
+    QCOMPARE(settingsDialog.findChild<QListWidget *>(QStringLiteral("settingsPageList"))->item(0)->text(),
+        QStringLiteral("\u5916\u89C2"));
     QApplication::removeTranslator(&translator);
 
     QFile source(QStringLiteral(QDS_ZH_CN_TS_PATH));

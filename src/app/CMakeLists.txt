@@ -1,4 +1,8 @@
 add_library(qds-editor STATIC
+    AppSettings.cpp
+    AppSettings.h
+    AppearanceSettingsPage.cpp
+    AppearanceSettingsPage.h
     DiagramItems.cpp
     DiagramItems.h
     DiagramPalette.h
@@ -31,6 +35,8 @@ add_library(qds-editor STATIC
     Routing.h
     ScalarLiteralSlider.cpp
     ScalarLiteralSlider.h
+    SettingsDialog.cpp
+    SettingsDialog.h
     SimulationController.cpp
     SimulationController.h
     SimulationResultsWidget.cpp

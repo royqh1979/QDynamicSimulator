@@ -1,3 +1,4 @@
+#include "AppearanceSettingsPage.h"
 #include "CausesStripWidget.h"
 #include "RunsCompareModel.h"
 #include "NumericSpinBox.h"
@@ -1174,6 +1175,20 @@ int main(int argc, char **argv)
     }
     const qint64 settingsDialogNs = timer.nsecsElapsed();
 
+    timer.restart();
+    int appSettingsDialogCount = 0;
+    for (int index = 0; index < count; ++index) {
+        SettingsDialog dialog;
+        dialog.addPage(new AppearanceSettingsPage);
+        auto *pages = dialog.findChild<QListWidget *>(QStringLiteral("settingsPageList"));
+        if (dialog.pageCount() != 1 || !pages || pages->count() != 1)
+            return 81;
+        pages->setCurrentRow(0);
+        dialog.reject();
+        ++appSettingsDialogCount;
+    }
+    const qint64 appSettingsDialogNs = timer.nsecsElapsed();
+
     Document chartDocument;
     for (int index = 0; index < 10; ++index) {
         const EntityId id = chartDocument.createVariable(ElementKind::Variable);
@@ -1474,6 +1489,8 @@ int main(int argc, char **argv)
                         << runsCompareNs / 1000.0 / runsCompareCount << "\n"
                         << "simulation_settings_dialog," << settingsDialogCount << "," << settingsDialogNs / 1e6 << ","
                         << settingsDialogNs / 1000.0 / settingsDialogCount << "\n"
+                        << "app_settings_dialog," << appSettingsDialogCount << "," << appSettingsDialogNs / 1e6 << ","
+                        << appSettingsDialogNs / 1000.0 / appSettingsDialogCount << "\n"
                         << "scalar_literal_slider_updates," << literalUpdateCount << "," << literalUpdateNs / 1e6 << ","
                         << literalUpdateNs / 1000.0 / literalUpdateCount << "\n"
                         << "scalar_literal_range_edits," << literalRangeCount << "," << literalRangeNs / 1e6 << ","
@@ -1518,6 +1535,7 @@ int main(int argc, char **argv)
         && !dependentArrows.empty() && dependentEndpointChecksum != 0.0
         && sessionCount == count && sessionSamples == count * 2 && tableRowCount == count * 2
         && resultsRefreshCount == count && showCurrentCount == count && settingsDialogCount == count
+        && appSettingsDialogCount == count
         && literalUpdateCount == 1000 && literalRangeCount == 1000 && literalDiagramUpdateCount == 0
         && sliderScene && sliderScene->editingLocked()
         && diagnosticCount == 1000 && modelSelectionCount == 1000

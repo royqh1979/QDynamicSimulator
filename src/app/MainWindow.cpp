@@ -1,5 +1,7 @@
 #include "MainWindow.h"
 
+#include "AppSettings.h"
+#include "AppearanceSettingsPage.h"
 #include "DiagramItems.h"
 #include "DiagramView.h"
 #include "DocumentController.h"
@@ -9,6 +11,7 @@
 #include "SimulationController.h"
 #include "SimulationResultsWidget.h"
 #include "SimulationSettingsDialog.h"
+#include "TimeSeriesChartWidget.h"
 #include <io/DocumentFile.h>
 #include <io/XmileFile.h>
 #include <core/Validation.h>
@@ -99,6 +102,7 @@ MainWindow::MainWindow(QWidget *parent)
     });
     createActions();
     createDockWidgets();
+    applyAppearanceSettings(loadAppearanceSettings());
 
     connect(&m_controller->undoStack(), &QUndoStack::cleanChanged, this, [this](bool clean) {
         setDirty(!clean);
@@ -570,6 +574,12 @@ void MainWindow::createActions()
     connect(rerouteAll, &QAction::triggered, m_scene, &DiagramScene::rerouteAll);
     routeMenu->addAction(rerouteAll);
     m_editingActions.push_back(rerouteAll);
+
+    QMenu *toolsMenu = menuBar()->addMenu(tr("&Tools"));
+    QAction *settingsAction = new QAction(actionIcon("settings"), tr("Settings..."), this);
+    settingsAction->setObjectName(QStringLiteral("appSettingsAction"));
+    toolsMenu->addAction(settingsAction);
+    connect(settingsAction, &QAction::triggered, this, &MainWindow::openAppSettings);
 }
 
 void MainWindow::createDockWidgets()
@@ -776,6 +786,29 @@ void MainWindow::openSimulationSettings()
     SimulationSettingsDialog dialog(m_controller->document().simulationSettings(), this);
     if (dialog.exec() == QDialog::Accepted)
         m_controller->setSimulationSettings(dialog.settings());
+}
+
+void MainWindow::openAppSettings()
+{
+    SettingsDialog dialog(this);
+    auto *appearance = new AppearanceSettingsPage;
+    connect(appearance, &AppearanceSettingsPage::applied, this, &MainWindow::applyAppearanceSettings);
+    dialog.addPage(appearance);
+    dialog.exec();
+}
+
+void MainWindow::applyAppearanceSettings(const AppearanceSettings &settings)
+{
+    QFont font(settings.fontFamily);
+    font.setPixelSize(settings.fontPixelSize);
+    QApplication::setFont(font);
+    for (QDockWidget *dock : findChildren<QDockWidget *>())
+        dock->setFont(font);
+    for (QToolBar *toolBar : findChildren<QToolBar *>())
+        toolBar->setIconSize(settings.iconSize());
+    for (TimeSeriesChartWidget *chart : findChildren<TimeSeriesChartWidget *>())
+        chart->refreshAppearance();
+    m_scene->refreshAppearance();
 }
 
 void MainWindow::updateSimulationControls()
