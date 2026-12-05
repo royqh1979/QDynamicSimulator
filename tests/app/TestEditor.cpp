@@ -29,6 +29,7 @@
 #include <QChart>
 #include <QClipboard>
 #include <QComboBox>
+#include <QCompleter>
 #include <QVector>
 #include <QDir>
 #include <QDockWidget>
@@ -180,16 +181,22 @@ QAction *editorToolAction(MainWindow &window, const QString &name)
     return nullptr;
 }
 
-void dragCanvas(DiagramView &view, const QPointF &from, const QPointF &to)
+void clickConnection(DiagramView &view, const QPointF &from, const QPointF &to)
 {
     const QPoint start = view.mapFromScene(from);
     const QPoint end = view.mapFromScene(to);
     QMouseEvent press(QEvent::MouseButtonPress, start, view.viewport()->mapToGlobal(start),
         Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
     QApplication::sendEvent(view.viewport(), &press);
+    QMouseEvent startRelease(QEvent::MouseButtonRelease, start, view.viewport()->mapToGlobal(start),
+        Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+    QApplication::sendEvent(view.viewport(), &startRelease);
     QMouseEvent move(QEvent::MouseMove, end, view.viewport()->mapToGlobal(end),
-        Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+        Qt::NoButton, Qt::NoButton, Qt::NoModifier);
     QApplication::sendEvent(view.viewport(), &move);
+    QMouseEvent endPress(QEvent::MouseButtonPress, end, view.viewport()->mapToGlobal(end),
+        Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+    QApplication::sendEvent(view.viewport(), &endPress);
     QMouseEvent release(QEvent::MouseButtonRelease, end, view.viewport()->mapToGlobal(end),
         Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
     QApplication::sendEvent(view.viewport(), &release);
@@ -740,6 +747,30 @@ void TestEditor::formulaEditorDialog()
     QVERIFY(!minimum->isEnabled() && !maximum->isEnabled() && !step->isEnabled());
     rangeDialog.accept();
     QCOMPARE(rangeDialog.result(), QDialog::Rejected);
+
+    Document completionDocument;
+    const EntityId completionStock = completionDocument.createVariable(ElementKind::Stock);
+    const EntityId observedData = completionDocument.createVariable(ElementKind::Data);
+    completionDocument.rename(observedData, "Observed Data");
+    const EntityId capacityLookup = completionDocument.createLookup();
+    completionDocument.rename(capacityLookup, "Capacity Table");
+    MacroDefinitionData scale;
+    scale.displayName = "Scale";
+    scale.equations = {{"Scale", "1"}};
+    QVERIFY(completionDocument.defineMacro(scale));
+    DocumentController completionController;
+    completionController.replaceDocument(std::move(completionDocument));
+    FormulaEditorDialog completionDialog(&completionController, completionStock);
+    auto *completionEditor = completionDialog.findChild<EquationEditor *>(QStringLiteral("equationEdit"));
+    auto *completer = completionEditor ? completionEditor->findChild<QCompleter *>() : nullptr;
+    QVERIFY(completer);
+    for (const QString &expected : {QStringLiteral("RANDOM 0 1"), QStringLiteral("RANDOM NORMAL"), QStringLiteral("Observed Data"),
+             QStringLiteral("Capacity Table"), QStringLiteral("Scale")}) {
+        bool found = false;
+        for (int row = 0; row < completer->completionModel()->rowCount(); ++row)
+            found = found || completer->completionModel()->index(row, 0).data().toString() == expected;
+        QVERIFY2(found, qPrintable(expected));
+    }
 
     FormulaEditorDialog resized(&controller, stock);
     resized.resize(500, 300);
@@ -1464,12 +1495,14 @@ void TestEditor::variableRectangleAndFlowLabelHit()
     auto *flowItem = dynamic_cast<FlowItem *>(scene.item(flow));
     QVERIFY(variableItem && flowItem);
     const QFontMetricsF metrics(variableItem->labelFont());
-    const double expectedHalfWidth = metrics.horizontalAdvance(QStringLiteral("Variable1")) / 2.0 + 4.0;
+    const double expectedHalfWidth = std::ceil(metrics.horizontalAdvance(QStringLiteral("Variable1"))) / 2.0 + 4.0;
     const double expectedHalfHeight = metrics.height() / 2.0 + 4.0;
     QPainterPath rectangle;
     rectangle.addRect(QRectF(-expectedHalfWidth, -expectedHalfHeight, expectedHalfWidth * 2.0, expectedHalfHeight * 2.0));
     QVERIFY2(variableItem->shape().boundingRect() == rectangle.boundingRect(),
         qPrintable(QString::number(variableItem->shape().boundingRect().width())));
+    QCOMPARE(metrics.elidedText(QStringLiteral("Variable1"), Qt::ElideRight, variableItem->labelRect().width()),
+        QStringLiteral("Variable1"));
     QCOMPARE(variableItem->boundaryPointToward(QPointF(100.0, 0.0)), QPointF(expectedHalfWidth, 0.0));
     const QPointF labelCenter = flowItem->labelRect().center();
     QVERIFY(flowItem->shape().contains(labelCenter));
@@ -2405,6 +2438,8 @@ void TestEditor::endpointTargetHighlight()
 
     moveTo(firstItem->center());
     const QPoint end = view.mapFromScene(firstItem->center());
+    QMouseEvent endPress(QEvent::MouseButtonPress, end, view.viewport()->mapToGlobal(end), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+    QApplication::sendEvent(view.viewport(), &endPress);
     QMouseEvent release(QEvent::MouseButtonRelease, end, view.viewport()->mapToGlobal(end), Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
     QApplication::sendEvent(view.viewport(), &release);
     QVERIFY(!firstItem->isEndpointTargetHighlighted());
@@ -2476,8 +2511,8 @@ void TestEditor::flowEndpointPreviewValidation()
     QApplication::sendEvent(view.viewport(), &move);
     QVERIFY(!variableItem->isEndpointTargetHighlighted());
     QVERIFY(!cloudItem->isEndpointTargetHighlighted());
-    QMouseEvent invalidRelease(QEvent::MouseButtonRelease, point, view.viewport()->mapToGlobal(point),
-        Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+    QMouseEvent invalidRelease(QEvent::MouseButtonPress, point, view.viewport()->mapToGlobal(point),
+        Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
     QApplication::sendEvent(view.viewport(), &invalidRelease);
     QCOMPARE(rubberLineCount(), 0);
     QCOMPARE(std::distance(controller.document().elements().begin(), controller.document().elements().end()), before);
@@ -2492,8 +2527,8 @@ void TestEditor::flowEndpointPreviewValidation()
         Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
     QApplication::sendEvent(view.viewport(), &validMove);
     QVERIFY(cloudItem->isEndpointTargetHighlighted());
-    QMouseEvent validRelease(QEvent::MouseButtonRelease, point, view.viewport()->mapToGlobal(point),
-        Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+    QMouseEvent validRelease(QEvent::MouseButtonPress, point, view.viewport()->mapToGlobal(point),
+        Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
     QApplication::sendEvent(view.viewport(), &validRelease);
     QVERIFY(!cloudItem->isEndpointTargetHighlighted());
     QVERIFY(controller.document().findByName("Flow1"));
@@ -2752,10 +2787,33 @@ void TestEditor::spatialIndexAndRouter()
 void TestEditor::equationEditor()
 {
     EquationEditor editor;
+    editor.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&editor));
+    editor.setFocus();
     editor.setCompletionWords({QStringLiteral("Population"), QStringLiteral("Flow")});
-    editor.setText(QStringLiteral("EXP(1) + Population"));
-    QCOMPARE(editor.text(), QStringLiteral("EXP(1) + Population"));
     QSignalSpy finishedSpy(&editor, &EquationEditor::editingFinished);
+    QTest::keyClicks(&editor, "Pop");
+    QTRY_VERIFY(QApplication::activePopupWidget());
+    QTest::keyClick(&editor, Qt::Key_Tab);
+    QCOMPARE(editor.text(), QStringLiteral("Population"));
+    QTRY_VERIFY(!QApplication::activePopupWidget());
+    QCOMPARE(finishedSpy.count(), 0);
+
+    editor.clear();
+    QTest::keyClicks(&editor, "EX");
+    QTRY_VERIFY(QApplication::activePopupWidget());
+    QTest::keyClick(&editor, Qt::Key_Enter);
+    QCOMPARE(editor.text(), QStringLiteral("EXP"));
+    QTRY_VERIFY(!QApplication::activePopupWidget());
+    QCOMPARE(finishedSpy.count(), 0);
+
+    editor.clear();
+    QTest::keyClicks(&editor, "RANDOM NO");
+    QTRY_VERIFY(QApplication::activePopupWidget());
+    QTest::keyClick(&editor, Qt::Key_Tab);
+    QCOMPARE(editor.text(), QStringLiteral("RANDOM NORMAL"));
+    QTRY_VERIFY(!QApplication::activePopupWidget());
+    QCOMPARE(finishedSpy.count(), 0);
     QTest::keyClick(&editor, Qt::Key_Return);
     QCOMPARE(finishedSpy.count(), 1);
 }
@@ -2995,6 +3053,7 @@ void TestEditor::toolbarClickPreviewPlacement()
     const DiagramScene::Tool entityTools[] = {
         DiagramScene::Tool::AddStock, DiagramScene::Tool::AddVariable,
         DiagramScene::Tool::AddCloud, DiagramScene::Tool::AddComment};
+    const QString previewNames[] = {QStringLiteral("Stock"), QStringLiteral("Variable"), QString(), QString()};
     for (int index = 0; index < 4; ++index) {
         DocumentController controller;
         DiagramScene scene(&controller);
@@ -3003,13 +3062,20 @@ void TestEditor::toolbarClickPreviewPlacement()
         view.show();
         QApplication::processEvents();
         connect(&scene, &DiagramScene::editingFinished, &scene, [&scene]() {
-            scene.setTool(DiagramScene::Tool::Select);
+            if (scene.tool() == DiagramScene::Tool::AddComment)
+                scene.setTool(DiagramScene::Tool::Select);
         });
         scene.setTool(entityTools[index]);
         DiagramItem *preview = creationPreviewItem(scene);
         QVERIFY(preview);
         QVERIFY(!preview->isVisible());
         QVERIFY(scene.item(0) == nullptr);
+        if (!previewNames[index].isEmpty()) {
+            auto *variablePreview = dynamic_cast<VariableItem *>(preview);
+            QCOMPARE(variablePreview->name(), previewNames[index]);
+            QCOMPARE(QFontMetricsF(variablePreview->labelFont()).elidedText(variablePreview->name(),
+                Qt::ElideRight, variablePreview->labelRect().width()), previewNames[index]);
+        }
 
         const QPoint point(120 + index * 20, 140 + index * 20);
         QMouseEvent move(QEvent::MouseMove, point, view.viewport()->mapToGlobal(point),
@@ -3043,15 +3109,34 @@ void TestEditor::toolbarClickPreviewPlacement()
         QMouseEvent release(QEvent::MouseButtonRelease, point, view.viewport()->mapToGlobal(point),
             Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
         QApplication::sendEvent(view.viewport(), &release);
-        QCOMPARE(scene.tool(), DiagramScene::Tool::Select);
+        const DiagramScene::Tool expectedTool = entityKinds[index] == ElementKind::Comment
+            ? DiagramScene::Tool::Select : entityTools[index];
+        QCOMPARE(scene.tool(), expectedTool);
         QVERIFY(creationPreviewItem(scene) == nullptr);
         QCOMPARE(controller.undoStack().count(), 1);
         const QVector<EntityId> selected = scene.selectedElementIds();
-        QCOMPARE(selected.size(), 1);
+        QVERIFY(selected.size() == 1);
         const DocumentElement *element = controller.document().find(selected.front());
         QVERIFY(element);
         QCOMPARE(element->kind(), entityKinds[index]);
         QVERIFY(QLineF(scene.item(selected.front())->pos(), expected).length() < 1e-9);
+        if (entityKinds[index] == ElementKind::Stock || entityKinds[index] == ElementKind::Variable) {
+            const QPoint secondPoint = point + QPoint(60, 60);
+            QMouseEvent secondPress(QEvent::MouseButtonPress, secondPoint, view.viewport()->mapToGlobal(secondPoint),
+                Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+            QApplication::sendEvent(view.viewport(), &secondPress);
+            QMouseEvent secondRelease(QEvent::MouseButtonRelease, secondPoint, view.viewport()->mapToGlobal(secondPoint),
+                Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+            QApplication::sendEvent(view.viewport(), &secondRelease);
+            QCOMPARE(scene.tool(), entityTools[index]);
+            QCOMPARE(controller.undoStack().count(), 2);
+            const QVector<EntityId> secondSelection = scene.selectedElementIds();
+            QVERIFY(secondSelection.size() == 1);
+            QVERIFY(secondSelection.front() != selected.front());
+            const auto *secondElement = static_cast<const ModelElement *>(controller.document().find(secondSelection.front()));
+            QCOMPARE(secondElement->displayName(), QStringLiteral("%1%2").arg(previewNames[index]).arg(2));
+            controller.undoStack().undo();
+        }
         controller.undoStack().undo();
         QVERIFY(controller.document().elements().empty());
         controller.undoStack().redo();
@@ -3070,7 +3155,7 @@ void TestEditor::toolbarClickPreviewPlacement()
         editToolBar->widgetForAction(flowAction)->rect().center());
     QCOMPARE(toolScene->tool(), DiagramScene::Tool::AddFlow);
     for (int index = 0; index < 2; ++index) {
-        dragCanvas(*toolView, toolScene->item(routeNodes[index])->center(), toolScene->item(routeNodes[index + 1])->center());
+        clickConnection(*toolView, toolScene->item(routeNodes[index])->center(), toolScene->item(routeNodes[index + 1])->center());
         QCOMPARE(toolScene->tool(), DiagramScene::Tool::AddFlow);
         QVERIFY(flowAction->isChecked());
     }
@@ -3086,7 +3171,7 @@ void TestEditor::toolbarClickPreviewPlacement()
         editToolBar->widgetForAction(arrowAction)->rect().center());
     QCOMPARE(toolScene->tool(), DiagramScene::Tool::Connect);
     for (int index = 0; index < 2; ++index) {
-        dragCanvas(*toolView, toolScene->item(routeNodes[index])->center(), toolScene->item(routeNodes[index + 1])->center());
+        clickConnection(*toolView, toolScene->item(routeNodes[index])->center(), toolScene->item(routeNodes[index + 1])->center());
         QCOMPARE(toolScene->tool(), DiagramScene::Tool::Connect);
         QVERIFY(arrowAction->isChecked());
     }
@@ -3184,10 +3269,12 @@ void TestEditor::rubberConnectionAndSelection()
     scene.setTool(DiagramScene::Tool::Connect);
     QApplication::sendEvent(&scene, &press);
     QGraphicsSceneMouseEvent move(QEvent::GraphicsSceneMouseMove);
-    move.setButtons(Qt::LeftButton);
+    move.setButtons(Qt::NoButton);
     move.setScenePos(QPointF(120.0, 0.0));
     QApplication::sendEvent(&scene, &move);
     release.setScenePos(QPointF(240.0, 0.0));
+    press.setScenePos(release.scenePos());
+    QApplication::sendEvent(&scene, &press);
     QApplication::sendEvent(&scene, &release);
     const auto &document = controller.document();
     QVERIFY(document.find(3));
@@ -3196,8 +3283,11 @@ void TestEditor::rubberConnectionAndSelection()
 
     const EntityId cloud = controller.createCloud(QPointF(480.0, 0.0));
     scene.setTool(DiagramScene::Tool::AddFlow);
+    press.setScenePos(QPointF());
     QApplication::sendEvent(&scene, &press);
     release.setScenePos(QPointF(480.0, 0.0));
+    press.setScenePos(release.scenePos());
+    QApplication::sendEvent(&scene, &press);
     QApplication::sendEvent(&scene, &release);
     const EntityId flow = controller.document().findByName("Flow1")->id();
     QCOMPARE(document.find(flow)->kind(), ElementKind::Flow);
@@ -3210,6 +3300,8 @@ void TestEditor::rubberConnectionAndSelection()
     move.setScenePos(QPointF(700.0, 100.0));
     QApplication::sendEvent(&scene, &move);
     release.setScenePos(QPointF(800.0, 100.0));
+    press.setScenePos(release.scenePos());
+    QApplication::sendEvent(&scene, &press);
     QApplication::sendEvent(&scene, &release);
     const EntityId blankFlow = document.findByName("Flow2")->id();
     const FlowEndpoints blankEndpoints = static_cast<const Flow *>(document.find(blankFlow))->endpoints();
@@ -3229,6 +3321,8 @@ void TestEditor::rubberConnectionAndSelection()
     press.setScenePos(QPointF(1000.0, 300.0));
     QApplication::sendEvent(&scene, &press);
     release.setScenePos(QPointF(1100.0, 300.0));
+    press.setScenePos(release.scenePos());
+    QApplication::sendEvent(&scene, &press);
     QApplication::sendEvent(&scene, &release);
     QCOMPARE(std::distance(document.elements().begin(), document.elements().end()), beforeArrow);
 }
@@ -3262,6 +3356,8 @@ void TestEditor::connectToolTargetsFlow()
     QTest::qWait(20);
     const QImage highlighted = view.grab().toImage();
     QVERIFY(itemColorCount(highlighted, view, flowItem, diagram_palette::EndpointTargetColor) > 0);
+    QMouseEvent endPress(QEvent::MouseButtonPress, end, view.viewport()->mapToGlobal(end), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+    QApplication::sendEvent(view.viewport(), &endPress);
     QMouseEvent release(QEvent::MouseButtonRelease, end, view.viewport()->mapToGlobal(end), Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
     QApplication::sendEvent(view.viewport(), &release);
     QVERIFY(!flowItem->isEndpointTargetHighlighted());

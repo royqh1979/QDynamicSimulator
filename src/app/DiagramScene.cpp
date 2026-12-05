@@ -141,10 +141,10 @@ void DiagramScene::createCreationPreview()
     DiagramItem *preview = nullptr;
     if (m_tool == Tool::AddStock) {
         const Stock object(0);
-        preview = new VariableItem(object, QPointF());
+        preview = new VariableItem(object, QPointF(), QStringLiteral("Stock"));
     } else if (m_tool == Tool::AddVariable) {
         const Variable object(0, ElementKind::Variable);
-        preview = new VariableItem(object, QPointF());
+        preview = new VariableItem(object, QPointF(), QStringLiteral("Variable"));
     } else if (m_tool == Tool::AddCloud) {
         const Cloud object(0);
         preview = new ViewObjectItem(object, QPointF());
@@ -622,6 +622,12 @@ void DiagramScene::mousePressEvent(QGraphicsSceneMouseEvent *event)
         return;
     }
 
+    if (event->button() == Qt::LeftButton && m_rubberLine) {
+        finishConnection(event->scenePos());
+        event->accept();
+        return;
+    }
+
     if (event->button() == Qt::LeftButton && isRouteTool(m_tool)) {
         DiagramItem *item = connectionEndpointAt(*this, event->scenePos());
         if (m_tool == Tool::AddFlow && item && !isFlowEndpoint(item)) {
@@ -703,34 +709,6 @@ void DiagramScene::mouseMoveEvent(QGraphicsSceneMouseEvent *event)
 
 void DiagramScene::mouseReleaseEvent(QGraphicsSceneMouseEvent *event)
 {
-    if (m_rubberLine && event->button() == Qt::LeftButton) {
-        DiagramItem *target = connectionEndpointAt(*this, event->scenePos());
-        const bool invalidFlowTarget = m_tool == Tool::AddFlow && target && !isFlowEndpoint(target);
-        const bool differentTarget = target && target->id() != m_connectionSource && !invalidFlowTarget;
-        EntityId created = 0;
-        if (m_controller && m_tool == Tool::AddFlow && !invalidFlowTarget && (!target || differentTarget)) {
-            const std::optional<QPointF> fromPosition = m_connectionSource == 0
-                ? std::optional<QPointF>(m_connectionStart)
-                : std::nullopt;
-            const std::optional<QPointF> toPosition = !target
-                ? std::optional<QPointF>(snapPoint(event->scenePos()))
-                : std::nullopt;
-            created = m_controller->createFlow(
-                m_connectionSource, target ? target->id() : 0, fromPosition, toPosition);
-        } else if (m_controller && m_tool == Tool::Connect && differentTarget) {
-            created = m_controller->createConnector(m_connectionSource, target->id());
-        }
-        if (created != 0) {
-            clearSelection();
-            if (DiagramItem *item = m_items.value(created))
-                item->setSelected(true);
-        }
-        cancelRubberLine();
-        m_connectionSource = 0;
-        emit editingFinished();
-        event->accept();
-        return;
-    }
     QGraphicsScene::mouseReleaseEvent(event);
     m_variableDragging = false;
     m_dragOrigins.clear();
@@ -1163,6 +1141,31 @@ void DiagramScene::setEndpointTarget(DiagramItem *target)
     m_endpointTarget = target;
     if (m_endpointTarget)
         m_endpointTarget->setEndpointTargetHighlighted(true);
+}
+
+void DiagramScene::finishConnection(const QPointF &scenePos)
+{
+    DiagramItem *target = connectionEndpointAt(*this, scenePos);
+    const bool invalidFlowTarget = m_tool == Tool::AddFlow && target && !isFlowEndpoint(target);
+    const bool differentTarget = target && target->id() != m_connectionSource && !invalidFlowTarget;
+    EntityId created = 0;
+    if (m_controller && m_tool == Tool::AddFlow && !invalidFlowTarget && (!target || differentTarget)) {
+        const std::optional<QPointF> fromPosition = m_connectionSource == 0
+            ? std::optional<QPointF>(m_connectionStart) : std::nullopt;
+        const std::optional<QPointF> toPosition = !target
+            ? std::optional<QPointF>(snapPoint(scenePos)) : std::nullopt;
+        created = m_controller->createFlow(m_connectionSource, target ? target->id() : 0, fromPosition, toPosition);
+    } else if (m_controller && m_tool == Tool::Connect && differentTarget) {
+        created = m_controller->createConnector(m_connectionSource, target->id());
+    }
+    if (created != 0) {
+        clearSelection();
+        if (DiagramItem *item = m_items.value(created))
+            item->setSelected(true);
+    }
+    cancelRubberLine();
+    m_connectionSource = 0;
+    emit editingFinished();
 }
 
 void DiagramScene::cancelRubberLine()

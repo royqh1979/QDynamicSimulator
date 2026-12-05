@@ -11,13 +11,13 @@
 概念以 [Vensim、XMILE 与本程序概念对应](vensim-xmile-mapping.md) 为准；原始依据保存在 `docs/references/`。
 
 - 不设置左侧“绘图元素”面板。工具栏和 Edit 菜单依次提供 Select、Variable、Stock、Flow、Arrow、Comment；不提供独立 Cloud 按钮，Cloud 仅在创建 Flow 的空白端时自动生成。常量/数据角色由公式决定，不提供并列元素类型。
-- 创建工具激活后，画布在鼠标移动时显示对应正式 Item 的半透明预览，位置使用与最终放置相同的网格吸附。预览由 DiagramScene 临时拥有，禁用选择、移动和鼠标命中，不进入 Document、`m_items`、撤销栈、持久化或内容边界；离开画布时隐藏，重新移动时恢复。
-- 左键点击画布通过现有 DocumentController 命令放置并选中实际元素，随后回到选择状态。Esc、右键、切换工具、文档重置和 Scene 析构取消并清除预览；取消不得修改文档。PNG 导出和复制时临时隐藏预览。
+- 创建工具激活后，画布在鼠标移动时显示对应正式 Item 的半透明预览，Variable/Stock 使用同类型占位名称，避免空文本导致不可见；占位名称不读取或推进 Document 的真实命名序列，位置使用与最终放置相同的网格吸附。预览由 DiagramScene 临时拥有，禁用选择、移动和鼠标命中，不进入 Document、`m_items`、撤销栈、持久化或内容边界；离开画布时隐藏，重新移动时恢复。
+- 左键点击画布通过现有 DocumentController 命令放置并选中实际元素。Variable/Stock 保持各自创建工具，可连续放置；Comment 放置后回到选择状态。Esc、右键、切换工具、文档重置和 Scene 析构取消并清除预览；取消不得修改文档。PNG 导出和复制时临时隐藏预览。
 - Select、Flow 和 Arrow 在同一互斥勾选组中显示当前工具。工具按钮和菜单项使用极简 SVG 图标，顶层主菜单只显示文字，不设置图标。
 - 默认工具为选择工具。选择工具下单击只选择对象，拖动对象只移动，不得创建新元素。
-- Arrow 通过“左键按住源对象→拖动橡皮线→释放到目标对象”创建；释放到无效目标时不修改文档。
+- Arrow 通过“点击源对象→移动鼠标显示橡皮线→点击目标对象”创建；第二次点击到无效目标时不修改文档，不再以按住拖动或释放作为创建条件。
 - Rate 除实体间拖拽外，还允许从任意空白位置开始、在任意空白位置结束。每个空白端在释放时自动创建普通 Cloud，已有 Cloud 则复用；Cloud、Flow 和路径作为一次原子编辑提交，取消时不留下对象。
-- 连线过程中显示实时预览；右键只取消当前连线，Esc 或主动点击 Select/其它工具退出当前工具。Flow 和 Arrow 成功创建后保持当前工具，可连续执行多次“按住→拖动→释放”；实体节点每次放置后仍回到 Select。
+- 连线过程中显示实时预览；右键只取消当前连线，Esc 或主动点击 Select/其它工具退出当前工具。Flow 和 Arrow 成功创建后保持当前工具，可连续执行多次“点击源→移动→点击目标”；Variable/Stock 同样保持当前创建工具。
 
 ### Rate 与 Arrow 的区别
 
@@ -122,7 +122,7 @@
 
 - 不设置常驻属性面板或导航面板。主窗口左侧改为 Model 面板，以 Stock、Variable、Lookup、Data、Flow、Arrow、Cloud、Comment 固定类别列出全部 Document 元素；各类别只显示非空分组，组内按显示名称排序，无名称对象使用稳定的类型标签并以 EntityId 保证同名次序。面板不拥有或复制可写模型。
 - Model 面板顶部保留元素搜索，过滤名称、Comment 正文及无名称对象的类型标签；双击条目选中并居中对应画布元素。Document 通知后刷新分类、名称和过滤状态，撤销/重做及文档替换保持一致。文本变化只切换现有条目的可见性，不重复创建树节点；Document 刷新通过分类和 EntityId 索引复用节点，仅处理实际增删、改名和排序移动，期间暂停视图刷新。
-- `FormulaEditorDialog` 是模态对话框，负责 ModelElement 的名称、方程/Stock 初值、单位、模型注释和只读 Stock 流入/流出摘要，提供公式补全。`DisplayPropertiesDialog` 负责非路由元素的位置、字体族和字号，Comment 另包含正文。两个入口均位于元素右键菜单和 Edit 菜单；现有双击内联名称/Comment 正文编辑保留。
+- `FormulaEditorDialog` 是模态对话框，负责 ModelElement 的名称、方程/Stock 初值、单位、模型注释和只读 Stock 流入/流出摘要，提供公式补全，候选包含 Core 注册的全部内置函数、当前模型 Variable/Flow/Data/Lookup 和自定义宏，不使用硬编码的函数子集；补全弹窗中 Tab/Enter 插入当前匹配项（未显式选择时取首项），Escape 仅关闭弹窗。`DisplayPropertiesDialog` 负责非路由元素的位置、字体族和字号，Comment 另包含正文。两个入口均位于元素右键菜单和 Edit 菜单；现有双击内联名称/Comment 正文编辑保留。
 - 对话框打开时按 EntityId 读取最新 Document 值，Cancel 不修改文档；OK 先读取并校验全部输入，再用一个 undo 宏提交全部实际变化。空名称、重名和保留名称不关闭公式对话框。显示属性同步更新 Item，位置、字体和 Comment 正文均纳入 undo/redo 及原有持久化。
 - 存量初值及净流入/净流出关系查看。
 - 流量和辅助变量方程编辑。

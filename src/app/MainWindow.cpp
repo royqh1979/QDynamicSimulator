@@ -147,7 +147,8 @@ MainWindow::MainWindow(QWidget *parent)
     });
     connect(m_scene, &DiagramScene::editingFinished, this, [this]() {
         const DiagramScene::Tool tool = m_scene->tool();
-        if (tool == DiagramScene::Tool::AddFlow || tool == DiagramScene::Tool::Connect)
+        if (tool == DiagramScene::Tool::AddFlow || tool == DiagramScene::Tool::Connect
+            || tool == DiagramScene::Tool::AddVariable || tool == DiagramScene::Tool::AddStock)
             return;
         setTool(DiagramScene::Tool::Select);
         m_selectAction->setChecked(true);

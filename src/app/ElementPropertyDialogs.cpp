@@ -76,6 +76,8 @@ FormulaEditorDialog::FormulaEditorDialog(DocumentController *controller, EntityI
     if (m_controller) {
         for (const ModelElement &entry : m_controller->document().model().elements())
             completionWords.push_back(entry.displayName());
+        for (const MacroDefinition &macro : m_controller->document().macros())
+            completionWords.push_back(macro.displayName());
     }
     m_equationEdit->setCompletionWords(completionWords);
 

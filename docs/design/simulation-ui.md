@@ -6,7 +6,7 @@
 
 当前 Core 已提供 SimulationSettings、SimulationPlan、同步 SimulationRunner 和不可变 SimulationRun。本设计覆盖建模到运行的完整工作流、命名结果、Workbench Variable、折线图和数据表。命名多 Run 与叠加比较属于基本结果管理；数组、参数扫描、批量实验和蒙特卡洛仍不提前混入首批实现。
 
-单击建模方式仅作流程参考，不覆盖本项目已经确定的拖放元素和左键拖拽连线交互。
+单击建模方式仅作流程参考，不覆盖本项目已经确定的点击放置和点击连线交互。
 
 目标流程：
 
@@ -98,8 +98,8 @@ Run results
 
 建模到模拟的界面必须显示“结构完成但尚不能运行”的状态，而不是等运行失败后才知道公式缺失。
 
-- 元素创建使用工具栏实体预览和左键拖拽 Flow/Arrow。Vensim 的单击起点/终点教程只说明流程，不改变本项目鼠标约定。
-- Equation Editor 动作打开当前元素的 FormulaEditorDialog，不新增另一套公式存储。Formula 页保留名称、公式、单位和说明，Simulation range 页维护 Scalar Literal 的 min/max/step；Lock 时两页均只读且不能确认修改。公式编辑器随对话框双向伸缩，不再固定高度。变量列表/补全可以插入名称；换行和空白只影响公式源文本，名称内部不能插入换行。
+- 元素创建使用工具栏实体预览；Variable/Stock 点击放置并保持创建工具，Flow/Arrow 通过点击源、移动预览、点击目标完成并支持连续创建。Vensim 的单击起点/终点教程只说明流程，不改变本项目鼠标约定。
+- Equation Editor 动作打开当前元素的 FormulaEditorDialog，不新增另一套公式存储。Formula 页保留名称、公式、单位和说明，Simulation range 页维护 Scalar Literal 的 min/max/step；Lock 时两页均只读且不能确认修改。公式编辑器随对话框双向伸缩，不再固定高度。变量列表/补全可以插入名称，候选包括全部内置函数、当前模型 Variable/Flow/Data/Lookup 和自定义宏；Tab/Enter 确认匹配项。换行和空白只影响公式源文本，名称内部不能插入换行。
 - 缺少公式、公式不完整、缺少必要输入或存在诊断的元素在画布上有明确警告轮廓/标记；完成后立即清除。颜色不是唯一通道，还需图标或文本以支持可访问性。
 - Stock 编辑显示 Initial value 公式、单位和流入/流出关系；Flow 由端点方向自动决定加减。不得把 Stock 初值伪装成可自由编辑的 INTEG 表达式，也不要求用户手工维护净流入字符串。
 - Flow/Variable 编辑各自公式和单位；Flow 的方向与符号由 FlowEndpoints 决定，改变方向必须经过现有重连命令。
