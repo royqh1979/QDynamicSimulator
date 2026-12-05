@@ -19,6 +19,7 @@ class QTimer;
 class QToolBar;
 class DiagramView;
 class DocumentController;
+class ScalarLiteralSlider;
 class SimulationController;
 class SimulationResultsWidget;
 
@@ -71,6 +72,7 @@ private:
     void setTool(DiagramScene::Tool tool);
     void setEditingLocked(bool locked);
     void updateEditingControls();
+    void updateSelectionLinks();
     void refreshValidation();
     void updateRecentFiles();
     void updateCursorStatus();
@@ -95,6 +97,7 @@ private:
 
     DocumentController *m_controller;
     SimulationController *m_simulation;
+    ScalarLiteralSlider *m_scalarLiterals = nullptr;
     SimulationResultsWidget *m_results = nullptr;
     QDockWidget *m_resultsDock = nullptr;
     DiagramScene *m_scene;

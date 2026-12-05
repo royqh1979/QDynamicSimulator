@@ -49,7 +49,7 @@
 **Workbench Variable**
 
 - 当前分析变量称为 Workbench Variable，与画布多选集合和图表可见变量集合分开保存。
-- 画布选择与 Workbench Variable 平时互不影响。仅在 Graph/Table 菜单、工具栏动作或运行成功后的自动打开时，若当前恰好单选一个数值 ModelElement，则尽力将它设为 Workbench Variable；无选择、多选、Connector、Cloud、Comment 或被结果列表过滤的数值常量均不阻止打开结果视图，也不改变画布选择状态。Workbench Variable 的选择不反向同步到画布。
+- 画布单选一个数值 ModelElement 时同步 Workbench 和 Constants 当前变量；无选择、多选、Connector、Cloud、Comment 不改变已有 Workbench，非 Scalar Literal 不改变 Constants 的当前合法项。Graph/Table 和运行成功后的自动打开也沿用当前单选元素。Workbench Variable 的选择不反向同步到画布。Model 面板选择先同步画布单选，再通过同一 `selectionChanged` 边界联动，避免维护两套规则。
 - 工具栏/结果区的 Variable Selection 控件提供同一变量列表和搜索；控件与画布选择双向同步。
 - 标题栏或紧邻标题的固定区域显示当前 Workbench Variable，修改画布选择、变量改名或文档替换后立即刷新。
 - Graph/Table 默认分析 Workbench Variable；若尚未设置则使用首个 Stock，再否则使用首个可输出变量。没有可用结果时提示先运行，不隐式启动新 Run。

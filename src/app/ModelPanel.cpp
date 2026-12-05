@@ -27,6 +27,9 @@ ModelPanel::ModelPanel(DocumentController *controller, QWidget *parent)
     layout->addWidget(m_filterEdit);
     layout->addWidget(m_tree);
     connect(m_filterEdit, &QLineEdit::textChanged, this, &ModelPanel::applyFilter);
+    connect(m_tree, &QTreeWidget::currentItemChanged, this, [this](QTreeWidgetItem *item, QTreeWidgetItem *) {
+        selectItem(item);
+    });
     connect(m_tree, &QTreeWidget::itemDoubleClicked, this, [this](QTreeWidgetItem *item, int) {
         activateItem(item);
     });
@@ -70,6 +73,15 @@ QString ModelPanel::elementText(const DocumentElement &element) const
         return tr("Comment %1").arg(element.id());
     }
     return tr("%1 %2").arg(categoryName(element.kind())).arg(element.id());
+}
+
+void ModelPanel::selectItem(QTreeWidgetItem *item)
+{
+    if (!item || !(item->flags() & Qt::ItemIsSelectable))
+        return;
+    const qulonglong id = item->data(0, Qt::UserRole).toULongLong();
+    if (id != 0)
+        emit elementSelected(static_cast<EntityId>(id));
 }
 
 void ModelPanel::activateItem(QTreeWidgetItem *item)

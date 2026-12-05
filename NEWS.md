@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Model 面板选择或画布单选数值元素现在同步 Constants 和 Workbench/运行结果变量；普通变量不会使 Constants 跳出不存在的 Literal 项。
 - Lock 工具移至 Select 前，元素和 Dock 右键菜单均可切换 Lock；Lock 时公式编辑器仍可只读打开，公式编辑区支持随对话框伸缩，编译失败自动显示并切换到模型检查面板。
 - 修复编译诊断：Stock 缺少初始值公式时明确报告初始值问题；XML 运行副本的 EntityId 正确映射回源模型，不再把 Stock 错误显示为同 ID 的其它变量。
 - 新增模型 Lock 和 Constants 滑块：模拟启动后自动锁定且运行中不可解锁，普通模型/画布编辑关闭；无维度普通标量 Literal 可在锁定及运行中调整并只影响后续 Run。

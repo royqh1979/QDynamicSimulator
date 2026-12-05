@@ -222,6 +222,7 @@ private slots:
     void equationEditor();
     void clipboardOperations();
     void modelPanelSearchAndSorting();
+    void modelPanelVariableSelection();
     void toolbarClickPreviewPlacement();
     void rubberConnectionAndSelection();
     void connectToolTargetsFlow();
@@ -2662,6 +2663,70 @@ void TestEditor::modelPanelSearchAndSorting()
     QCOMPARE(scene.findElements(QStringLiteral("alp")).front(), alpha);
 }
 
+void TestEditor::modelPanelVariableSelection()
+{
+    MainWindow window;
+    window.resize(1000, 800);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    auto *controller = window.findChild<DocumentController *>();
+    auto *simulation = window.findChild<SimulationController *>();
+    const EntityId rate = controller->createVariable(ElementKind::Variable, QPointF());
+    controller->renameElement(rate, "rate");
+    controller->setEquation(rate, "2");
+    const EntityId output = controller->createVariable(ElementKind::Variable, QPointF(200.0, 0.0));
+    controller->renameElement(output, "output");
+    controller->setEquation(output, "rate * 2");
+    QVERIFY(simulation->start("selection"));
+    QTRY_COMPARE(simulation->status(), SimulationSessionStatus::Completed);
+    QTRY_VERIFY(!simulation->isBusy());
+
+    auto *tree = window.findChild<QTreeWidget *>(QStringLiteral("modelTree"));
+    auto *modelDock = window.findChild<QDockWidget *>(QStringLiteral("modelDock"));
+    if (modelDock) {
+        modelDock->show();
+        modelDock->raise();
+    }
+    auto *constants = window.findChild<QComboBox *>(QStringLiteral("scalarLiteralVariable"));
+    auto *workbench = window.findChild<QComboBox *>(QStringLiteral("workbenchVariableCombo"));
+    auto *scene = window.findChild<DiagramScene *>();
+    auto *panel = window.findChild<ModelPanel *>();
+    QVERIFY(tree && constants && workbench && scene && panel);
+    int selectionEvents = 0;
+    connect(panel, &ModelPanel::elementSelected, &window, [&selectionEvents](EntityId) { ++selectionEvents; });
+    const auto click = [&](EntityId id) {
+        const QString name = controller->document().find(id)->kind() == ElementKind::Variable
+            ? static_cast<const ModelElement *>(controller->document().find(id))->displayName() : QString();
+        const QList<QTreeWidgetItem *> matches = tree->findItems(name, Qt::MatchExactly | Qt::MatchRecursive, 0);
+        QVERIFY(matches.size() == 1);
+        tree->scrollToItem(matches.front());
+        tree->setCurrentItem(matches.front());
+        QApplication::processEvents();
+    };
+    click(rate);
+    QCOMPARE(selectionEvents, 1);
+    QCOMPARE(constants->currentData().toULongLong(), static_cast<qulonglong>(rate));
+    QCOMPARE(simulation->workbenchNameKey(), QStringLiteral("rate"));
+    QVERIFY(scene->item(rate)->isSelected());
+    click(output);
+    QCOMPARE(constants->currentData().toULongLong(), static_cast<qulonglong>(rate));
+    QCOMPARE(simulation->workbenchNameKey(), QStringLiteral("output"));
+    QCOMPARE(workbench->currentData().toString(), QStringLiteral("output"));
+    QVERIFY(scene->item(output)->isSelected());
+
+    auto *view = window.findChild<DiagramView *>();
+    QVERIFY(view);
+    QTest::mouseClick(view->viewport(), Qt::LeftButton, Qt::NoModifier,
+        view->mapFromScene(scene->item(rate)->center()));
+    QCOMPARE(simulation->workbenchNameKey(), QStringLiteral("rate"));
+    QCOMPARE(constants->currentData().toULongLong(), static_cast<qulonglong>(rate));
+    QVERIFY(scene->item(rate)->isSelected());
+    QTest::mouseClick(view->viewport(), Qt::LeftButton, Qt::NoModifier,
+        view->mapFromScene(scene->item(output)->center()));
+    QCOMPARE(simulation->workbenchNameKey(), QStringLiteral("output"));
+    QCOMPARE(workbench->currentData().toString(), QStringLiteral("output"));
+}
+
 void TestEditor::toolbarClickPreviewPlacement()
 {
     MainWindow toolWindow;
@@ -3854,7 +3919,7 @@ void TestEditor::resultsDock()
     controller->setEquation(constant, QStringLiteral("5"));
     controller->setSimulationSettings({0.0, 1.0, 1.0, 1.0});
     scene->item(stock)->setSelected(true);
-    QCOMPARE(simulation->workbenchVariable(), EntityId(0));
+    QCOMPARE(simulation->workbenchVariable(), stock);
 
     QVERIFY(simulation->start(QStringLiteral("equilib")));
     QTRY_COMPARE(simulation->status(), SimulationSessionStatus::Completed);
@@ -3920,7 +3985,7 @@ void TestEditor::resultsDock()
 
     scene->clearSelection();
     scene->item(auxiliary)->setSelected(true);
-    QCOMPARE(variables->currentData().toString(), QStringLiteral("population"));
+    QCOMPARE(variables->currentData().toString(), QStringLiteral("birth_rate"));
     window.findChild<QAction *>(QStringLiteral("graphAction"))->trigger();
     QCOMPARE(variables->currentData().toString(), QStringLiteral("birth_rate"));
     QCOMPARE(model->headerData(1, Qt::Horizontal).toString(), QStringLiteral("equilib"));
@@ -3929,7 +3994,7 @@ void TestEditor::resultsDock()
     QCOMPARE(chart->chart()->series().front()->name(), QStringLiteral("equilib"));
     scene->clearSelection();
     scene->item(constant)->setSelected(true);
-    QCOMPARE(simulation->workbenchVariable(), auxiliary);
+    QCOMPARE(simulation->workbenchVariable(), constant);
     window.findChild<QAction *>(QStringLiteral("graphAction"))->trigger();
     QVERIFY(scene->item(constant)->isSelected());
     QCOMPARE(simulation->workbenchVariable(), constant);
@@ -4125,6 +4190,7 @@ void TestEditor::runsCompare()
 
     QVERIFY(simulation->start(QStringLiteral("base")));
     QTRY_COMPARE(simulation->status(), SimulationSessionStatus::Completed);
+    QTRY_VERIFY(!simulation->isBusy());
     const SimulationRun base = simulation->runs().front();
     auto *table = window.findChild<QTableView *>(QStringLiteral("runsCompareTable"));
     auto *model = qobject_cast<RunsCompareModel *>(table->model());
@@ -4139,6 +4205,7 @@ void TestEditor::runsCompare()
     controller->setEquation(added, QStringLiteral("4"));
     QVERIFY(simulation->start(QStringLiteral("expanded")));
     QTRY_COMPARE(simulation->status(), SimulationSessionStatus::Completed);
+    QTRY_VERIFY(!simulation->isBusy());
     QCOMPARE(simulation->runs().size(), 2);
     QTRY_COMPARE(model->rowCount(), 4);
     QCOMPARE(model->columnCount(), 5);

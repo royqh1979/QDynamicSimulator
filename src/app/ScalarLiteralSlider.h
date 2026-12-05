@@ -19,6 +19,7 @@ class ScalarLiteralSlider : public QWidget
 public:
     explicit ScalarLiteralSlider(DocumentController *controller, QWidget *parent = nullptr);
     ~ScalarLiteralSlider() override;
+    void selectVariable(qds::core::EntityId id);
 
 private:
     struct RangeState {

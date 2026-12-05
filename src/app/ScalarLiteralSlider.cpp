@@ -68,6 +68,13 @@ ScalarLiteralSlider::~ScalarLiteralSlider()
     endSliderMacro();
 }
 
+void ScalarLiteralSlider::selectVariable(EntityId id)
+{
+    const int index = m_variable->findData(static_cast<qulonglong>(id));
+    if (index >= 0)
+        m_variable->setCurrentIndex(index);
+}
+
 EntityId ScalarLiteralSlider::currentId() const
 {
     return static_cast<EntityId>(m_variable->currentData().toULongLong());
